@@ -1,0 +1,86 @@
+# The CI runner and the CI web board as containers (OpenSpec change ci-container).
+#
+#   docker compose -f ci/container/docker-compose.yml --env-file /srv/ci/container.env up -d --build
+#
+# State stays on the host and is mounted at the SAME paths inside: the Docker daemon resolves bind
+# mounts on the host, so a path under CI_REPO must mean the same directory to the runner (a client) and
+# to the daemon. The runner reaches the daemon over ssh with a key that may only run
+# `docker system dial-stdio` (ci/container/prepare.sh); no Docker socket is mounted.
+# Variables (container.env, written by install.sh --container): CI_ROOT (/srv/ci), CI_REPO
+# (/srv/docker/openadr_lab), CI_UID/CI_GID (1000), CI_WEB_PORT (8480), CI_TZ.
+name: ci
+
+services:
+  runner:
+    image: ci-runner
+    build:
+      context: ../..
+      dockerfile: ci/container/Dockerfile
+      args:
+        CI_UID: ${CI_UID:-1000}
+        CI_GID: ${CI_GID:-1000}
+    command: ["runner"]
+    user: "${CI_UID:-1000}:${CI_GID:-1000}"
+    restart: unless-stopped
+    stop_grace_period: 5m          # a running ticket is stopped cleanly, see entrypoint.sh
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    env_file:
+      - path: ${CI_ROOT:-/srv/ci}/runner.env   # CI_HOME_NAME, CI_LANE_HOSTS; optional
+        required: false
+    environment:
+      - CI_ROOT=${CI_ROOT:-/srv/ci}
+      - CI_REPO=${CI_REPO:-/srv/docker/openadr_lab}
+      - DOCKER_HOST=ssh://dockerhost
+      - DOCKER_HOST_LOCK_PATH=/hosttmp/openadr_docker_host.lock
+      - TZ=${CI_TZ:-Europe/Zurich}
+      - HOME=/home/ci
+    volumes:
+      - ${CI_ROOT:-/srv/ci}:${CI_ROOT:-/srv/ci}
+      - ${CI_REPO:-/srv/docker/openadr_lab}:${CI_REPO:-/srv/docker/openadr_lab}
+      - ${CI_ROOT:-/srv/ci}/ssh:/home/ci/.ssh
+      # the host's /tmp, only for the lock file that host sessions take over ssh (the same file)
+      - /tmp:/hosttmp
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "5"
+
+  web:
+    image: ci-runner
+    command: ["web"]
+    user: "${CI_UID:-1000}:${CI_GID:-1000}"
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    ports:
+      - "${CI_WEB_PORT:-8480}:8480"
+    env_file:
+      - path: ${CI_ROOT:-/srv/ci}/web.env      # CI_WEB_TOKEN switches the clear buttons on
+        required: false
+    environment:
+      - CI_ROOT=${CI_ROOT:-/srv/ci}
+      - BOARD_DIR=${CI_ROOT:-/srv/ci}/board
+      - ARCHIVE_DIR=${CI_ROOT:-/srv/ci}/archive
+      - CI_WEB_PORT=8480
+      - TZ=${CI_TZ:-Europe/Zurich}
+    volumes:
+      - ${CI_ROOT:-/srv/ci}/board:${CI_ROOT:-/srv/ci}/board
+      - ${CI_ROOT:-/srv/ci}/archive:${CI_ROOT:-/srv/ci}/archive
+      - ${CI_ROOT:-/srv/ci}/bin:${CI_ROOT:-/srv/ci}/bin:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "3"

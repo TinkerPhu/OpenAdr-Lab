@@ -396,8 +396,11 @@ tested by the previous version.
 - Board and logs: `/srv/ci/board/<ticket>/{request.env,status,result.md,run.log,quick.log,full.log}`.
 - Pause: `sudo systemctl stop ci-runner.timer` (a running ticket finishes). Is it alive:
   `systemctl is-active ci-runner.timer`; timer log: `journalctl -u ci-runner`.
+- As containers (`bash ci/install.sh --container`, `bash ci/container/cutover.sh start|rollback`, see `ci/README.md`):
+  pause with `docker compose -f ci/container/docker-compose.yml --env-file /srv/ci/container.env stop runner`
+  (the running ticket is stopped cleanly, up to 5 minutes); log: `docker logs ci-runner-1`.
 - Push access: `/srv/ci/deploy_key` is a write-enabled deploy key for this repository only.
-- Tests of the mechanism: `ci/test_board.sh`, `ci/test_handoff.sh`, `ci/test_wait.sh`, `ci/test_deploy.sh`,
+- Tests of the mechanism: `ci/test_board.sh`, `ci/test_handoff.sh`, `ci/test_wait.sh`, `ci/test_deploy.sh`, `ci/test_container.sh`,
   `tests/test_retry_failed.sh`,
   `ci/locks/test_lease_lock.sh`.
 

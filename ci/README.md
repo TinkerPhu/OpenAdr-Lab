@@ -45,6 +45,23 @@ On a machine with docker, git, python3 and an ssh key that may push to `origin/m
 `bash ci/install.sh` (idempotent). It copies this directory to `/srv/ci/bin/ci/`, so a ticket that
 changes the runner is tested by the previous version, enables the runner timer and `ci-web.service`.
 
+### As containers (`ci/container/`)
+
+The runner and the board can run as two containers instead of the systemd units, so a CI host needs only
+Docker: `bash ci/install.sh --container` prepares everything (the same install as above except the units and the host
+venv) and builds the image `ci-runner`; nothing is switched. `bash ci/container/cutover.sh start` then stops the
+timer, waits for a running ticket, stops `ci-web.service` and starts the containers; `cutover.sh rollback` goes back.
+
+| File | What it is |
+|---|---|
+| `Dockerfile` | the tools only: bash, git, ssh, flock, python3 with `tests/requirements.txt`, the Docker CLI and Compose plugin. No runner code (it is the host's `/srv/ci/bin/ci`, so a ticket that changes it is still tested by the previous version), no key |
+| `docker-compose.yml` | `runner` (the loop of `entrypoint.sh`: `runner.sh` one minute after the previous run ended, at most 5 h) and `web` (the board on 8480). `/srv/ci`, the checkout and the lock file are mounted at the same paths as on the host, because the daemon resolves bind mounts on the host. Read-only root, no capabilities, no Docker socket |
+| `prepare.sh` | the ssh folder `/srv/ci/ssh` (mounted as `~/.ssh`): a dedicated key that the host authorises only for `docker system dial-stdio` (`DOCKER_HOST=ssh://dockerhost`, no shell, no forwarding), the ssh config, a copy of the deploy key |
+| `cutover.sh` | `start [--wait-min N]` and `rollback` |
+
+The runner takes the docker-host lock in the host's `/tmp` (mounted as `/hosttmp`, `DOCKER_HOST_LOCK_PATH`), the same
+file that sessions lock over ssh. Tests: `bash ci/test_container.sh` (the cutover part needs `flock`, i.e. Linux).
+
 ## The web board
 
 `ci/web/ci_web.py` serves, on port 8480:

@@ -7,6 +7,10 @@
 # minute, warms the quick tier's unit-test image, and prepares the key the runner pushes to
 # origin/main with. Safe to run again.
 #
+# With --container the runner and the board are prepared as containers (ci/container/) instead of
+# systemd units: everything below is done except the units and the host venv, and the image is built.
+# Nothing is switched: the running units keep working until `bash ci/container/cutover.sh start`.
+#
 # Layout:  /srv/ci/board/     tickets (board.sh)        /srv/ci/archive/   old tickets
 #          /srv/ci/bin/ci/    a copy of the repository's ci/ (runner, board, locks/, audits/, web/)
 #          /srv/ci/deploy_key push key (write access to this repository only)
@@ -18,6 +22,8 @@ CI_ROOT="${CI_ROOT:-/srv/ci}"
 CI_REPO="${CI_REPO:-/srv/docker/openadr_lab}"
 GITHUB_REPO="${GITHUB_REPO:-git@github.com:TinkerPhu/OpenAdr-Lab.git}"
 ME="$(id -un)"
+MODE=systemd
+[ "${1:-}" != --container ] || MODE=container
 
 sudo install -d -o "$ME" -g "$(id -gn)" "$CI_ROOT" "$CI_ROOT/board" "$CI_ROOT/archive" "$CI_ROOT/bin"
 # The installed tree mirrors the repository's ci/ directory (runner.sh finds locks/ beside itself).
@@ -32,10 +38,12 @@ rm -rf "$CI_ROOT/bin/ci.old"
 [ ! -d "$CI_ROOT/bin/ci" ] || mv "$CI_ROOT/bin/ci" "$CI_ROOT/bin/ci.old"
 mv "$CI_ROOT/bin/ci.new" "$CI_ROOT/bin/ci"
 
-for unit in ci-runner.service ci-web.service; do
-    sed "s/@USER@/$ME/" "$ROOT/ci/systemd/$unit" | sudo tee "/etc/systemd/system/$unit" >/dev/null
-done
-sudo install -m 0644 "$ROOT/ci/systemd/ci-runner.timer" /etc/systemd/system/ci-runner.timer
+if [ "$MODE" = systemd ]; then
+    for unit in ci-runner.service ci-web.service; do
+        sed "s/@USER@/$ME/" "$ROOT/ci/systemd/$unit" | sudo tee "/etc/systemd/system/$unit" >/dev/null
+    done
+    sudo install -m 0644 "$ROOT/ci/systemd/ci-runner.timer" /etc/systemd/system/ci-runner.timer
+fi
 # The board's clear buttons need a token; generated once, kept in a root-readable-by-us file.
 if [ ! -f "$CI_ROOT/web.env" ]; then
     ( umask 077; printf 'CI_WEB_TOKEN=%s
@@ -52,13 +60,15 @@ LANES="$(sed -n 's/^CI_LANE_HOSTS=//p' "$CI_ROOT/runner.env" | tr -d '"')"
 for h in $LANES; do
     ssh -o BatchMode=yes -o ConnectTimeout=8 "$h" true 2>/dev/null || echo "WARNING: lane host $h does not answer over ssh as $ME: the runner will skip it"
 done
-sudo systemctl daemon-reload
-sudo systemctl enable --now ci-runner.timer ci-web.service
-sudo systemctl restart ci-web.service
+if [ "$MODE" = systemd ]; then
+    sudo systemctl daemon-reload
+    sudo systemctl enable --now ci-runner.timer ci-web.service
+    sudo systemctl restart ci-web.service
 
-# The step-definition audit dry-runs behave, which the host's python does not have.
-[ -x "$CI_ROOT/venv/bin/python3" ] || python3 -m venv "$CI_ROOT/venv"
-"$CI_ROOT/venv/bin/pip" install -q -r "$ROOT/tests/requirements.txt"
+    # The step-definition audit dry-runs behave, which the host's python does not have.
+    [ -x "$CI_ROOT/venv/bin/python3" ] || python3 -m venv "$CI_ROOT/venv"
+    "$CI_ROOT/venv/bin/pip" install -q -r "$ROOT/tests/requirements.txt"
+fi
 
 # The runner pushes only to origin/main, with a key that has write access to this repository
 # alone. Fetching stays on the public https URL.
@@ -100,3 +110,28 @@ echo
 echo "For deploy tickets, add this key to ~/.ssh/authorized_keys of $ME on Node1 and Node2"
 echo "(ssh-copy-id -i $DEPLOY_SSH_KEY.pub Node1) if it is not there yet:"
 cat "$DEPLOY_SSH_KEY.pub"
+
+if [ "$MODE" = container ]; then
+    # The containers: their environment file, the ssh folder with the docker-only key, the image.
+    CONTAINER_ENV="$CI_ROOT/container.env"
+    [ -f "$CONTAINER_ENV" ] || printf 'CI_ROOT=%s\nCI_REPO=%s\nCI_UID=%s\nCI_GID=%s\nCI_WEB_PORT=8480\n' \
+        "$CI_ROOT" "$CI_REPO" "$(id -u)" "$(id -g)" > "$CONTAINER_ENV"
+    HOST_ADDR="${CI_HOST_ADDR:-$(hostname -I | awk '{print $1}')}"
+    PREPARED="$(CI_ROOT="$CI_ROOT" bash "$ROOT/ci/container/prepare.sh" --host-addr "$HOST_ADDR" --user "$ME" --deploy-key "$DEPLOY_SSH_KEY")"
+    echo "$PREPARED" | sed -n '1p'
+    # The container's key may only run `docker system dial-stdio` (no shell, no forwarding): authorise it.
+    AUTH_LINE="$(grep '^command=' <<<"$PREPARED")"
+    AUTH_BLOB="$(awk '{print $(NF-1)}' <<<"$AUTH_LINE")"
+    mkdir -p "$HOME/.ssh" && touch "$HOME/.ssh/authorized_keys" && chmod 600 "$HOME/.ssh/authorized_keys"
+    if grep -qF "$AUTH_BLOB" "$HOME/.ssh/authorized_keys"; then
+        echo "the container's docker key is already in ~/.ssh/authorized_keys"
+    else
+        echo "$AUTH_LINE" >> "$HOME/.ssh/authorized_keys"
+        echo "authorised the container's docker key in ~/.ssh/authorized_keys (forced command: docker system dial-stdio)"
+    fi
+    docker compose -f "$ROOT/ci/container/docker-compose.yml" --env-file "$CONTAINER_ENV" build
+    echo
+    echo "container mode prepared; the systemd units are untouched and still run the CI."
+    echo "Switch over when the board is quiet:   bash ci/container/cutover.sh start"
+    echo "Back to the units at any time:         bash ci/container/cutover.sh rollback"
+fi
