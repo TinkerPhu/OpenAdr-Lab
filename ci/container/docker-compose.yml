@@ -29,7 +29,7 @@ services:
     security_opt:
       - no-new-privileges:true
     tmpfs:
-      - /tmp
+      - /tmp:exec,mode=1777          # the CI mechanism's tests run stub scripts from mktemp directories
     env_file:
       - path: ${CI_ROOT:-/srv/ci}/runner.env   # CI_HOME_NAME, CI_LANE_HOSTS; optional
         required: false
@@ -37,6 +37,7 @@ services:
       - CI_ROOT=${CI_ROOT:-/srv/ci}
       - CI_REPO=${CI_REPO:-/srv/docker/openadr_lab}
       - DOCKER_HOST=ssh://dockerhost
+      - CI_HEARTBEAT=${CI_ROOT:-/srv/ci}/state/runner.heartbeat
       - DOCKER_HOST_LOCK_PATH=/hosttmp/openadr_docker_host.lock
       - TZ=${CI_TZ:-Europe/Zurich}
       - HOME=/home/ci
@@ -74,11 +75,13 @@ services:
       - BOARD_DIR=${CI_ROOT:-/srv/ci}/board
       - ARCHIVE_DIR=${CI_ROOT:-/srv/ci}/archive
       - CI_WEB_PORT=8480
+      - CI_HEARTBEAT=${CI_ROOT:-/srv/ci}/state/runner.heartbeat
       - TZ=${CI_TZ:-Europe/Zurich}
     volumes:
       - ${CI_ROOT:-/srv/ci}/board:${CI_ROOT:-/srv/ci}/board
       - ${CI_ROOT:-/srv/ci}/archive:${CI_ROOT:-/srv/ci}/archive
       - ${CI_ROOT:-/srv/ci}/bin:${CI_ROOT:-/srv/ci}/bin:ro
+      - ${CI_ROOT:-/srv/ci}/state:${CI_ROOT:-/srv/ci}/state:ro
     logging:
       driver: json-file
       options:

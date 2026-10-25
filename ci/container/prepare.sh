@@ -25,7 +25,7 @@ done
 [ -n "$host_addr" ] && [ -n "$user" ] || { echo "usage: prepare.sh --host-addr ADDR --user USER [--deploy-key FILE]" >&2; exit 2; }
 
 ssh_dir="$CI_ROOT/ssh"
-mkdir -p "$ssh_dir"
+mkdir -p "$ssh_dir" "$CI_ROOT/state"   # state/: the runner heartbeat, made here so docker does not create it as root
 chmod 700 "$ssh_dir"
 
 [ -f "$ssh_dir/docker_ed25519" ] || ssh-keygen -q -t ed25519 -N "" -C "ci-container-docker" -f "$ssh_dir/docker_ed25519"

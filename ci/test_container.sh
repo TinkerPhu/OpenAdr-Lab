@@ -52,6 +52,17 @@ check "a stop signal reaches the running runner, which is waited for" 1 "$([ "$(
 check "the entrypoint exits after the signal (no further run)" 1 "$(grep -c '^start' "$FAKE_LOG")"
 check "an unknown role is refused" 2 "$(bash "$ENTRY" nonsense >/dev/null 2>&1; echo $?)"
 
+echo "entrypoint: the heartbeat the board reads (there is no systemd timer to ask)"
+: > "$FAKE_LOG"; rm -rf "$TMP/state"
+CI_HEARTBEAT="$TMP/state/runner.heartbeat" CI_RUNNER="$TMP/runner.sh" CI_LOOP_SLEEP_S=1 bash "$ENTRY" runner >/dev/null 2>&1 &
+pid=$!; sleep 1.5
+check "the runner loop writes a heartbeat file (and its folder)" 1 "$([ -f "$TMP/state/runner.heartbeat" ] && echo 1 || echo 0)"
+age=$(( $(date +%s) - $(stat -c %Y "$TMP/state/runner.heartbeat" 2>/dev/null || echo 0) ))
+check "…a fresh one" 1 "$([ "$age" -le 2 ] && echo 1 || echo 0)"
+kill -TERM "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+m1="$(stat -c %Y "$TMP/state/runner.heartbeat" 2>/dev/null)"; sleep 1.2
+check "after the container stops the heartbeat is not kept alive" "$m1" "$(stat -c %Y "$TMP/state/runner.heartbeat" 2>/dev/null)"
+
 echo "prepare.sh: the ssh folder and the forced-command key"
 CI="$TMP/ci"
 mkdir -p "$CI" "$TMP/deploy"
@@ -61,6 +72,7 @@ check "it succeeds" 0 "$rc"
 # file modes mean nothing on the Windows file system (Git Bash): checked where they are real
 modes() { case "$OSTYPE" in msys*|cygwin*) echo "$1" ;; *) stat -c %a "$2" 2>/dev/null || stat -f %Lp "$2" ;; esac; }
 check "the ssh folder is private" 700 "$(modes 700 "$CI/ssh")"
+check "the state folder for the heartbeat is made by the user, not by docker" 1 "$([ -d "$CI/state" ] && echo 1 || echo 0)"
 check "a dedicated docker key exists" 1 "$([ -f "$CI/ssh/docker_ed25519" ] && [ -f "$CI/ssh/docker_ed25519.pub" ] && echo 1 || echo 0)"
 check "the private keys are not readable by others" 600 "$(modes 600 "$CI/ssh/docker_ed25519")"
 check "the ssh config names the docker host with its address and user" 2 "$(awk '/^Host dockerhost/{f=1;next} /^Host /{f=0} f' "$CI/ssh/config" | grep -c -E 'HostName 192.168.1.106|User pi')"
@@ -82,10 +94,13 @@ check "nothing is privileged" 0 "$(grep -c -E 'privileged|network_mode|pid:|cap_
 check "both services drop all capabilities" 2 "$(grep -c 'cap_drop' "$COMPOSE")"
 check "both services have a read-only root file system" 2 "$(grep -c 'read_only: true' "$COMPOSE")"
 check "only the board port is published" 1 "$(grep -c 'ports:' "$COMPOSE")"
+check "the runner's /tmp may run scripts (the mechanism tests write stubs there; docker's default is noexec)" 1 "$(grep -c -- '- /tmp:exec' "$COMPOSE")"
+check "the board's /tmp may not (no scripts to run)" 1 "$(grep -c -- '- /tmp$' "$COMPOSE")"
 check "the runner reaches docker over ssh" 1 "$(grep -c 'DOCKER_HOST=ssh://dockerhost' "$COMPOSE")"
 check "the runner takes the lock file the host sessions use" 1 "$(grep -c 'DOCKER_HOST_LOCK_PATH=/hosttmp/openadr_docker_host.lock' "$COMPOSE")"
 check "the image copies no runner code (only the entrypoint)" 1 "$(grep -c '^COPY ci/' "$HERE/container/Dockerfile")"
 check "the web board sees the scripts read-only" 1 "$(grep -c '/bin:.*:ro' "$COMPOSE")"
+check "the web board reads the heartbeat read-only" 1 "$(grep -c '/state:.*:ro' "$COMPOSE")"
 
 if command -v flock >/dev/null 2>&1; then
 echo "cutover.sh: the switch is ordered, waits for a running ticket and falls back"

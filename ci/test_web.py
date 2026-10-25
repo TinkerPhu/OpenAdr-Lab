@@ -229,6 +229,44 @@ class WebApi(unittest.TestCase):
         self.assertGreater(ci_web.parse_iso(t["eta"]), now)
 
 
+class RunnerLiveness(unittest.TestCase):
+    """runner_timer: the systemd timer on a host, the heartbeat file of the runner container otherwise."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.beat = os.path.join(self.dir, "runner.heartbeat")
+        self.saved = (ci_web.HEARTBEAT, ci_web._systemctl)
+        ci_web._systemctl = lambda unit: "from-systemctl"
+
+    def tearDown(self):
+        ci_web.HEARTBEAT, ci_web._systemctl = self.saved
+
+    def test_without_a_heartbeat_file_configured_it_asks_systemd(self):
+        ci_web.HEARTBEAT = ""
+        self.assertEqual(ci_web.runner_state(), "from-systemctl")
+
+    def test_a_fresh_heartbeat_means_active(self):
+        ci_web.HEARTBEAT = self.beat
+        Path(self.beat).write_text("")
+        self.assertEqual(ci_web.runner_state(), "active")
+
+    def test_an_old_heartbeat_means_inactive(self):
+        ci_web.HEARTBEAT = self.beat
+        Path(self.beat).write_text("")
+        old = time.time() - ci_web.HEARTBEAT_MAX_AGE_S - 30
+        os.utime(self.beat, (old, old))
+        self.assertEqual(ci_web.runner_state(), "inactive")
+
+    def test_a_missing_heartbeat_file_means_inactive(self):
+        ci_web.HEARTBEAT = self.beat
+        self.assertEqual(ci_web.runner_state(), "inactive")
+
+    def test_the_summary_reports_it_under_the_old_name(self):
+        ci_web.HEARTBEAT = self.beat
+        Path(self.beat).write_text("")
+        self.assertEqual(ci_web.summary()["runner_timer"], "active")
+
+
 class Clearing(unittest.TestCase):
     """Archiving finished tickets: the sweep, the token-guarded POST routes."""
 

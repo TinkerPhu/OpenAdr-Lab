@@ -11,13 +11,19 @@
 # (docker stop) is passed to the running runner, which is waited for: the container's stop grace period
 # in docker-compose.yml is long for that reason.
 #
-# Environment: CI_ROOT (/srv/ci), CI_RUNNER (the script to run), CI_RUN_TIMEOUT, CI_LOOP_SLEEP_S (60).
+# While the runner loop lives it touches CI_HEARTBEAT every 30 s; the board reads that instead of asking
+# systemd for the timer (there is none in a container).
+#
+# Environment: CI_ROOT (/srv/ci), CI_RUNNER (the script to run), CI_RUN_TIMEOUT, CI_LOOP_SLEEP_S (60),
+# CI_HEARTBEAT ($CI_ROOT/state/runner.heartbeat).
 set -uo pipefail
 
 CI_ROOT="${CI_ROOT:-/srv/ci}"
 child=""
+ticker=""
 
 stop() {
+    [ -z "$ticker" ] || kill "$ticker" 2>/dev/null
     if [ -n "$child" ]; then
         kill -TERM "$child" 2>/dev/null
         wait "$child" 2>/dev/null
@@ -28,7 +34,11 @@ stop() {
 case "${1:-}" in
     runner)
         runner="${CI_RUNNER:-$CI_ROOT/bin/ci/runner.sh}"
+        beat="${CI_HEARTBEAT:-$CI_ROOT/state/runner.heartbeat}"
+        mkdir -p "$(dirname "$beat")"
         trap stop TERM INT
+        ( while :; do : > "$beat"; sleep 30; done ) &
+        ticker=$!
         while :; do
             timeout "${CI_RUN_TIMEOUT:-5h}" "$runner" &
             child=$!

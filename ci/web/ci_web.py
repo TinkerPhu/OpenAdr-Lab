@@ -324,6 +324,21 @@ def list_tickets(limit=100, now=None):
     return sorted(tickets, key=lambda t: t["name"], reverse=True)[:limit]
 
 
+# In the runner container there is no systemd: its loop touches this file (container/entrypoint.sh).
+HEARTBEAT = os.environ.get("CI_HEARTBEAT", "")
+HEARTBEAT_MAX_AGE_S = 150
+
+
+def runner_state():
+    """'active' while the runner is alive: ci-runner.timer on a host, a fresh heartbeat file in a container."""
+    if not HEARTBEAT:
+        return _systemctl("ci-runner.timer")
+    try:
+        return "active" if time.time() - os.path.getmtime(HEARTBEAT) <= HEARTBEAT_MAX_AGE_S else "inactive"
+    except OSError:
+        return "inactive"
+
+
 def _systemctl(unit):
     try:
         out = subprocess.run(["systemctl", "is-active", unit], capture_output=True, text=True, timeout=3)
@@ -346,7 +361,7 @@ def summary(now=None):
         "running": running["name"] if running else None,
         "queue_done_eta": max(etas) if etas else None,
         "unacked_finished": [t["name"] for t in tickets if t["status"] in FINISHED and not t["acked"]],
-        "runner_timer": _systemctl("ci-runner.timer"),
+        "runner_timer": runner_state(),
         "clear_enabled": bool(TOKEN),
         "expected_s": {c: expected_duration_s(c, tickets) for c in ("audits", "quick", "full")},
     }
