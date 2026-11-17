@@ -16876,3 +16876,47 @@ Ticket 20261107T0422Z went red when Node2 rebooted mid-compile; the re-run (2026
 
 ## 2026-11-09 - rusqlite 0.32 to 0.41 (RUSTSEC-2026-0459)
 `cargo audit` started failing on `libsqlite3-sys` 0.30.1 (C SQLite CVE, fix in >= 0.39). With the user's yes: `rusqlite` 0.41.1 pulls `libsqlite3-sys` 0.39.1. One compile break: rusqlite no longer binds `u64` (`plan_history.rs` solver_ms, now cast to i64). `history_store` tests 42/42 green locally; CI runs the rest.
+
+## T-OL-01 closed: the VEN side of the forecast feed under E2E, the start log names the topics, the change waved in (057-lab-forecaster-closeout)
+
+**What.** The open tasks of openspec `lab-forecaster` are done and the change is deleted. (1) A test VEN of its own,
+`test-ven-forecast-feed` (own VTN identity, own site `forecast-feed`), and `tests/features/ven_forecast_feed.feature`: a fresh PV
+and a fresh base-load forecast are planned on, a message without its unit is refused while the last valid one stays in use, an
+expired one leaves the VEN on its own computation. The messages are copies of what the real `test-forecaster` published for
+VEN-1's site, so the producer's output is what the consumer is tested on. (2) GB-70: the forecaster's start line carries
+`publishes_under` (`ForecastTopics::site_root`, which the four topic builders now use too) and `subscribes` (`FeedTopics::all`, the
+list it subscribes to); the VEN's feed line lists its topics. (3) The three MQTT publish helpers and the retained-read helper of
+the step files became one `tests/features/helpers/mqtt.py`. (4) What the spec and design held beyond the current docs (coverage
+never padded, the single-producer exit, the decisions, the tests) is in `docs/architecture/forecast_publication.md`; code
+comments point there.
+
+**Why.** The VEN side was covered by unit tests only, because switching the consumer on in `test-ven-1` breaks the weather
+scenarios (the retained forecast stays valid 90 min). A wrong site id (seen 2026-11-07) showed only as tiles that never filled.
+
+**Accuracy, ven-1 on Node1 (indicative).** `GET /history/forecast-accuracy`, 2026-10-27 to 2026-11-17, reconciled samples only.
+The in-process rows end when the forecaster series took over (near 2026-11-07, far 2026-11-09), so the two periods differ (shorter,
+darker days after) and no hour is scored twice.
+
+| series | lead | model | n | MAE kW | bias kW | MAE / mean actual |
+|---|---|---|---|---|---|---|
+| base load | near | in-process | 12589 | 0.209 | +0.086 | 67 % |
+| base load | near | base-load-profile-1 | 2810 | 0.127 | +0.000 | 47 % |
+| base load | far | in-process | 19854 | 0.204 | +0.061 | 62 % |
+| base load | far | base-load-profile-1 | 300 | 0.175 | +0.005 | 60 % |
+| PV, daylight | near | in-process | 5789 | 0.866 | | 51 % |
+| PV, daylight | near | pv-weather-1 | 1145 | 0.600 | | 56 % |
+| PV, daylight | far | in-process | 8993 | 1.289 | | 71 % |
+| PV, daylight | far | pv-weather-1 | 851 | 0.843 | | 73 % |
+
+The learned base load from the container removed the VEN's over-forecast (bias +0.09 to 0.00 kW near) and cut the relative error
+from 67 % to 47 %. PV is the same model on both sides (one implementation), and its relative error is about the same; the lower
+absolute error follows the darker period. A same-period comparison needs both series scored for the same hours, which the
+sampler does not do (it scores the series in use).
+
+**Issues.** (1) behave matches a step by its keyword: an `And` after a `Given` does not find a `@then` step, so the scenarios
+are written Given/Then/When as `forecast_publication.feature` is. (2) A refused message leaves the previous payload in place, and
+the cleanup's empty retained publish is itself refused, so the VEN keeps state across scenarios; every scenario therefore sets up
+the state it asserts on instead of assuming a clean VEN. (3) `GET /history/forecast-accuracy` caps a range at 7 days.
+
+**Open, for the `home` session (questions drafted for the user):** GB-71 (base-load warm start after a cache loss) and GB-69 (the
+history rewrite), both still gated.

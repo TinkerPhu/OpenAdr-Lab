@@ -443,7 +443,10 @@ Contract: `docs/architecture/forecast_publication.md` and `docs/reference/WIRE_P
 
 **What to test:**
 - `tests/features/forecast_publication.feature`: a weather forecast becoming a declared retained PV
-  forecast, the status, a stale weather forecast
+  forecast, the status, a stale weather forecast, the base load from the first measurement
+- `tests/features/ven_forecast_feed.feature`: a VEN planning on a fresh PV and base-load forecast, refusing
+  a message without its unit while keeping the last valid one, and computing the series itself once the
+  received one has expired; `GET /weather` names the source each time
 - The payload and engine rules at unit level: `lab-forecast/src/forecast_payload.rs`,
   `forecaster/src/engine.rs`, `forecaster/src/dispatch.rs`
 

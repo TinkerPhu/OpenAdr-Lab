@@ -31,6 +31,15 @@ impl FeedTopics {
                 .then(|| measurement_topic(root, site, "base_load")),
         }
     }
+
+    /// Every topic the forecaster subscribes to: the one list the subscription and the start log use.
+    pub fn all(&self) -> Vec<&str> {
+        std::iter::once(&self.weather_forecast)
+            .chain(self.pv_measurement.as_ref())
+            .chain(self.base_load_measurement.as_ref())
+            .map(String::as_str)
+            .collect()
+    }
 }
 
 /// What came of one message.
@@ -188,6 +197,21 @@ mod tests {
             FeedTopics::new("openadr-lab", "hometown", false, false).pv_measurement,
             None
         );
+    }
+
+    #[test]
+    fn feed_topics_all_lists_every_topic_subscribed_to() {
+        let on = FeedTopics::new("openadr-lab", "hometown", true, true);
+        assert_eq!(
+            on.all(),
+            vec![
+                "openadr-lab/weather/hometown/forecast",
+                "openadr-lab/measurement/hometown/pv",
+                "openadr-lab/measurement/hometown/base_load",
+            ]
+        );
+        let off = FeedTopics::new("openadr-lab", "hometown", false, false);
+        assert_eq!(off.all(), vec!["openadr-lab/weather/hometown/forecast"]);
     }
 
     #[test]

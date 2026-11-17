@@ -3838,3 +3838,13 @@ The rust-vtn lane (openleadr-rs build and tests) on Node2 coincided with two Nod
 mid-compile. Probable cause, not proven (no persistent journal): a 4-job cargo build next to the Lab fleet starves the Pi past
 systemd's 1-minute hardware watchdog. The test image now builds with `CARGO_BUILD_JOBS=2` and runs niced. A dead ssh session also
 left the runner waiting ~2 h; an ssh keepalive and per-suite timeout in the lane call are still open (shared runner, ask first).
+
+## behave binds a step by its keyword; a consumer that keeps the last valid message is not reset by clearing the topic (lab-forecaster close-out, 2026-11-17)
+
+An `And` line takes the keyword of the line before it, and behave only matches a step registered for that keyword: `Given ...`
+followed by `And <a @then step>` is an undefined step. Write the scenario with the keyword the step is registered under (Given /
+Then / When / Then is fine), or register a step meant for any position with `@step`.
+
+A consumer that keeps its last valid message when a new one is refused (the VEN's forecast feed) is not reset by an empty retained
+publish: the empty message is refused too, and the old payload stays. An E2E scenario on such a consumer sets up the state it asserts
+on (publish a valid message first) instead of relying on cleanup.

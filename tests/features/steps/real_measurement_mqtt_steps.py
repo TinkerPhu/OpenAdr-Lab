@@ -4,26 +4,13 @@ in tests/docker-compose.test.yml and the `measurement: {enabled: true}` of the p
 base_load assets in VEN/profiles/test.yaml.
 """
 
-import json
 import time
 from datetime import datetime, timezone
 
 from behave import given, then
 from features.helpers.api_client import ven_get, ven_post
+from features.helpers import mqtt
 from features.helpers.wait import poll_until
-
-
-def _publish_mqtt(topic: str, payload: dict) -> None:
-    import paho.mqtt.publish as publish
-
-    publish.single(
-        topic,
-        payload=json.dumps(payload),
-        hostname="mosquitto",
-        port=1883,
-        qos=1,
-        retain=True,
-    )
 
 
 def _sample_measurement_message(power_kw: float) -> dict:
@@ -41,11 +28,11 @@ def _publish_for_scenario(context, topic: str, power_kw: float) -> None:
     follow. When this scenario ends, a retained reading stamped an hour ago replaces it, which the
     VEN treats as no reading at all.
     """
-    _publish_mqtt(topic, _sample_measurement_message(power_kw))
+    mqtt.publish(topic, _sample_measurement_message(power_kw))
 
     def withdraw():
         stale = {"power_kw": 0.0, "ts": "2000-01-01T00:00:00Z"}
-        _publish_mqtt(topic, stale)
+        mqtt.publish(topic, stale)
 
     context.add_cleanup(withdraw)
 

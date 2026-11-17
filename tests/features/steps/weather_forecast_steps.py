@@ -5,29 +5,12 @@ VEN/profiles/test.yaml — see docs/architecture/weather_forecast.md
 Phase 8.
 """
 
-import json
 from datetime import datetime, timedelta, timezone
 
 from behave import given, when, then
 from features.helpers.api_client import ven_get
+from features.helpers import mqtt
 from features.helpers.wait import poll_until
-
-
-def _publish_mqtt(topic: str, payload: dict) -> None:
-    """Publish a test message to the Mosquitto broker used by the E2E stack.
-    Mirrors the publish pattern already used by this project's
-    data_acquisition/mqtt_bridge services (paho-mqtt, broker host "mosquitto").
-    """
-    import paho.mqtt.publish as publish
-
-    publish.single(
-        topic,
-        payload=json.dumps(payload),
-        hostname="mosquitto",
-        port=1883,
-        qos=1,
-        retain=True,
-    )
 
 
 def _sample_forecast_message(fetched_at: datetime, temperature_c: float = 20.0) -> dict:
@@ -64,7 +47,7 @@ def step_publish_sub_zero_forecast(context):
     """Cold and bright: no snowfall in it, so any snow cover can only come from what the PV asset
     observes about its own output (R-55), not from the forecast's own snow model."""
     now = datetime.now(timezone.utc)
-    _publish_mqtt(
+    mqtt.publish(
         "openadr-lab/weather/ven-1/forecast",
         _sample_forecast_message(now, temperature_c=-3.0),
     )
@@ -72,7 +55,7 @@ def step_publish_sub_zero_forecast(context):
 
 @given("a weather forecast message is published to the test Mosquitto broker for VEN-1")
 def step_publish_fresh_forecast(context):
-    _publish_mqtt(
+    mqtt.publish(
         "openadr-lab/weather/ven-1/forecast",
         _sample_forecast_message(datetime.now(timezone.utc)),
     )
@@ -83,7 +66,7 @@ def step_publish_fresh_forecast(context):
     "the test Mosquitto broker for VEN-1"
 )
 def step_publish_stale_forecast(context):
-    _publish_mqtt(
+    mqtt.publish(
         "openadr-lab/weather/ven-1/forecast",
         _sample_forecast_message(datetime.now(timezone.utc) - timedelta(hours=6)),
     )
@@ -106,7 +89,7 @@ def _sample_status_message(status: str) -> dict:
 
 @when("a weather status heartbeat is published to the test Mosquitto broker for VEN-1")
 def step_publish_status_heartbeat(context):
-    _publish_mqtt("openadr-lab/weather/ven-1/status", _sample_status_message("ok"))
+    mqtt.publish("openadr-lab/weather/ven-1/status", _sample_status_message("ok"))
 
 
 @then('/weather derives a PV forecast for the array "{asset_id}"')

@@ -1,5 +1,5 @@
-//! MQTT subscriber for the forecasts the lab-forecaster publishes (openspec `lab-forecaster`,
-//! `docs/architecture/forecast_publication.md`). Infra-layer adapter, same shape as `weather.rs`: a background
+//! MQTT subscriber for the forecasts the lab-forecaster publishes
+//! (`docs/architecture/forecast_publication.md`). Infra-layer adapter, same shape as `weather.rs`: a background
 //! task owns the subscription and writes what arrives into `AppState`, where the per-tick feed resolution reads
 //! it. It decides nothing about a series: `lab_forecast::received_forecasts` validates and stores, the PV and
 //! base-load assets interpret.
@@ -69,7 +69,7 @@ pub fn spawn(
     info!(
         broker = %config.broker_host,
         site_id = %config.site_id,
-        topics = wanted.len(),
+        topics = ?wanted.iter().map(|(topic, _)| topic.as_str()).collect::<Vec<_>>(),
         "forecast feed: MQTT subscriber configured"
     );
     tokio::spawn(async move {

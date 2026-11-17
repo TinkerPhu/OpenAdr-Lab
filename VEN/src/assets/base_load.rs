@@ -101,9 +101,9 @@ pub struct BaseLoad {
     /// every tick from the live heuristics store regardless.
     #[serde(skip)]
     pub heuristic: Option<crate::entities::design_vocabulary::AssetHeuristics>,
-    /// The forecaster's retained base-load series (openspec `lab-forecaster`), handed in each tick while it
-    /// is usable. It outranks the VEN's own learned heuristic for the points it covers; outside its steps
-    /// the heuristic answers. NOT from YAML, not persisted.
+    /// The forecaster's retained base-load series (`docs/architecture/forecast_publication.md`), handed in
+    /// each tick while it is usable. It outranks the VEN's own learned heuristic for the points it covers;
+    /// outside its steps the heuristic answers. NOT from YAML, not persisted.
     #[serde(skip)]
     pub received_series: Option<lab_forecast::received_pv::ReceivedSeries>,
     /// Mean and peak of the recorded load over the trailing `LOAD_WINDOW_DAYS`, for the

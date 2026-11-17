@@ -377,6 +377,47 @@ services:
       - test-net
 
   # ---------------------------------------------------------------------------
+  # VEN consuming the lab-forecaster's topics (ven_forecast_feed.feature). Its own
+  # site `forecast-feed`, so the retained forecasts its scenarios publish never
+  # reach test-ven-1, whose weather scenarios expect the in-process forecast.
+  # ---------------------------------------------------------------------------
+  test-ven-forecast-feed:
+    build:
+      context: ..
+      dockerfile: VEN/Dockerfile
+      args:
+        CARGO_PROFILE: ci
+    environment:
+      LISTEN_ADDR: "0.0.0.0:8080"
+      VTN_BASE_URL: "http://test-vtn:3000"
+      CLIENT_ID: "ven-forecast-feed"
+      CLIENT_SECRET: "ven-forecast-feed"
+      VEN_NAME: "ven-forecast-feed"
+      POLL_EVENTS_SECS: "2"
+      POLL_PROGRAMS_SECS: "2"
+      POLL_REPORTS_SECS: "2"
+      PROFILE_PATH: "/config/profile.yaml"
+      RUST_LOG: "info"
+      FORECAST_MQTT_HOST: "mosquitto"
+      FORECAST_MQTT_SITE_ID: "forecast-feed"
+    volumes:
+      - ../VEN/profiles/test.yaml:/config/profile.yaml:ro
+    healthcheck:
+      test: curl --fail http://127.0.0.1:8080/health || exit 1
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+      start_interval: 1s
+    depends_on:
+      test-vtn:
+        condition: service_healthy
+      mosquitto:
+        condition: service_healthy
+    networks:
+      - test-net
+
+  # ---------------------------------------------------------------------------
   # BFF — proxies VTN with dual credentials
   # ---------------------------------------------------------------------------
   test-bff:
@@ -503,6 +544,7 @@ services:
       VEN_PENALTY_TEST_BASE_URL: "http://test-ven-penalty:8080"
       VEN_USAGE_SIM_TEST_BASE_URL: "http://test-ven-usage-sim:8080"
       VEN_USAGE_FORECAST_TEST_BASE_URL: "http://test-ven-usage-forecast:8080"
+      VEN_FORECAST_FEED_TEST_BASE_URL: "http://test-ven-forecast-feed:8080"
       BFF_BASE_URL: "http://test-bff:8090"
       UI_BASE_URL: "http://test-ui:80"
       VEN_UI_BASE_URL: "http://test-ven-ui:80"
@@ -526,6 +568,8 @@ services:
       test-ven-usage-sim:
         condition: service_healthy
       test-ven-usage-forecast:
+        condition: service_healthy
+      test-ven-forecast-feed:
         condition: service_healthy
       test-bff:
         condition: service_healthy

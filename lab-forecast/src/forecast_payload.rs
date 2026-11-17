@@ -1,5 +1,5 @@
 //! The payload every forecast topic carries, and the topics themselves
-//! (`openspec/changes/lab-forecaster`, spec `forecast-publication`).
+//! (`docs/architecture/forecast_publication.md`).
 //!
 //! Owns: the JSON object of one forecast series (contract declared on the wire: quantity, unit, sign,
 //! reading), the status object, the topic names, and the one validator both producer and consumer use.
@@ -296,25 +296,25 @@ impl ForecastTopics {
                 "'{PV_TOTAL_ID}' is the site sum, not an array id"
             )));
         }
-        Ok(format!(
-            "{}/forecast/{}/pv/{array_id}/power_kw",
-            self.root, self.site
-        ))
+        Ok(format!("{}/pv/{array_id}/power_kw", self.site_root()))
     }
 
     pub fn pv_total(&self) -> String {
-        format!(
-            "{}/forecast/{}/pv/{PV_TOTAL_ID}/power_kw",
-            self.root, self.site
-        )
+        format!("{}/pv/{PV_TOTAL_ID}/power_kw", self.site_root())
     }
 
     pub fn base_load(&self) -> String {
-        format!("{}/forecast/{}/base_load/power_kw", self.root, self.site)
+        format!("{}/base_load/power_kw", self.site_root())
     }
 
     pub fn status(&self) -> String {
-        format!("{}/forecast/{}/status", self.root, self.site)
+        format!("{}/status", self.site_root())
+    }
+
+    /// `<root>/forecast/<site>`: the level every forecast topic of the site sits under. A component logs it at
+    /// start, so a wrong site id shows in the first log lines instead of as series that never arrive.
+    pub fn site_root(&self) -> String {
+        format!("{}/forecast/{}", self.root, self.site)
     }
 }
 
@@ -720,6 +720,23 @@ mod tests {
             "total is the site sum, not an array id"
         );
         assert!(tp.pv_array("").is_err());
+    }
+
+    #[test]
+    fn site_root_names_the_site_and_prefixes_every_forecast_topic() {
+        let tp = ForecastTopics::new("openadr-lab", "hometown").unwrap();
+        assert_eq!(tp.site_root(), "openadr-lab/forecast/hometown");
+        for topic in [
+            tp.pv_array("pv-1").unwrap(),
+            tp.pv_total(),
+            tp.base_load(),
+            tp.status(),
+        ] {
+            assert!(
+                topic.starts_with(&format!("{}/", tp.site_root())),
+                "{topic}"
+            );
+        }
     }
 
     #[test]

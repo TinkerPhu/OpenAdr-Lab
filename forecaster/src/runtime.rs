@@ -43,6 +43,8 @@ pub async fn run(config: Config, profile_yaml: &str, clock: Clock) -> Result<(),
         arrays = arrays.len(),
         site = %config.site,
         producer = %config.producer_id,
+        publishes_under = %topics.site_root(),
+        subscribes = ?feeds.all(),
         "forecaster starting"
     );
     let mut engine = Engine::new(EngineSettings {
@@ -168,10 +170,7 @@ async fn guard_single_producer(
 }
 
 async fn subscribe_feeds(client: &AsyncClient, feeds: &FeedTopics) {
-    let wanted = std::iter::once(&feeds.weather_forecast)
-        .chain(feeds.pv_measurement.as_ref())
-        .chain(feeds.base_load_measurement.as_ref());
-    for topic in wanted {
+    for topic in feeds.all() {
         if let Err(e) = client.subscribe(topic, QoS::AtLeastOnce).await {
             warn!(error = %e, topic = %topic, "subscribe failed");
         }

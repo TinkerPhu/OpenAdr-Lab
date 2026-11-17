@@ -204,7 +204,7 @@ UPDATE tick_samples SET curtailment_source = CASE curtailment_source_name
 ALTER TABLE tick_samples DROP COLUMN curtailment_source_name;
 ";
 
-/// Which model made a scored forecast (openspec `lab-forecaster`, task 4.4): the forecaster's
+/// Which model made a scored forecast (`docs/architecture/forecast_publication.md`): the forecaster's
 /// `model_version`, NULL for the VEN's own computation and for older rows.
 pub(super) const SCHEMA_V13: &str = "
 ALTER TABLE forecast_accuracy_samples ADD COLUMN model_version TEXT;

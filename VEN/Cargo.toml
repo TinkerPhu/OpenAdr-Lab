@@ -13,7 +13,7 @@ edition = "2021"
 # (D-06) -- the failure GB-48 records.
 lab-core = { path = "../lab-core" }
 # The exogenous forecasts (PV from weather, base load from history) and their MQTT payload, shared
-# with the lab-forecaster container (openspec/changes/lab-forecaster).
+# with the lab-forecaster container (docs/architecture/forecast_publication.md).
 lab-forecast = { path = "../lab-forecast" }
 openleadr-wire = { git = "https://github.com/TinkerPhu/openleadr-rs.git", rev = "da565b445cab8eb0e04e8476c756e2a3e009d312" }
 axum = "0.7"

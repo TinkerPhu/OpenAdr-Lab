@@ -24,8 +24,8 @@ derived: { [key in string]: Array<WeatherPvForecastSlot> },
  */
 pv_snow_covered_now: boolean, 
 /**
- * Which source each series is planned on (openspec `lab-forecaster`): the lab-forecaster's retained
- * message or this VEN's own computation, how old the newest forecaster message is and why it was
- * refused, by series key (`pv/<array_id>`, `base_load`).
+ * Which source each series is planned on (`docs/architecture/forecast_publication.md`): the
+ * lab-forecaster's retained message or this VEN's own computation, how old the newest forecaster
+ * message is and why it was refused, by series key (`pv/<array_id>`, `base_load`).
  */
 forecast_sources: { [key in string]: ForecastSourceView }, };

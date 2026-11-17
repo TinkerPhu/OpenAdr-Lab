@@ -30,9 +30,11 @@ the whole contract; see `docs/reference/WIRE_PROFILE.md#v4`. Payloads are built 
 ## Freshness and health
 
 The producer republishes at every recompute, also when nothing changed, so `generated_at` is a
-heartbeat. A consumer treats a series past `valid_until` as stale (`is_fresh`). Status states:
+heartbeat. A consumer treats a series past `valid_until` as stale (`is_fresh`). `coverage_h` is the horizon
+actually delivered: at most what the weather feed provides (PV) and 48 h (base load), never padded. Status states:
 `ok`, `cold_start`, `weather_stale`, `degraded`, `offline`. One producer per site: a second
-container refuses to start while another producer's status is live (`ForecastStatus::is_live`).
+container refuses to start while another producer's status is live (`ForecastStatus::is_live`); it logs the
+conflict and exits non-zero without publishing.
 
 ## Where the logic lives
 
@@ -64,7 +66,12 @@ over the step; the first sample is the weather feed's already-past hour, so a re
 
 To look at a forecast by hand, read the retained message; it arrives at once on subscribing:
 `mosquitto_sub -h <broker> -t 'openadr-lab/forecast/<site>/pv/total/power_kw' -C 1` (likewise `.../base_load/power_kw` and `.../status`).
-There is deliberately no HTTP endpoint: MQTT is the one channel (openspec design D15).
+There is deliberately no HTTP endpoint: MQTT is the one channel (Decisions, below).
+
+The first log line names the site and every topic: the forecaster's `forecaster starting` carries `site`,
+`publishes_under` (`ForecastTopics::site_root`) and `subscribes` (`FeedTopics::all`, the list it subscribes to); the
+VEN's `forecast feed: MQTT subscriber configured` lists its topics. A wrong site id (a compose default against the
+live one) therefore shows in the first lines, not as series that never arrive.
 
 Where the code is: `forecaster/src/engine.rs` (the decision), `dispatch.rs` (message routing and the single-producer guard),
 `config.rs`, `runtime.rs` (the broker session). `base_load.rs` keeps the measured load in 10-minute buckets and calls the shared learner (`lab-forecast/src/base_load_learner.rs`, the one the VEN uses); `cache.rs` is the cache file text. The VEN reading these topics follows.
@@ -99,3 +106,35 @@ goes through `ForecastPayload::parse`; the latest valid payload per series is ke
   refusal reason); the VEN UI's Weather page lists them (`ForecastSourcePanel`).
 - **Scored:** `forecast_accuracy_samples` has a `model_version` column (schema v13); a sample whose series came from the
   forecaster names its model, one from the VEN's own computation is NULL.
+
+## Tests
+
+- Contract, topics, received-forecast store, source choice: unit tests in `lab-forecast/src/forecast_payload.rs`,
+  `received_forecasts.rs`, `received_pv.rs`, `base_load_learner.rs`; the forecaster's decisions in
+  `forecaster/src/engine.rs` and `dispatch.rs`.
+- The container on a real broker: `tests/features/forecast_publication.feature` (`test-forecaster`, VEN-1's site).
+- The VEN as a consumer: `tests/features/ven_forecast_feed.feature` (`test-ven-forecast-feed` on its own site
+  `forecast-feed`; its messages are copies of the test-forecaster's, so the forecasts it retains never reach
+  test-ven-1, whose weather scenarios expect the in-process forecast).
+
+## Decisions
+
+- **One implementation, one crate.** The PV physics, snow observation, base-load learner and the payload with its
+  validator live in `lab-forecast`, called by the forecaster and by the VEN fallback; `lab-core` stays thin. Rejected:
+  the forecaster depending on the VEN crate (ring rules), a re-implementation (a second copy).
+- **Site settings from the VEN profile.** Array geometry and rating are declared once in `VEN/profiles/*.yaml`; the
+  forecaster reads the same keys. No own config.
+- **The VEN keeps its in-process fallback**, from the same shared functions; a received series enters the PV and
+  base-load assets as an injected parameter, so each asset stays the only interpreter of its forecast.
+- **The forecaster owns the snow observation** for the series it publishes (the same function as the PV asset), so
+  its series equals the VEN's own computation for the same weather and measurement. The VEN keeps its own snow state
+  only for its fallback: duplicated state, one function.
+- **Invalid and unknown messages** (an unknown major `schema_version`, a missing declaration, a non-numeric value) are
+  refused by `ForecastPayload::parse`; the OpenADR `PayloadReader` does not apply to these topics.
+- **Cache, not a database.** A JSON-lines file of 10-minute buckets, rebuilt from the live measurement; losing it costs
+  only learned history (a warm start from older measurements is GB-71).
+- **MQTT is the one channel; no HTTP view (user, 2026-11-07).** The VEN already depends on the broker; retained
+  messages serve any number of readers (VEN, digest, coordinator, dashboard) without the producer knowing them;
+  `valid_until` and the status last will give freshness and liveness without polling; a forecast request can never hang
+  the planner. A `GET /forecast/...` would only add curl-ability, which `mosquitto_sub -C 1` already gives. Reopen only
+  if a consumer without MQTT appears.

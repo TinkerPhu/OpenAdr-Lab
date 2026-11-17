@@ -51,9 +51,9 @@ pub struct WeatherResponse {
     /// Whether the PV asset concludes its panels are snow-covered right now (R-55): the state
     /// `derived` starts from, so a covered panel is shown covered until the melt condition.
     pv_snow_covered_now: bool,
-    /// Which source each series is planned on (openspec `lab-forecaster`): the lab-forecaster's retained
-    /// message or this VEN's own computation, how old the newest forecaster message is and why it was
-    /// refused, by series key (`pv/<array_id>`, `base_load`).
+    /// Which source each series is planned on (`docs/architecture/forecast_publication.md`): the
+    /// lab-forecaster's retained message or this VEN's own computation, how old the newest forecaster
+    /// message is and why it was refused, by series key (`pv/<array_id>`, `base_load`).
     forecast_sources: std::collections::BTreeMap<String, ForecastSourceView>,
 }
 

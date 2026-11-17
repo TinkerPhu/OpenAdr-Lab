@@ -23,7 +23,7 @@ echo "Fixture loaded."
 
 # Every VEN of the stack has its own identity (R-152): the CLIENT_IDs of
 # docker-compose.test.yml, one VTN user and VEN object each.
-for ven in ven-1 ven-2 ven-no-pv ven-multi ven-penalty ven-usage-sim ven-usage-forecast; do
+for ven in ven-1 ven-2 ven-no-pv ven-multi ven-penalty ven-usage-sim ven-usage-forecast ven-forecast-feed; do
   echo "Provisioning $ven via API..."
   python provision_ven.py "$ven"
 done
