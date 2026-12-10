@@ -16916,7 +16916,9 @@ sampler does not do (it scores the series in use).
 **Issues.** (1) behave matches a step by its keyword: an `And` after a `Given` does not find a `@then` step, so the scenarios
 are written Given/Then/When as `forecast_publication.feature` is. (2) A refused message leaves the previous payload in place, and
 the cleanup's empty retained publish is itself refused, so the VEN keeps state across scenarios; every scenario therefore sets up
-the state it asserts on instead of assuming a clean VEN. (3) `GET /history/forecast-accuracy` caps a range at 7 days.
+the state it asserts on instead of assuming a clean VEN. (3) `GET /history/forecast-accuracy` caps a range at 7 days. (4) CI hand-off, 2026-12-10: `cargo audit` failed on new advisories (serde_json, url, quinn-udp), fixed with lockfile patch
+updates in every crate; then E2E failed on `fleet_tariff_groups.feature`, a flake since October (the two PRICE events took their
+start from `now` separately, cut to seconds); the scenario's events now share one start (KEY_LEARNINGS).
 
 **Open, for the `home` session (questions drafted for the user):** GB-71 (base-load warm start after a cache loss) and GB-69 (the
 history rewrite), both still gated.

@@ -3848,3 +3848,11 @@ Then / When / Then is fine), or register a step meant for any position with `@st
 A consumer that keeps its last valid message when a new one is refused (the VEN's forecast feed) is not reset by an empty retained
 publish: the empty message is refused too, and the old payload stays. An E2E scenario on such a consumer sets up the state it asserts
 on (publish a valid message first) instead of relying on cleanup.
+
+## Events a scenario compares must share one start time, not each take `now` cut to seconds (GB-64 flake, 2026-12-10)
+
+`fleet_tariff_groups.feature` failed about one run in three since October: each PRICE event took `now - 5 min`, formatted to whole
+seconds. Two POSTs either side of a second boundary gave starts one second apart. For that second the outranked event was the only
+one for the target VEN, and the BFF rightly showed its band. When a test asserts which of several events wins an overlap, compute
+the instant once per scenario and give it to every event. A flake that passes on the runner's retry is still a bug: compare its
+status across `/srv/ci/archive/*/full.log` on Node3 to see how often it fails.

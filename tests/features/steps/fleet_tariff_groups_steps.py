@@ -12,8 +12,13 @@ def _first_reporting_ven(context):
 
 
 def _post_price_event(context, name, priority, targets, price):
-    """A one-hour PRICE event that started five minutes ago, so it overlaps the 10-minute window."""
-    start = datetime.now(timezone.utc) - timedelta(minutes=5)
+    """A one-hour PRICE event that started five minutes ago, so it overlaps the 10-minute window. Every
+    event of a scenario shares one start: computed per event and cut to whole seconds, two posts either
+    side of a second boundary started a second apart, and in that second the outranked event was the
+    only one for the target VEN, so the feed rightly showed its band (the test's flake, not the BFF's)."""
+    if getattr(context, "price_event_start", None) is None:
+        context.price_event_start = datetime.now(timezone.utc) - timedelta(minutes=5)
+    start = context.price_event_start
     body = {
         "programID": context.saved_program_id,
         "eventName": name,
