@@ -16946,4 +16946,9 @@ untouched and a bad far forecast costs only the far series.
 **Issues.** None in the code. The first CI run of the T-OL-01 close-out went red on `cargo audit` only: new advisories
 (serde_json, url, quinn-udp) published after main last passed, fixed there with lockfile patch updates.
 
+**Also fixed.** `fleet_plan_feed.feature` failed once on the T-OL-01 run (passed on retry): the fleet plan said
+`netExportKw: -1.1e-16`. The MILP solver returns a variable bounded at 0 a rounding error below it, and the VEN's plan passed
+it on. `model_skeleton::read_output` now reads the grid flows and slacks through `grid_flow_kw` (clamped at 0), the one place
+solver values become the plan, so the warm start's own clamp is gone.
+
 **Open.** Deploy to Node1 after the user's go; then the home project's hc session gets the topic name and step.

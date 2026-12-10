@@ -327,8 +327,11 @@ impl<'c> ModelSkeleton<'c> {
     ) -> SolveOutput {
         let n = inputs.n;
         let grid = &self.pool.grid;
-        let series =
-            |vs: &[Variable]| -> Vec<f64> { (0..n).map(|t| solution.value(vs[t])).collect() };
+        let series = |vs: &[Variable]| -> Vec<f64> {
+            (0..n)
+                .map(|t| grid_flow_kw(solution.value(vs[t])))
+                .collect()
+        };
         SolveOutput {
             status: solution.status(),
             objective_eur: solution.eval(objective),
@@ -353,8 +356,8 @@ impl<'c> ModelSkeleton<'c> {
         let grid = &self.pool.grid;
         let mut iv: Vec<(Variable, f64)> = Vec::with_capacity(n * 12);
         for t in 0..n {
-            iv.push((grid.p_imp[t], p1.p_imp_kw[t].max(0.0)));
-            iv.push((grid.p_exp[t], p1.p_exp_kw[t].max(0.0)));
+            iv.push((grid.p_imp[t], p1.p_imp_kw[t]));
+            iv.push((grid.p_exp[t], p1.p_exp_kw[t]));
             iv.push((
                 grid.u_grid[t],
                 if p1.p_imp_kw[t] > 1e-6 { 1.0 } else { 0.0 },
@@ -375,4 +378,22 @@ impl<'c> ModelSkeleton<'c> {
 pub(super) fn with_constraint<S: SolverModel>(model: S, c: Constraint) -> S {
     probe!(constraint, &c);
     model.with(c)
+}
+
+/// A grid flow or violation slack as the plan states it. These variables are bounded below at 0, but the
+/// solver may return one a rounding error below (-1.1e-16 seen), which reached the plan and the fleet
+/// plan feed as a negative export.
+fn grid_flow_kw(solver_value: f64) -> f64 {
+    solver_value.max(0.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::grid_flow_kw;
+
+    #[test]
+    fn grid_flow_kw_reads_a_rounding_error_below_zero_as_zero() {
+        assert_eq!(grid_flow_kw(-1.1102230246251563e-16), 0.0);
+        assert_eq!(grid_flow_kw(2.5), 2.5);
+    }
 }
