@@ -12,6 +12,7 @@ use crate::base_load::BaseLoadModel;
 use chrono::{DateTime, Duration, Utc};
 use lab_forecast::base_load_learner::{LearnConfig, LoadSample};
 use lab_forecast::confidence::mean_slot_confidence;
+use lab_forecast::far_pv::{self, far_pv_series};
 use lab_forecast::forecast_payload::{
     ForecastPayload, ForecastState, ForecastStatus, ForecastTopics, PayloadError, PayloadMeta,
     SeriesGrid, SnowState, SCHEMA_VERSION,
@@ -23,7 +24,7 @@ use lab_forecast::pv_profile::PvArraySettings;
 use lab_forecast::pv_snow::PvSnowState;
 use lab_forecast::pv_snow_observation::{observe_snow, SnowObservationInput};
 use lab_forecast::solar::weather_pv_forecast_series;
-use lab_forecast::weather::WeatherForecast;
+use lab_forecast::weather::{WeatherForecast, WeatherThreeHourSample};
 
 /// What the engine is configured with.
 #[derive(Debug, Clone)]
@@ -49,6 +50,8 @@ pub struct Publication {
 pub struct Engine {
     settings: EngineSettings,
     weather: Option<WeatherForecast>,
+    /// The latest forecast's three-hour samples (`samples_3h`), for the far series.
+    samples_3h: Vec<WeatherThreeHourSample>,
     pv_measurement: Option<MeasurementReading>,
     snow: BTreeMap<String, PvSnowState>,
     state: ForecastState,
@@ -65,6 +68,7 @@ impl Engine {
             base_load,
             settings,
             weather: None,
+            samples_3h: Vec::new(),
             pv_measurement: None,
             snow: BTreeMap::new(),
             state: ForecastState::ColdStart,
@@ -72,9 +76,14 @@ impl Engine {
         }
     }
 
-    /// The latest weather forecast replaces the previous one.
-    pub fn on_weather(&mut self, forecast: WeatherForecast) {
+    /// The latest weather forecast and its three-hour samples replace the previous ones.
+    pub fn on_weather(
+        &mut self,
+        forecast: WeatherForecast,
+        samples_3h: Vec<WeatherThreeHourSample>,
+    ) {
         self.weather = Some(forecast);
+        self.samples_3h = samples_3h;
     }
 
     /// The latest PV measurement replaces the previous one.
@@ -118,6 +127,11 @@ impl Engine {
             Some(forecast) => match self.publish_pv(&forecast, now) {
                 Ok(pv) => {
                     publications.extend(pv);
+                    // The far series is an addition: a problem with it is reported, the hourly one stands.
+                    match self.publish_far_pv(&forecast, now) {
+                        Ok(far) => publications.extend(far),
+                        Err(reason) => self.last_problem = Some(reason),
+                    }
                     ForecastState::Ok
                 }
                 Err(reason) => {
@@ -274,6 +288,40 @@ impl Engine {
             ForecastPayload::pv_natural(meta, grid, total),
         )?);
         Ok(publications)
+    }
+
+    /// The site's far PV series from the three-hour samples, each array from the snow state `publish_pv`
+    /// just observed; `None` when the forecast has none.
+    fn publish_far_pv(
+        &self,
+        forecast: &WeatherForecast,
+        now: DateTime<Utc>,
+    ) -> Result<Option<Publication>, String> {
+        let arrays: Vec<_> = self
+            .settings
+            .arrays
+            .iter()
+            .map(|a| (a.params, self.snow.get(&a.id).copied().unwrap_or_default()))
+            .collect();
+        let Some(far) = far_pv_series(&arrays, forecast, &self.samples_3h)? else {
+            return Ok(None);
+        };
+        let meta = PayloadMeta {
+            generated_at: now,
+            valid_until: now + self.settings.freshness,
+            model_version: far_pv::MODEL_VERSION.to_string(),
+            producer_id: self.settings.producer_id.clone(),
+            confidence: far.confidence,
+        };
+        let grid = SeriesGrid {
+            start: far.start,
+            step_s: far_pv::STEP_S,
+        };
+        build_publication(
+            self.settings.topics.pv_far_total(),
+            ForecastPayload::pv_natural(meta, grid, far.values_kw),
+        )
+        .map(Some)
     }
 
     /// One array's series at `now`, after its snow state has looked at the live measurement.
@@ -437,8 +485,81 @@ mod tests {
 
     fn engine_with_summer(spec: &[(&str, bool)], now: DateTime<Utc>) -> Engine {
         let mut e = Engine::new(settings(spec));
-        e.on_weather(summer(now - Duration::minutes(10)));
+        e.on_weather(summer(now - Duration::minutes(10)), Vec::new());
         e
+    }
+
+    const FAR_TOPIC: &str = "openadr-lab/forecast/hometown/pv_far/total/power_kw";
+    const TOTAL_TOPIC: &str = "openadr-lab/forecast/hometown/pv/total/power_kw";
+
+    /// `periods` back-to-back three-hour samples from `first`, clear sky of 600 W/m² at every reading.
+    fn three_hour(first: DateTime<Utc>, periods: u32) -> Vec<WeatherThreeHourSample> {
+        (0..periods)
+            .map(|i| WeatherThreeHourSample {
+                valid_at: first + Duration::hours(3 * i64::from(i)),
+                period_h: 3,
+                age_h: 50 + 3 * i,
+                temperature_c: 20.0,
+                irradiance_w_m2: 600.0,
+                sunshine_minh: Some(60.0),
+                snow_cmh: Some(0.0),
+            })
+            .collect()
+    }
+
+    fn engine_with_far(samples_3h: Vec<WeatherThreeHourSample>, now: DateTime<Utc>) -> Engine {
+        let mut e = Engine::new(settings(&[("pv-1", false), ("pv-2", false)]));
+        e.on_weather(summer(now - Duration::minutes(10)), samples_3h);
+        e
+    }
+
+    #[test]
+    fn recompute_publishes_the_far_series_from_the_three_hour_samples() {
+        let now = at(2026, 6, 21, 12, 0);
+        // `summer` ends at 23 June 00:00 UTC; SRF's grid puts the first period at 02:00 UTC.
+        let pubs = engine_with_far(three_hour(at(2026, 6, 23, 2, 0), 16), now).recompute(now);
+        let far = payload_of(&pubs, FAR_TOPIC);
+        assert_eq!(far.step_s, far_pv::STEP_S);
+        assert_eq!(far.start, at(2026, 6, 23, 2, 0));
+        assert_eq!(far.values.len(), 16);
+        assert_eq!(far.model_version, far_pv::MODEL_VERSION);
+        assert_eq!(far.valid_until, now + Duration::minutes(90));
+        assert!(far.values.iter().any(|v| *v > 0.0));
+        assert_eq!(payload_of(&pubs, TOTAL_TOPIC).values.len(), 48);
+    }
+
+    #[test]
+    fn recompute_publishes_the_far_series_as_the_sum_of_the_arrays() {
+        let now = at(2026, 6, 21, 12, 0);
+        let far = three_hour(at(2026, 6, 23, 2, 0), 4);
+        let both = payload_of(&engine_with_far(far.clone(), now).recompute(now), FAR_TOPIC);
+        let mut one = Engine::new(settings(&[("pv-1", false)]));
+        one.on_weather(summer(now - Duration::minutes(10)), far);
+        let one = payload_of(&one.recompute(now), FAR_TOPIC);
+        for (b, o) in both.values.iter().zip(&one.values) {
+            assert!((b - 2.0 * o).abs() < 1e-9, "{b} vs 2 x {o}");
+        }
+    }
+
+    #[test]
+    fn recompute_without_three_hour_samples_publishes_no_far_series() {
+        let now = at(2026, 6, 21, 12, 0);
+        let pubs = engine_with_far(Vec::new(), now).recompute(now);
+        assert!(pubs.iter().all(|p| p.topic != FAR_TOPIC));
+        assert!(pubs.iter().any(|p| p.topic == TOTAL_TOPIC));
+    }
+
+    #[test]
+    fn recompute_with_uneven_three_hour_samples_keeps_the_hourly_series() {
+        let now = at(2026, 6, 21, 12, 0);
+        let mut far = three_hour(at(2026, 6, 23, 2, 0), 4);
+        far.remove(1);
+        let mut e = engine_with_far(far, now);
+        let pubs = e.recompute(now);
+        assert!(pubs.iter().all(|p| p.topic != FAR_TOPIC));
+        assert!(pubs.iter().any(|p| p.topic == TOTAL_TOPIC));
+        assert_eq!(e.state(), ForecastState::Ok);
+        assert!(e.last_problem().unwrap().contains("3 h"));
     }
 
     #[test]
@@ -505,13 +626,16 @@ mod tests {
     fn a_short_weather_horizon_is_published_as_it_is_without_padding() {
         let now = at(2026, 6, 21, 12, 0);
         let mut e = Engine::new(settings(&[("pv", false)]));
-        e.on_weather(weather(
-            at(2026, 6, 21, 0, 0),
-            30,
-            20.0,
-            600.0,
-            now - Duration::minutes(10),
-        ));
+        e.on_weather(
+            weather(
+                at(2026, 6, 21, 0, 0),
+                30,
+                20.0,
+                600.0,
+                now - Duration::minutes(10),
+            ),
+            Vec::new(),
+        );
         let got = payload_of(
             &e.recompute(now),
             "openadr-lab/forecast/hometown/pv/pv/power_kw",
@@ -554,7 +678,7 @@ mod tests {
     fn a_stale_weather_forecast_publishes_nothing_and_the_state_is_weather_stale() {
         let now = at(2026, 6, 21, 12, 0);
         let mut e = Engine::new(settings(&[("pv", false)]));
-        e.on_weather(summer(now - Duration::minutes(91)));
+        e.on_weather(summer(now - Duration::minutes(91)), Vec::new());
         assert!(e.recompute(now).is_empty());
         assert_eq!(e.state(), ForecastState::WeatherStale);
     }
@@ -565,7 +689,7 @@ mod tests {
         let mut w = summer(now - Duration::minutes(10));
         w.samples.remove(5);
         let mut e = Engine::new(settings(&[("pv", false)]));
-        e.on_weather(w);
+        e.on_weather(w, Vec::new());
         assert!(e.recompute(now).is_empty());
         assert_eq!(e.state(), ForecastState::Degraded);
     }
@@ -581,13 +705,16 @@ mod tests {
     /// January noon, cold and bright: the weather says about 5 kW, the panel must read 0 if covered.
     fn winter_engine(measured_kw: Option<f64>, now: DateTime<Utc>) -> Engine {
         let mut e = Engine::new(settings(&[("pv", true)]));
-        e.on_weather(weather(
-            at(2026, 1, 15, 8, 0),
-            8,
-            -3.0,
-            500.0,
-            now - Duration::minutes(10),
-        ));
+        e.on_weather(
+            weather(
+                at(2026, 1, 15, 8, 0),
+                8,
+                -3.0,
+                500.0,
+                now - Duration::minutes(10),
+            ),
+            Vec::new(),
+        );
         if let Some(kw) = measured_kw {
             e.on_pv_measurement((kw, now - Duration::minutes(1)));
         }
@@ -635,7 +762,7 @@ mod tests {
     fn status_reports_producer_state_and_the_age_of_each_input() {
         let now = at(2026, 6, 21, 12, 0);
         let mut e = Engine::new(settings(&[("pv", true)]));
-        e.on_weather(summer(now - Duration::minutes(10)));
+        e.on_weather(summer(now - Duration::minutes(10)), Vec::new());
         e.on_pv_measurement((2.0, now - Duration::seconds(30)));
         e.recompute(now);
         let s = ForecastStatus::parse(&e.status(now).payload).unwrap();
@@ -679,7 +806,7 @@ mod tests {
     fn base_load_is_learned_once_the_history_is_enough_and_the_state_is_ok() {
         let now = at(2026, 7, 14, 12, 30);
         let mut e = Engine::new(settings_with_base_load(&[("pv", false)]));
-        e.on_weather(summer(now - Duration::minutes(10)));
+        e.on_weather(summer(now - Duration::minutes(10)), Vec::new());
         feed_base_load(&mut e, now, 14, 0.6);
         let pubs = e.recompute(now);
         let p = payload_of(&pubs, BASE_LOAD_TOPIC);
@@ -698,7 +825,7 @@ mod tests {
     fn base_load_is_still_published_when_the_weather_is_stale() {
         let now = at(2026, 7, 14, 12, 30);
         let mut e = Engine::new(settings_with_base_load(&[("pv", false)]));
-        e.on_weather(summer(now - Duration::minutes(200)));
+        e.on_weather(summer(now - Duration::minutes(200)), Vec::new());
         let pubs = e.recompute(now);
         assert!(pubs.iter().any(|p| p.topic == BASE_LOAD_TOPIC));
         assert!(

@@ -8,6 +8,7 @@
 
 pub mod base_load_learner;
 pub mod confidence;
+pub mod far_pv;
 pub mod feed_topics;
 pub mod forecast_payload;
 pub mod measurement_wire;

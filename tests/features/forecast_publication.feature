@@ -31,3 +31,13 @@ Feature: Forecast publication — the lab-forecaster publishes retained PV forec
     Then the lab-forecaster has published a retained base-load forecast for VEN-1's site
     And that base-load forecast declares power in kW, positive for consumption, with no curtailment
     And that base-load forecast covers 48 hours in 1-hour steps and names its model
+
+  @forecast-publication
+  Scenario: The three-hour weather samples become a far PV forecast beside the hourly one
+    Given a weather forecast message with 16 three-hour samples is published to the test Mosquitto broker for VEN-1
+    Then the lab-forecaster has published a retained PV forecast for the array "pv" of VEN-1's site
+    And that forecast is valid for 90 minutes and covers 24 hours
+    And the lab-forecaster has published a retained far PV forecast for VEN-1's site
+    And that forecast declares power in kW, positive for generation, natural, as the average over each step
+    And that forecast is valid for 90 minutes and covers 48 hours
+    And that forecast starts at the first three-hour sample in 3-hour steps and names the model "pv-weather-far-1"

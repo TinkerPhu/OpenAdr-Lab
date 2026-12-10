@@ -303,6 +303,12 @@ impl ForecastTopics {
         format!("{}/pv/{PV_TOTAL_ID}/power_kw", self.site_root())
     }
 
+    /// The site's far PV series (`far_pv`): three-hour steps beyond the hourly series. A series family of
+    /// its own, not an array under `pv/`, so no consumer of the hourly series sees it.
+    pub fn pv_far_total(&self) -> String {
+        format!("{}/pv_far/{PV_TOTAL_ID}/power_kw", self.site_root())
+    }
+
     pub fn base_load(&self) -> String {
         format!("{}/base_load/power_kw", self.site_root())
     }
@@ -723,12 +729,22 @@ mod tests {
     }
 
     #[test]
+    fn pv_far_total_is_its_own_series_family() {
+        let tp = ForecastTopics::new("openadr-lab", "hometown").unwrap();
+        assert_eq!(
+            tp.pv_far_total(),
+            "openadr-lab/forecast/hometown/pv_far/total/power_kw"
+        );
+    }
+
+    #[test]
     fn site_root_names_the_site_and_prefixes_every_forecast_topic() {
         let tp = ForecastTopics::new("openadr-lab", "hometown").unwrap();
         assert_eq!(tp.site_root(), "openadr-lab/forecast/hometown");
         for topic in [
             tp.pv_array("pv-1").unwrap(),
             tp.pv_total(),
+            tp.pv_far_total(),
             tp.base_load(),
             tp.status(),
         ] {

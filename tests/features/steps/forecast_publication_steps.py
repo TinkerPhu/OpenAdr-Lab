@@ -16,6 +16,7 @@ SITE = "ven-1"
 ROOT = "openadr-lab"
 STATUS_TOPIC = f"{ROOT}/forecast/{SITE}/status"
 TOTAL_TOPIC = f"{ROOT}/forecast/{SITE}/pv/total/power_kw"
+FAR_TOPIC = f"{ROOT}/forecast/{SITE}/pv_far/total/power_kw"
 
 
 def _array_topic(array_id: str) -> str:
@@ -37,19 +38,38 @@ def _parse_time(text: str) -> datetime:
     return datetime.fromisoformat(text.replace("Z", "+00:00"))
 
 
-@then('the lab-forecaster has published a retained PV forecast for the array "{array_id}" of VEN-1\'s site')
-def step_pv_forecast_published(context, array_id):
-    # `generated_at` must be newer than this scenario's weather message, so a forecast left over from an
-    # earlier scenario does not count.
+def _fresh_retained(topic: str) -> dict:
+    """The retained forecast on `topic` once its `generated_at` is newer than this scenario's weather
+    message, so a forecast left over from an earlier scenario does not count."""
     started = datetime.now(timezone.utc).timestamp() - 60
 
     def fresh():
-        body = mqtt.retained(_array_topic(array_id))
+        body = mqtt.retained(topic)
         if body and _parse_time(body["generated_at"]).timestamp() >= started:
             return body
         return None
 
-    context.pv_forecast = _wait_for(fresh, f"a retained PV forecast on {_array_topic(array_id)}")
+    return _wait_for(fresh, f"a retained forecast on {topic}")
+
+
+@then('the lab-forecaster has published a retained PV forecast for the array "{array_id}" of VEN-1\'s site')
+def step_pv_forecast_published(context, array_id):
+    context.pv_forecast = _fresh_retained(_array_topic(array_id))
+
+
+@then("the lab-forecaster has published a retained far PV forecast for VEN-1's site")
+def step_far_pv_forecast_published(context):
+    context.pv_forecast = _fresh_retained(FAR_TOPIC)
+
+
+@then('that forecast starts at the first three-hour sample in 3-hour steps and names the model "{model}"')
+def step_far_forecast_grid_and_model(context, model):
+    body = context.pv_forecast
+    first = context.weather_message["samples_3h"][0]["valid_at"]
+    assert _parse_time(body["start"]) == _parse_time(first), (body["start"], first)
+    assert body["step_s"] == 10800, body["step_s"]
+    assert body["model_version"] == model, body["model_version"]
+    assert any(v > 0 for v in body["values"]), "no daylight in two days of clear sky"
 
 
 @then("that forecast declares power in kW, positive for generation, natural, as the average over each step")

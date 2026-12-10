@@ -447,6 +447,13 @@ Example message:
 }
 ```
 
+**Far forecast (`samples_3h`, schema 1.5.0, additive).** After the hourly `samples`, the message carries SRF's three-hour
+forecast up to its last day (about 9 days): `valid_at` (period start), `period_h` (3), `age_h`, and the catalogue names
+`temperature_C`, `irradiance_Wm2` (readings at the period end), `sunshine_minh`, `snow_cmh`, `rain_mmh` (means per hour over
+the period) and more. The hourly parse ignores it; `weather_wire::parse_three_hour_samples` reads it separately for the
+forecaster's far PV series (`docs/architecture/forecast_publication.md`, "Far PV series"), with the same bounds as the
+hourly samples, so a bad far forecast never costs the hourly one.
+
 ### Topic 2 — `<root>/weather/<site_id>/status`
 
 Distinguishes "no new forecast due yet" (normal — an hourly-refresh supplier

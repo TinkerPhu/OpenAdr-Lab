@@ -8,7 +8,7 @@ use chrono::{DateTime, Duration, Utc};
 use lab_forecast::feed_topics::{measurement_topic, weather_forecast_topic};
 use lab_forecast::forecast_payload::ForecastStatus;
 use lab_forecast::measurement_wire::{parse_base_load_measurement, parse_pv_measurement};
-use lab_forecast::weather_wire::parse_forecast_message;
+use lab_forecast::weather_wire::{parse_forecast_message, parse_three_hour_samples};
 
 use crate::engine::{Engine, Publication};
 
@@ -63,10 +63,18 @@ pub fn handle_message(
     if topic == feeds.weather_forecast {
         return match parse_forecast_message(payload) {
             Ok(forecast) => {
-                engine.on_weather(forecast);
+                // A far forecast that cannot be read costs only the far series, never the hourly one.
+                let (samples_3h, far_rejected) = match parse_three_hour_samples(payload) {
+                    Ok(samples_3h) => (samples_3h, None),
+                    Err(reason) => (
+                        Vec::new(),
+                        rejected("weather forecast samples_3h", &reason).rejected,
+                    ),
+                };
+                engine.on_weather(forecast, samples_3h);
                 Handled {
                     publications: handle_tick(engine, now),
-                    rejected: None,
+                    rejected: far_rejected,
                 }
             }
             Err(reason) => rejected("weather forecast", &reason),
@@ -234,6 +242,60 @@ mod tests {
             ]
         );
         assert_eq!(h.rejected, None);
+    }
+
+    /// `weather_message` with a far forecast: `samples_3h` holding the given JSON entries.
+    fn weather_message_with_far(fetched_at: DateTime<Utc>, samples_3h: &str) -> Vec<u8> {
+        let mut message: serde_json::Value =
+            serde_json::from_slice(&weather_message(fetched_at)).unwrap();
+        message["samples_3h"] = serde_json::from_str(samples_3h).unwrap();
+        serde_json::to_vec(&message).unwrap()
+    }
+
+    const FAR_ENTRY: &str = r#"[{ "valid_at": "2026-06-22T02:00:00Z", "period_h": 3, "age_h": 26,
+        "temperature_C": 15.0, "irradiance_Wm2": 300.0, "sunshine_minh": 40.0, "snow_cmh": 0.0 }]"#;
+
+    #[test]
+    fn a_weather_message_with_a_far_forecast_publishes_the_far_series_after_the_total() {
+        let mut e = engine(false);
+        let h = handle_message(
+            &mut e,
+            &feeds(),
+            "openadr-lab/weather/hometown/forecast",
+            &weather_message_with_far(NOW() - Duration::minutes(5), FAR_ENTRY),
+            NOW(),
+        );
+        let topics: Vec<&str> = h.publications.iter().map(|p| p.topic.as_str()).collect();
+        assert_eq!(
+            topics,
+            [
+                "openadr-lab/forecast/hometown/pv/pv/power_kw",
+                "openadr-lab/forecast/hometown/pv/total/power_kw",
+                "openadr-lab/forecast/hometown/pv_far/total/power_kw",
+                "openadr-lab/forecast/hometown/status",
+            ]
+        );
+        assert_eq!(h.rejected, None);
+    }
+
+    #[test]
+    fn a_weather_message_with_a_bad_far_forecast_still_publishes_the_hourly_series() {
+        let mut e = engine(false);
+        let bad = FAR_ENTRY.replace("300.0", "-1.0");
+        let h = handle_message(
+            &mut e,
+            &feeds(),
+            "openadr-lab/weather/hometown/forecast",
+            &weather_message_with_far(NOW() - Duration::minutes(5), &bad),
+            NOW(),
+        );
+        assert!(h
+            .publications
+            .iter()
+            .any(|p| p.topic == "openadr-lab/forecast/hometown/pv/total/power_kw"));
+        assert!(h.publications.iter().all(|p| !p.topic.contains("pv_far")));
+        assert!(h.rejected.unwrap().contains("samples_3h rejected"));
+        assert_eq!(e.state(), ForecastState::Ok);
     }
 
     #[test]

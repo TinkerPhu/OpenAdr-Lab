@@ -54,6 +54,34 @@ pub struct WeatherForecastSample {
     pub irradiance_variability: Option<f64>,
 }
 
+/// One period of the far forecast (`samples_3h` of the weather message, schema 1.5.0), after the last
+/// hourly sample. Field names are the feed's catalogue names. `valid_at` is the period start; temperature
+/// and irradiance are readings at the period END (SRF stamps a period at its end), not means over it.
+/// Rates are means per hour over the period.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct WeatherThreeHourSample {
+    pub valid_at: DateTime<Utc>,
+    pub period_h: u32,
+    pub age_h: u32,
+    #[serde(rename = "temperature_C")]
+    pub temperature_c: f64,
+    #[serde(rename = "irradiance_Wm2")]
+    pub irradiance_w_m2: f64,
+    /// Mean sunshine minutes per hour over the period, 0..=60.
+    #[serde(default)]
+    pub sunshine_minh: Option<f64>,
+    /// Mean new snowfall per hour over the period.
+    #[serde(default)]
+    pub snow_cmh: Option<f64>,
+}
+
+impl WeatherThreeHourSample {
+    /// The instant the temperature and irradiance are read at: the end of the period.
+    pub fn reading_at(&self) -> DateTime<Utc> {
+        self.valid_at + chrono::Duration::hours(i64::from(self.period_h))
+    }
+}
+
 /// A full forecast pull: one fetch, many hourly samples, tied to a location.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct WeatherForecast {

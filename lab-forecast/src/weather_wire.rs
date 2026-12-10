@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::weather::WeatherForecast;
+use crate::weather::{WeatherForecast, WeatherThreeHourSample};
 
 /// `WeatherStatusMessage` per the wire contract's Topic 2 schema.
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
@@ -50,12 +50,8 @@ fn validate_forecast(f: &WeatherForecast) -> Result<(), String> {
         if s.age_h > 240 {
             return Err(format!("age_h out of range: {}", s.age_h));
         }
-        if !(-60.0..=60.0).contains(&s.temperature_c) {
-            return Err(format!("temperature_c out of range: {}", s.temperature_c));
-        }
-        if !(0.0..=1500.0).contains(&s.ghi_w_m2) {
-            return Err(format!("ghi_w_m2 out of range: {}", s.ghi_w_m2));
-        }
+        check_temperature_c(s.temperature_c)?;
+        check_irradiance_w_m2(s.ghi_w_m2)?;
         if let Some(w) = s.wind_speed_kmh {
             if !(0.0..=300.0).contains(&w) {
                 return Err(format!("wind_speed_kmh out of range: {w}"));
@@ -67,9 +63,7 @@ fn validate_forecast(f: &WeatherForecast) -> Result<(), String> {
             }
         }
         if let Some(sn) = s.new_snowfall_cm {
-            if !(0.0..=200.0).contains(&sn) {
-                return Err(format!("new_snowfall_cm out of range: {sn}"));
-            }
+            check_snowfall_cm(sn)?;
         }
         if let Some(v) = s.irradiance_variability {
             if !(0.0..=1.0).contains(&v) {
@@ -87,6 +81,52 @@ pub fn parse_forecast_message(payload: &[u8]) -> Result<WeatherForecast, String>
         serde_json::from_slice(payload).map_err(|e| format!("parse error: {e}"))?;
     validate_forecast(&forecast)?;
     Ok(forecast)
+}
+
+/// The bounds a weather value must keep, shared by the hourly and the three-hour samples.
+fn check_range(name: &str, value: f64, range: std::ops::RangeInclusive<f64>) -> Result<(), String> {
+    if range.contains(&value) {
+        Ok(())
+    } else {
+        Err(format!("{name} out of range: {value}"))
+    }
+}
+
+fn check_temperature_c(v: f64) -> Result<(), String> {
+    check_range("temperature", v, -60.0..=60.0)
+}
+
+fn check_irradiance_w_m2(v: f64) -> Result<(), String> {
+    check_range("irradiance", v, 0.0..=1500.0)
+}
+
+fn check_snowfall_cm(v: f64) -> Result<(), String> {
+    check_range("new snowfall", v, 0.0..=200.0)
+}
+
+/// The far forecast of a weather message (`samples_3h`, schema 1.5.0), validated. A message without the
+/// array gives an empty list; one whose array breaks the bounds is an error. The hourly part is
+/// `parse_forecast_message`'s, which does not read this array, so a bad far forecast never costs the
+/// hourly one.
+pub fn parse_three_hour_samples(payload: &[u8]) -> Result<Vec<WeatherThreeHourSample>, String> {
+    #[derive(Deserialize)]
+    struct FarPart {
+        #[serde(default)]
+        samples_3h: Vec<WeatherThreeHourSample>,
+    }
+    let far: FarPart =
+        serde_json::from_slice(payload).map_err(|e| format!("samples_3h: parse error: {e}"))?;
+    for s in &far.samples_3h {
+        check_temperature_c(s.temperature_c)?;
+        check_irradiance_w_m2(s.irradiance_w_m2)?;
+        if let Some(sun) = s.sunshine_minh {
+            check_range("sunshine_minh", sun, 0.0..=60.0)?;
+        }
+        if let Some(sn) = s.snow_cmh {
+            check_snowfall_cm(sn)?;
+        }
+    }
+    Ok(far.samples_3h)
 }
 
 /// Parse an inbound `status` topic payload.
@@ -197,6 +237,60 @@ mod tests {
             "a_totally_new_top_level_field": 42
         }"#;
         assert!(parse_forecast_message(with_extra.as_bytes()).is_ok());
+    }
+
+    const FAR_MESSAGE: &str = r#"{
+        "schema_version": "1.5.0",
+        "source_id": "srf_meteo",
+        "location": { "latitude_deg": 46.9480, "longitude_deg": 7.4474 },
+        "fetched_at": "2026-11-30T19:20:00Z",
+        "samples": [
+            { "valid_at": "2026-11-30T19:00:00Z", "age_h": 0, "temperature_c": 2.0, "ghi_w_m2": 0.0 }
+        ],
+        "samples_3h": [
+            { "valid_at": "2026-12-02T21:00:00Z", "period_h": 3, "age_h": 50, "temperature_C": -1.0,
+              "temperature_min_C": -2.0, "temperature_max_C": 0.0, "irradiance_Wm2": 0.0,
+              "windspeed_kmh": 5.0, "rainprob_Perc": 10.0, "rain_mmh": 0.0, "sunshine_minh": 0.0,
+              "snow_cmh": 0.0, "symbol_id": -1 },
+            { "valid_at": "2026-12-03T00:00:00Z", "period_h": 3, "age_h": 53, "temperature_C": -2.0,
+              "irradiance_Wm2": 0.0 }
+        ]
+    }"#;
+
+    #[test]
+    fn parse_three_hour_samples_reads_the_far_forecast() {
+        let far = parse_three_hour_samples(FAR_MESSAGE.as_bytes()).unwrap();
+        assert_eq!(far.len(), 2);
+        assert_eq!(far[0].period_h, 3);
+        assert_eq!(far[0].temperature_c, -1.0);
+        assert_eq!(far[0].sunshine_minh, Some(0.0));
+        assert_eq!(far[1].snow_cmh, None);
+        assert_eq!(
+            far[0].reading_at(),
+            "2026-12-03T00:00:00Z"
+                .parse::<chrono::DateTime<chrono::Utc>>()
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn parse_three_hour_samples_without_the_array_is_empty() {
+        assert!(parse_three_hour_samples(VALID_MESSAGE.as_bytes())
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn parse_three_hour_samples_refuses_an_out_of_range_irradiance() {
+        let bad = FAR_MESSAGE.replace(r#""irradiance_Wm2": 0.0 }"#, r#""irradiance_Wm2": -3.0 }"#);
+        let err = parse_three_hour_samples(bad.as_bytes()).unwrap_err();
+        assert!(err.contains("irradiance"), "{err}");
+    }
+
+    #[test]
+    fn parse_three_hour_samples_does_not_touch_the_hourly_forecast() {
+        let bad = FAR_MESSAGE.replace(r#""irradiance_Wm2": 0.0 }"#, r#""irradiance_Wm2": -3.0 }"#);
+        assert!(parse_forecast_message(bad.as_bytes()).is_ok());
     }
 
     #[test]

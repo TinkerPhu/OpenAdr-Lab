@@ -130,6 +130,17 @@ fn clear_sky_irradiance_w_m2(
     direct + diffuse
 }
 
+/// Clear-sky Global Horizontal Irradiance for a sun position (horizontal plane: normal points straight up).
+fn clear_sky_ghi_for(sun: &SolarPosition) -> f64 {
+    clear_sky_irradiance_w_m2(sun, 90.0, 0.0)
+}
+
+/// Clear-sky Global Horizontal Irradiance at `pos` and `t`: the reference a supplier's GHI is divided by to
+/// get the clear-sky index (`poa_irradiance_w_m2`, `far_pv`).
+pub fn clear_sky_ghi_w_m2(pos: &GeoPosition, t: DateTime<Utc>) -> f64 {
+    clear_sky_ghi_for(&solar_position(pos, t))
+}
+
 /// Panel-normal orientation as (elevation, azimuth) of its normal vector,
 /// matching the convention used throughout the design doc: a flat/horizontal
 /// panel has a normal pointing straight up (elevation 90°); tilt reduces it.
@@ -146,7 +157,7 @@ pub fn poa_irradiance_w_m2(ghi_w_m2: f64, sun: &SolarPosition, panel: &PvArrayGe
     if sun.elevation_deg <= 0.0 {
         return 0.0;
     }
-    let ghi_clearsky = clear_sky_irradiance_w_m2(sun, 90.0, 0.0); // horizontal: normal points straight up
+    let ghi_clearsky = clear_sky_ghi_for(sun);
     if ghi_clearsky <= 0.0 {
         return 0.0;
     }
@@ -287,7 +298,7 @@ pub fn weather_pv_kw_for_slots(
     sorted.sort_by_key(|s| s.valid_at); // defensive — don't assume publisher order
     slot_starts
         .iter()
-        .map(|t| interpolate_kw(&sorted, *t, |s| s.forecast_ac_kw))
+        .map(|t| interpolate_clamped(&sorted, *t, |s| s.valid_at, |s| s.forecast_ac_kw))
         .collect()
 }
 
@@ -305,28 +316,33 @@ pub fn weather_snow_reference_at(
         .partition_point(|s| s.valid_at <= t)
         .saturating_sub(1);
     let possible = sorted.get(at).unwrap_or(first).snow_possible;
-    Some((interpolate_kw(&sorted, t, |s| s.snow_free_ac_kw), possible))
+    Some((
+        interpolate_clamped(&sorted, t, |s| s.valid_at, |s| s.snow_free_ac_kw),
+        possible,
+    ))
 }
 
 /// Linearly interpolate the `value` of the two `sorted` entries bracketing `t`. `sorted` must be
-/// non-empty and ascending by `valid_at`. Clamps to the first/last value outside the series'
-/// range. One interpolation for every per-slot quantity (the forecast, its snow-free twin).
-fn interpolate_kw(
-    sorted: &[&WeatherPvForecastSlot],
+/// non-empty and ascending by `at`. Clamps to the first/last value outside the series' range. One
+/// interpolation for every timed quantity of this crate (a PV slot's forecast and its snow-free twin,
+/// the far forecast's clear-sky index and temperature).
+pub(crate) fn interpolate_clamped<T>(
+    sorted: &[T],
     t: DateTime<Utc>,
-    value: impl Fn(&WeatherPvForecastSlot) -> f64,
+    at: impl Fn(&T) -> DateTime<Utc>,
+    value: impl Fn(&T) -> f64,
 ) -> f64 {
-    if t <= sorted[0].valid_at {
-        return value(sorted[0]);
+    if t <= at(&sorted[0]) {
+        return value(&sorted[0]);
     }
     let last = sorted.len() - 1;
-    if t >= sorted[last].valid_at {
-        return value(sorted[last]);
+    if t >= at(&sorted[last]) {
+        return value(&sorted[last]);
     }
-    let idx = sorted.partition_point(|s| s.valid_at <= t);
-    let (a, b) = (sorted[idx - 1], sorted[idx]);
-    let span_s = (b.valid_at - a.valid_at).num_seconds() as f64;
-    let frac = (t - a.valid_at).num_seconds() as f64 / span_s;
+    let idx = sorted.partition_point(|s| at(s) <= t);
+    let (a, b) = (&sorted[idx - 1], &sorted[idx]);
+    let span_s = (at(b) - at(a)).num_seconds() as f64;
+    let frac = (t - at(a)).num_seconds() as f64 / span_s;
     value(a) + (value(b) - value(a)) * frac
 }
 

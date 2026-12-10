@@ -12,10 +12,11 @@ Under `<root>/forecast/<site>/`, all retained, QoS 1:
 |---|---|
 | `pv/<array_id>/power_kw` | natural PV generation of one array (the id of the PV asset in the VEN profile) |
 | `pv/total/power_kw` | the sum of the arrays, slot by slot |
+| `pv_far/total/power_kw` | the site's far PV series: 3 h steps after the hourly series, from the weather's `samples_3h` (see "Far PV series") |
 | `base_load/power_kw` | base-load consumption, hourly steps, 48 h (published when the profile switches the base-load measurement on) |
 | `status` | state, input ages, snow state per array, `producer_id`; last will sets `offline` |
 
-`total` is reserved and is never an array id. Names are built only by
+`total` is reserved and is never an array id. `pv_far` is a series family of its own, so a consumer of `pv/` never sees it. Names are built only by
 `ForecastTopics` (`lab-forecast/src/forecast_payload.rs`), which refuses wildcards and separators.
 
 ## Payload
@@ -84,6 +85,28 @@ series is flat at the mean of what exists, or 0.4 kW with no history at all, `mo
 status state is `cold_start`; a learned series says `base-load-profile-1`. The base load is published also while the weather is stale.
 Deleting the cache file loses only learned history.
 
+## Far PV series
+
+`pv_far/total/power_kw` carries the site's PV for the days after the hourly series, from the weather message's
+three-hour samples (`samples_3h`, schema 1.5.0, about 9 days). It is for display (the home console's 9-day curve via the
+digest); the VEN does not subscribe to it. `step_s` 10800, `start` the first three-hour period (SRF's grid can leave up to
+2 h between the hourly series and it), one value per period, `model_version` `pv-weather-far-1`, natural PV, the same
+freshness as the other series. No three-hour samples: no far series. Periods that are not 3 h back to back, or a
+`samples_3h` that breaks the bounds: no far series, the problem is logged, and the hourly series are published as usual.
+
+The model (`lab-forecast/src/far_pv.rs`) runs the hourly PV model (`weather_pv_forecast_series`) on derived samples:
+- SRF's three-hour temperature and irradiance are readings at the period END, not means. A 0 W/m² reading at 07:00 local
+  says nothing about 07:00–10:00, so the irradiance is not interpolated. Instead the clear-sky index (reading / clear-sky
+  GHI, `solar::clear_sky_ghi_w_m2`) is interpolated linearly between readings onto the three half hours of each period, and
+  multiplied by the clear-sky GHI there. A reading with under 20 W/m² clear-sky GHI gives no index (noise at low sun);
+  beyond the first and last index the nearest one holds; the index is clamped to 0..1.5 as in the transposition.
+- The last hourly sample's reading (at the end of its hour) is the first reading, so the far series joins the hourly one.
+- Temperature is interpolated the same way, snowfall is the period's rate, `irradiance_variability` comes from the period's
+  `sunshine_minh` (the weather feed's formula 1 − |2·s/60 − 1|).
+- Each array starts from the snow state the hourly series just observed; the arrays are summed, and each step is the mean of
+  its three half hours. `confidence` is the mean `slot_confidence` of the half hours (the 0.2 floor beyond 48 h, times
+  1 − variability).
+
 ## The VEN reads them
 
 A VEN with `FORECAST_MQTT_HOST` set (ven-1 on Node1; `FORECAST_MQTT_PORT`, `_ROOT`, `_SITE_ID` as for the weather feed)
@@ -112,7 +135,10 @@ goes through `ForecastPayload::parse`; the latest valid payload per series is ke
 - Contract, topics, received-forecast store, source choice: unit tests in `lab-forecast/src/forecast_payload.rs`,
   `received_forecasts.rs`, `received_pv.rs`, `base_load_learner.rs`; the forecaster's decisions in
   `forecaster/src/engine.rs` and `dispatch.rs`.
-- The container on a real broker: `tests/features/forecast_publication.feature` (`test-forecaster`, VEN-1's site).
+- The far series: `lab-forecast/src/far_pv.rs` (model), `weather_wire.rs` (`samples_3h` parse), `forecaster/src/engine.rs`
+  and `dispatch.rs` (published beside the hourly series, a bad far forecast costs only the far series).
+- The container on a real broker: `tests/features/forecast_publication.feature` (`test-forecaster`, VEN-1's site),
+  including the far series.
 - The VEN as a consumer: `tests/features/ven_forecast_feed.feature` (`test-ven-forecast-feed` on its own site
   `forecast-feed`; its messages are copies of the test-forecaster's, so the forecasts it retains never reach
   test-ven-1, whose weather scenarios expect the in-process forecast).
@@ -138,3 +164,7 @@ goes through `ForecastPayload::parse`; the latest valid payload per series is ke
   `valid_until` and the status last will give freshness and liveness without polling; a forecast request can never hang
   the planner. A `GET /forecast/...` would only add curl-ability, which `mosquitto_sub -C 1` already gives. Reopen only
   if a consumer without MQTT appears.
+- **Far PV from the clear-sky index, in 3 h steps, total only** (T-OL-03, R-209 of the home project). Interpolating W/m²
+  between end-of-period readings would shift the morning's sun and cut each day into triangles; one value per period from
+  its reading would be up to 3 h off at sunrise and sunset. A 1 h step would suggest detail the data does not carry. One
+  site curve is what the console shows; per-array far series would be topics nobody reads.

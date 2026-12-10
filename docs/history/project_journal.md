@@ -16922,3 +16922,28 @@ start from `now` separately, cut to seconds); the scenario's events now share on
 
 **Open, for the `home` session (questions drafted for the user):** GB-71 (base-load warm start after a cache loss) and GB-69 (the
 history rewrite), both still gated.
+
+## T-OL-03: a far PV series from the weather's three-hour samples (059-lab-forecaster-far-pv)
+
+**What.** The lab-forecaster publishes `<root>/forecast/<site>/pv_far/total/power_kw`: the site's natural PV in 3 h steps
+(`step_s` 10800) from the first three-hour period of the weather message's `samples_3h` (Data Acquisition schema 1.5.0) to
+its last, about 9 days, model `pv-weather-far-1`, payload contract v1.0.0. The hourly topics are unchanged; the VEN does
+not subscribe. Mechanism: `docs/architecture/forecast_publication.md`, "Far PV series".
+
+**Why.** Card T-OL-03 of the home project (R-209, the user via the console session, U-242): the console's weather page
+becomes one 9-day curve, and the hourly PV series ends after two days. The digest serves the far series on
+`/api/forecast/pv_far` (T-DG-20, the home project's side); that console curve is this series' visible surface.
+
+**How.** SRF's three-hour irradiance is a reading at the period end, so a plain W/m² interpolation would lose the dawn hours
+(a 0 W/m² reading at 07:00 local) and shift the day. The clear-sky index is interpolated between the readings onto the half
+hours and multiplied by the clear-sky irradiance there; the hourly PV model (`weather_pv_forecast_series`) then runs on
+those half hours unchanged, from each array's current snow state, and each step is the mean of its three. Reused, not
+copied: the PV model and snow trajectory, `slot_confidence`, and the clamped interpolation (`interpolate_kw` in `solar.rs`
+became the generic `interpolate_clamped`). The hourly and three-hour parses share one set of range checks. The far forecast
+is parsed separately from the hourly one (`parse_three_hour_samples`), so `WeatherForecast` and the VEN's API types are
+untouched and a bad far forecast costs only the far series.
+
+**Issues.** None in the code. The first CI run of the T-OL-01 close-out went red on `cargo audit` only: new advisories
+(serde_json, url, quinn-udp) published after main last passed, fixed there with lockfile patch updates.
+
+**Open.** Deploy to Node1 after the user's go; then the home project's hc session gets the topic name and step.

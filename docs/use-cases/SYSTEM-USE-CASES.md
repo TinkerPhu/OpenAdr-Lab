@@ -439,11 +439,12 @@ and `status`. A reader that subscribes late gets them at once.
   the cold is forecast covered, the same conclusion the VEN's PV asset reaches.
 
 Contract: `docs/architecture/forecast_publication.md` and `docs/reference/WIRE_PROFILE.md#v4`.
-`base_load/power_kw` (hourly, 48 h, learned from the base-load measurement, a labelled flat cold-start series until there is history) is published too. A VEN with `FORECAST_MQTT_HOST` set (ven-1) plans on these series while they are fresh and on its own computation otherwise; its Weather page shows, per series, the source in use, the model, the age of the newest message and why one was refused, and its forecast-accuracy samples name the forecaster's `model_version`.
+`base_load/power_kw` (hourly, 48 h, learned from the base-load measurement, a labelled flat cold-start series until there is history) is published too. A VEN with `FORECAST_MQTT_HOST` set (ven-1) plans on these series while they are fresh and on its own computation otherwise; its Weather page shows, per series, the source in use, the model, the age of the newest message and why one was refused, and its forecast-accuracy samples name the forecaster's `model_version`. Beyond the hourly series, a far PV series for the site (`pv_far/total/power_kw`, 3 h steps, as far as the weather's three-hour forecast reaches, about 9 days) is published for display, e.g. the home console's 9-day curve; the VEN does not plan on it.
 
 **What to test:**
 - `tests/features/forecast_publication.feature`: a weather forecast becoming a declared retained PV
-  forecast, the status, a stale weather forecast, the base load from the first measurement
+  forecast, the status, a stale weather forecast, the base load from the first measurement, the far
+  PV series from the three-hour samples
 - `tests/features/ven_forecast_feed.feature`: a VEN planning on a fresh PV and base-load forecast, refusing
   a message without its unit while keeping the last valid one, and computing the series itself once the
   received one has expired; `GET /weather` names the source each time

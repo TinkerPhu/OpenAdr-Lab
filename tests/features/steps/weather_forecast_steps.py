@@ -61,6 +61,37 @@ def step_publish_fresh_forecast(context):
     )
 
 
+def _three_hour_samples(after: datetime, periods: int) -> list:
+    """`periods` back-to-back three-hour samples (schema 1.5.0 `samples_3h`) from 2 h after `after` (SRF's
+    grid leaves such a gap after the hourly samples), with a clear-sky reading at each period end."""
+    first = after + timedelta(hours=2)
+    return [
+        {
+            "valid_at": (first + timedelta(hours=3 * i)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "period_h": 3,
+            "age_h": 26 + 3 * i,
+            "temperature_C": 20.0,
+            "irradiance_Wm2": 600.0,
+            "sunshine_minh": 60.0,
+            "snow_cmh": 0.0,
+        }
+        for i in range(periods)
+    ]
+
+
+@given(
+    "a weather forecast message with {periods:d} three-hour samples is published to "
+    "the test Mosquitto broker for VEN-1"
+)
+def step_publish_forecast_with_far_samples(context, periods):
+    message = _sample_forecast_message(datetime.now(timezone.utc))
+    last_valid_at = datetime.fromisoformat(message["samples"][-1]["valid_at"].replace("Z", "+00:00"))
+    message["schema_version"] = "1.5.0"
+    message["samples_3h"] = _three_hour_samples(last_valid_at + timedelta(hours=1), periods)
+    context.weather_message = message
+    mqtt.publish("openadr-lab/weather/ven-1/forecast", message)
+
+
 @given(
     "a weather forecast message older than the staleness threshold is published to "
     "the test Mosquitto broker for VEN-1"
