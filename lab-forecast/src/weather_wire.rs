@@ -266,7 +266,7 @@ mod tests {
         assert_eq!(far[0].sunshine_minh, Some(0.0));
         assert_eq!(far[1].snow_cmh, None);
         assert_eq!(
-            far[0].reading_at(),
+            far[0].end(),
             "2026-12-03T00:00:00Z"
                 .parse::<chrono::DateTime<chrono::Utc>>()
                 .unwrap()

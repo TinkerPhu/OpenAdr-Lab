@@ -54,9 +54,10 @@ pub struct WeatherForecastSample {
     pub irradiance_variability: Option<f64>,
 }
 
-/// One period of the far forecast (`samples_3h` of the weather message, schema 1.5.0), after the last
-/// hourly sample. Field names are the feed's catalogue names. `valid_at` is the period start; temperature
-/// and irradiance are readings at the period END (SRF stamps a period at its end), not means over it.
+/// One period of the far forecast (`samples_3h` of the weather message, schema 1.5.0), from about the end of
+/// the hourly samples on. Field names are the feed's catalogue names. `valid_at` is the period start. SRF
+/// stamps a period at its END: the temperature is the value at that stamp, and the irradiance equals the
+/// hourly value at the same stamp, i.e. the mean over the period's LAST hour, not over the period.
 /// Rates are means per hour over the period.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct WeatherThreeHourSample {
@@ -76,9 +77,14 @@ pub struct WeatherThreeHourSample {
 }
 
 impl WeatherThreeHourSample {
-    /// The instant the temperature and irradiance are read at: the end of the period.
-    pub fn reading_at(&self) -> DateTime<Utc> {
+    /// The end of the period: SRF's stamp, the instant the temperature is read at.
+    pub fn end(&self) -> DateTime<Utc> {
         self.valid_at + chrono::Duration::hours(i64::from(self.period_h))
+    }
+
+    /// The start of the period's last hour, the hour `irradiance_w_m2` is the mean of.
+    pub fn irradiance_hour_start(&self) -> DateTime<Utc> {
+        self.end() - chrono::Duration::hours(1)
     }
 }
 

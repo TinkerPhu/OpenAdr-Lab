@@ -16952,3 +16952,29 @@ it on. `model_skeleton::read_output` now reads the grid flows and slacks through
 solver values become the plan, so the warm start's own clamp is gone.
 
 **Open.** Deploy to Node1 after the user's go; then the home project's hc session gets the topic name and step.
+
+## T-OL-03 fix: the far PV reads SRF's three-hour irradiance as its last hour's mean, and the gap is filled (060-far-pv-hour-mean)
+
+**What.** T-OL-03 went live on Node1 on 2026-12-12 (20:51 UTC). Its far series overestimated: every day's peak fell in
+13:00–16:00 local, at about twice the hourly model's daily energy. There was also a 1 h hole between the hourly and the far
+series.
+
+**Why the overestimate.** `far_pv` treated `irradiance_Wm2` as an instant reading at the period end and divided it by the
+clear sky at that instant. SRF's own answer (the weather producer's example of 2026-11-25..27) shows the three-hour value
+equals the hourly value at the same stamp. That hourly value is the mean over the hour ending at the stamp. A period
+ending 16:00 local in December carried 72 W/m², about 40 min before sunset, where the instant clear sky is near 0. The
+index hit its 1.5 clamp and was interpolated across the afternoon. Now each period's last hour gives an index: its GHI
+over that hour's mean clear-sky GHI, placed at the hour's middle. The half hours take that index times their own hour's
+mean clear sky. `far_pv_series_matches_the_hourly_model_on_a_real_day` takes SRF's real 26 Nov 2026 and runs both models.
+Before the fix the far model was 28 % over the hourly one (11.08 against 8.68 kWh); now it is 7 % over (9.33 kWh).
+ipad's drawing pointed to a late-shifted day and suggested moving `start` 3 h earlier. `valid_at` is already the period
+start (the producer subtracts 3 h from SRF's stamp), so the lateness was this index error, not the grid.
+
+**Why the gap.** The weather producer (Docker_DataAcquisition `SrfWeatherToMqtt._three_hour_samples`) keeps only periods
+that START at or after the hourly end. SRF's three-hour grid (stamps 01, 04 … 22 local) rarely meets that end, so the
+period covering it was dropped. The fix belongs to the producer: keep every period that ENDS after the hourly end. The
+first far period then overlaps the hourly series by up to 2 h, which the user accepted (2026-12-12). `far_pv` sorts its
+readings, so an overlapping first period is read in order. The BDD fixture now sends such a period.
+
+**Filed.** GB-72: the hourly PV model reads the sun at the start of an hour whose GHI is a mean, so it has the same
+question as this fix with a different answer. It changes the series the VEN plans on, so it is not in this branch.

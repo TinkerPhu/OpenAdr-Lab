@@ -3856,3 +3856,16 @@ seconds. Two POSTs either side of a second boundary gave starts one second apart
 one for the target VEN, and the BFF rightly showed its band. When a test asserts which of several events wins an overlap, compute
 the instant once per scenario and give it to every event. A flake that passes on the runner's retry is still a bug: compare its
 status across `/srv/ci/archive/*/full.log` on Node3 to see how often it fails.
+
+## A supplier's value: instant or mean, and over which interval (T-OL-03 fix, 2026-12-12)
+
+- **Check the meaning of a forecast value against the supplier's own data before modelling it.** The doc said SRF's
+  three-hour irradiance was "the value at the timestamp". The raw answer showed it equals the hourly value at the same stamp,
+  which is the mean over the hour before. The model used the period-end instant instead, and its dusk ratios blew up.
+  Two minutes of comparing `hours` against `three_hours` in the example JSON would have shown it.
+- **Divide a mean by the mean of the reference over the same interval.** A clear-sky index from an hour-mean GHI over an
+  instant clear sky is fine at midday and wrong by multiples near sunrise and sunset. Those hours are exactly where a
+  three-hour series puts much of its weight.
+- **Pin a derived model to the model it extends on real data.** `far_pv_series_matches_the_hourly_model_on_a_real_day`
+  runs both PV models on the same real day and compares their energy. Synthetic clear-sky fixtures passed for both the
+  wrong and the right reading of the data.

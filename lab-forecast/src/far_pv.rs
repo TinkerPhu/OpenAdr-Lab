@@ -2,7 +2,7 @@
 //! days after the hourly series (`docs/architecture/forecast_publication.md`, "Far PV series").
 //!
 //! Owns: turning the three-hour samples into the half-hour samples the hourly PV model takes (the clear-sky
-//! index interpolated between the end-of-period readings), and the mean of each period. Reads: the forecast,
+//! index of each period's last hour, interpolated between those hours), and the mean of each period. Reads: the forecast,
 //! its three-hour samples, each array's parameters and snow state, all handed in. Must never: compute PV
 //! itself (`solar::weather_pv_forecast_series` does, for the hourly series too) or read a clock.
 
@@ -24,6 +24,9 @@ const MIN_CLEAR_SKY_GHI_W_M2: f64 = 20.0;
 /// The same bound the transposition puts on the clear-sky index.
 const MAX_CLEAR_SKY_INDEX: f64 = 1.5;
 const MINUTES_PER_HOUR: f64 = 60.0;
+/// The hour's mean clear-sky GHI is taken from one point per 10 minutes, at their middles.
+const CLEAR_SKY_POINTS_PER_HOUR: u32 = 6;
+const HALF_HOUR: Duration = Duration::minutes(30);
 
 /// The far series of the site: natural PV, average kW per `STEP_S` period, from the first period on.
 #[derive(Debug, Clone, PartialEq)]
@@ -101,28 +104,38 @@ fn half_hour_samples(
     last_hourly: Option<&WeatherForecastSample>,
     far: &[WeatherThreeHourSample],
 ) -> Vec<WeatherForecastSample> {
+    // (start of the hour the GHI is the mean of, that GHI, instant of the temperature, the temperature)
     let readings = last_hourly
-        .map(|h| (h.valid_at + Duration::hours(1), h.ghi_w_m2, h.temperature_c))
+        .map(|h| {
+            let end = h.valid_at + Duration::hours(1);
+            (h.valid_at, h.ghi_w_m2, end, h.temperature_c)
+        })
         .into_iter()
-        .chain(
-            far.iter()
-                .map(|p| (p.reading_at(), p.irradiance_w_m2, p.temperature_c)),
-        );
+        .chain(far.iter().map(|p| {
+            (
+                p.irradiance_hour_start(),
+                p.irradiance_w_m2,
+                p.end(),
+                p.temperature_c,
+            )
+        }));
     let mut temperature = Vec::new();
     let mut clear_sky_index = Vec::new();
-    for (at, ghi_w_m2, temperature_c) in readings {
+    for (hour_start, ghi_w_m2, temperature_at, temperature_c) in readings {
         temperature.push(Reading {
-            at,
+            at: temperature_at,
             value: temperature_c,
         });
-        let clear_w_m2 = clear_sky_ghi_w_m2(location, at);
+        let clear_w_m2 = mean_clear_sky_ghi_w_m2(location, hour_start);
         if clear_w_m2 > MIN_CLEAR_SKY_GHI_W_M2 {
             clear_sky_index.push(Reading {
-                at,
-                value: ghi_w_m2 / clear_w_m2,
+                at: hour_start + HALF_HOUR,
+                value: (ghi_w_m2 / clear_w_m2).clamp(0.0, MAX_CLEAR_SKY_INDEX),
             });
         }
     }
+    temperature.sort_by_key(|r| r.at);
+    clear_sky_index.sort_by_key(|r| r.at);
     let interpolate = |series: &[Reading], t| {
         if series.is_empty() {
             0.0
@@ -133,13 +146,14 @@ fn half_hour_samples(
     far.iter()
         .flat_map(|period| (0..PERIOD_H).map(move |i| (period, i)))
         .map(|(period, i)| {
-            let t = period.valid_at + Duration::hours(i64::from(i)) + Duration::minutes(30);
-            let index = interpolate(&clear_sky_index, t).clamp(0.0, MAX_CLEAR_SKY_INDEX);
+            let hour_start = period.valid_at + Duration::hours(i64::from(i));
+            let t = hour_start + HALF_HOUR;
+            let index = interpolate(&clear_sky_index, t);
             WeatherForecastSample {
                 valid_at: t,
                 age_h: period.age_h + i,
                 temperature_c: interpolate(&temperature, t),
-                ghi_w_m2: index * clear_sky_ghi_w_m2(location, t),
+                ghi_w_m2: index * mean_clear_sky_ghi_w_m2(location, hour_start),
                 wind_speed_kmh: None,
                 rain_prob_pct: None,
                 new_snowfall_cm: period.snow_cmh,
@@ -152,6 +166,15 @@ fn half_hour_samples(
 
 /// How broken the sky is over a period from its mean sunshine minutes per hour: 0 = uniform (all sun or
 /// none), 1 = half the time. The weather feed's own formula for its hourly `irradiance_variability`.
+/// The mean clear-sky GHI over the hour from `hour_start`: the reference an hour-mean GHI is divided by. Read
+/// at one instant instead, the ratio blows up in the hour before sunset, where the instant value is near 0.
+fn mean_clear_sky_ghi_w_m2(location: &GeoPosition, hour_start: DateTime<Utc>) -> f64 {
+    let points = (0..CLEAR_SKY_POINTS_PER_HOUR)
+        .map(|i| hour_start + Duration::minutes(i64::from(5 + 10 * i)))
+        .map(|t| clear_sky_ghi_w_m2(location, t));
+    points.sum::<f64>() / f64::from(CLEAR_SKY_POINTS_PER_HOUR)
+}
+
 fn sunshine_variability(sunshine_minh: f64) -> f64 {
     let sun_fraction = (sunshine_minh / MINUTES_PER_HOUR).clamp(0.0, 1.0);
     1.0 - (2.0 * sun_fraction - 1.0).abs()
@@ -188,15 +211,15 @@ mod tests {
         Utc.with_ymd_and_hms(2026, 6, d, h, 0, 0).unwrap()
     }
 
-    /// A period from `start` whose end reading is `clear_sky_index` times the clear-sky irradiance.
+    /// A period from `start` whose last hour has `clear_sky_index` times the clear-sky irradiance.
     fn period(start: DateTime<Utc>, clear_sky_index: f64) -> WeatherThreeHourSample {
-        let end = start + Duration::hours(3);
+        let last_hour = start + Duration::hours(2);
         WeatherThreeHourSample {
             valid_at: start,
             period_h: 3,
             age_h: 50,
             temperature_c: 20.0,
-            irradiance_w_m2: clear_sky_index * clear_sky_ghi_w_m2(&HOMETOWN, end),
+            irradiance_w_m2: clear_sky_index * mean_clear_sky_ghi_w_m2(&HOMETOWN, last_hour),
             sunshine_minh: Some(60.0),
             snow_cmh: Some(0.0),
         }
@@ -211,7 +234,7 @@ mod tests {
             .collect()
     }
 
-    /// A forecast whose last hourly sample is the hour before `end`, with `clear_sky_index` at `end`.
+    /// A forecast whose last hourly sample is the hour before `end`, with `clear_sky_index` in that hour.
     fn forecast(end: DateTime<Utc>, clear_sky_index: f64) -> WeatherForecast {
         WeatherForecast {
             source_id: "test".into(),
@@ -221,7 +244,8 @@ mod tests {
                 valid_at: end - Duration::hours(1),
                 age_h: 47,
                 temperature_c: 20.0,
-                ghi_w_m2: clear_sky_index * clear_sky_ghi_w_m2(&HOMETOWN, end),
+                ghi_w_m2: clear_sky_index
+                    * mean_clear_sky_ghi_w_m2(&HOMETOWN, end - Duration::hours(1)),
                 wind_speed_kmh: None,
                 rain_prob_pct: None,
                 new_snowfall_cm: None,
@@ -267,8 +291,8 @@ mod tests {
 
     #[test]
     fn far_pv_series_dawn_is_lit_from_the_end_of_period_reading() {
-        // 02:00–05:00 UTC: sunrise is about 03:30 UTC, the reading at 02:00 is in the dark. The clear reading
-        // at 05:00 carries the dawn hours; a W/m² interpolation from 0 would lose most of them.
+        // 02:00–05:00 UTC: sunrise is about 03:30 UTC, the hour before 02:00 is dark. The clear hour 04–05
+        // carries the dawn hours; a W/m² interpolation from 0 would lose most of them.
         let far = periods(utc(23, 2), &[1.0, 1.0, 1.0, 1.0]);
         let s = series(&far, &forecast(utc(23, 2), 1.0));
         let (dawn, midday) = (s.values_kw[0], s.values_kw[3]); // 02–05 and 11–14 UTC
@@ -286,8 +310,8 @@ mod tests {
 
     #[test]
     fn far_pv_series_joins_the_last_hourly_reading() {
-        // The first period starts 2 h after the hourly series ends (SRF's grid); its first half hours lie
-        // between the hourly reading and the period's own reading.
+        // The first period starts 2 h after the last hourly hour; its first half hours lie between that hour's
+        // reading and the period's own last hour.
         let far = periods(utc(23, 8), &[0.2]);
         let after_clear = series(&far, &forecast(utc(23, 6), 1.0));
         let after_dull = series(&far, &forecast(utc(23, 6), 0.2));
@@ -297,6 +321,17 @@ mod tests {
             after_clear.values_kw[0],
             after_dull.values_kw[0]
         );
+    }
+
+    #[test]
+    fn far_pv_series_starts_with_a_period_that_overlaps_the_hourly_end() {
+        // SRF's three-hour grid rarely meets the end of the hourly samples; the weather feed then also sends
+        // the period that covers that end, so the two series overlap instead of leaving a gap.
+        let far = periods(utc(23, 6), &[1.0, 1.0]); // 06–09 and 09–12 UTC
+        let s = series(&far, &forecast(utc(23, 8), 1.0)); // hourly up to 08:00 UTC
+        assert_eq!(s.start, utc(23, 6));
+        assert_eq!(s.values_kw.len(), 2);
+        assert!(s.values_kw[0] > 0.0, "{:?}", s.values_kw);
     }
 
     #[test]
@@ -351,6 +386,68 @@ mod tests {
         let steady = series(&periods(utc(23, 8), &[1.0]), &hourly).confidence;
         let broken = series(&broken, &hourly).confidence;
         assert!(broken < steady, "broken {broken}, steady {steady}");
+    }
+
+    /// SRF's answer for 26 Nov 2026 at the example location (InfluxTransformers/examples/srfMeteoV2.json in the
+    /// weather producer): hourly GHI for the hours starting 00..20 UTC, and the three-hour irradiance of the
+    /// periods starting 00, 03 … 18 UTC. A three-hour value equals the hourly value of the period's last hour.
+    const NOV26_HOURLY_GHI: [f64; 21] = [
+        0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 8.0, 25.0, 53.0, 83.0, 108.0, 103.0, 83.0, 50.0, 0.0,
+        0.0, 0.0, 0.0, 0.0, 0.0,
+    ];
+    const NOV26_THREE_HOUR_GHI: [f64; 7] = [0.0, 0.0, 25.0, 108.0, 50.0, 0.0, 0.0];
+
+    fn nov26(h: u32) -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(2026, 11, 26, h, 0, 0).unwrap()
+    }
+
+    fn hourly_sample(valid_at: DateTime<Utc>, ghi_w_m2: f64) -> WeatherForecastSample {
+        WeatherForecastSample {
+            valid_at,
+            age_h: 0,
+            temperature_c: 2.0,
+            ghi_w_m2,
+            wind_speed_kmh: None,
+            rain_prob_pct: None,
+            new_snowfall_cm: None,
+            sky_condition: None,
+            irradiance_variability: Some(0.0),
+        }
+    }
+
+    #[test]
+    fn far_pv_series_matches_the_hourly_model_on_a_real_day() {
+        let far: Vec<_> = NOV26_THREE_HOUR_GHI
+            .iter()
+            .enumerate()
+            .map(|(i, ghi)| WeatherThreeHourSample {
+                irradiance_w_m2: *ghi,
+                temperature_c: 2.0,
+                sunshine_minh: Some(0.0),
+                ..period(nov26(3 * i as u32), 0.0)
+            })
+            .collect();
+        let before = WeatherForecast {
+            samples: vec![hourly_sample(nov26(0) - Duration::hours(1), 0.0)],
+            ..forecast(nov26(0), 0.0)
+        };
+        let far_kwh: f64 = series(&far, &before).values_kw.iter().sum::<f64>() * 3.0;
+        let hourly = WeatherForecast {
+            samples: (0..21)
+                .map(|h| hourly_sample(nov26(h), NOV26_HOURLY_GHI[h as usize]))
+                .collect(),
+            ..forecast(nov26(0), 0.0)
+        };
+        let hourly_kwh: f64 =
+            weather_pv_forecast_series(&params(), &hourly, PvSnowState::default())
+                .iter()
+                .map(|slot| slot.forecast_ac_kw)
+                .sum();
+        let ratio = far_kwh / hourly_kwh;
+        assert!(
+            (0.8..1.25).contains(&ratio),
+            "far {far_kwh:.2} kWh, hourly {hourly_kwh:.2} kWh"
+        );
     }
 
     #[test]

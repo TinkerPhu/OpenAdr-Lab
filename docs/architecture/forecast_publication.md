@@ -89,19 +89,25 @@ Deleting the cache file loses only learned history.
 
 `pv_far/total/power_kw` carries the site's PV for the days after the hourly series, from the weather message's
 three-hour samples (`samples_3h`, schema 1.5.0, about 9 days). It is for display (the home console's 9-day curve via the
-digest); the VEN does not subscribe to it. `step_s` 10800, `start` the first three-hour period (SRF's grid can leave up to
-2 h between the hourly series and it), one value per period, `model_version` `pv-weather-far-1`, natural PV, the same
+digest); the VEN does not subscribe to it. `step_s` 10800, `start` the first three-hour period (it covers the end of the hourly
+series, so the two overlap by up to 2 h; SRF's grid rarely meets that end), one value per period, `model_version` `pv-weather-far-1`, natural PV, the same
 freshness as the other series. No three-hour samples: no far series. Periods that are not 3 h back to back, or a
 `samples_3h` that breaks the bounds: no far series, the problem is logged, and the hourly series are published as usual.
 
 The model (`lab-forecast/src/far_pv.rs`) runs the hourly PV model (`weather_pv_forecast_series`) on derived samples:
-- SRF's three-hour temperature and irradiance are readings at the period END, not means. A 0 W/m² reading at 07:00 local
-  says nothing about 07:00–10:00, so the irradiance is not interpolated. Instead the clear-sky index (reading / clear-sky
-  GHI, `solar::clear_sky_ghi_w_m2`) is interpolated linearly between readings onto the three half hours of each period, and
-  multiplied by the clear-sky GHI there. A reading with under 20 W/m² clear-sky GHI gives no index (noise at low sun);
-  beyond the first and last index the nearest one holds; the index is clamped to 0..1.5 as in the transposition.
-- The last hourly sample's reading (at the end of its hour) is the first reading, so the far series joins the hourly one.
-- Temperature is interpolated the same way, snowfall is the period's rate, `irradiance_variability` comes from the period's
+- SRF stamps a three-hour period at its end. Its irradiance equals the hourly value at the same stamp: the mean over the
+  period's LAST hour, not over the period and not an instant (checked on SRF's answer of 2026-11-25..27; a period ending
+  16:00 local in December still carries 72 W/m², about 40 min before sunset). So the irradiance is not interpolated.
+  The clear-sky index of each last hour (its GHI / that hour's mean clear-sky GHI, `solar::clear_sky_ghi_w_m2` at six
+  points) sits at the hour's middle and is interpolated linearly onto the three half hours of each period, then multiplied
+  by the mean clear-sky GHI of each half hour's hour. An hour with under 20 W/m² mean clear-sky GHI gives no index (noise at
+  low sun); beyond the first and last index the nearest one holds; each index is clamped to 0..1.5 as in the transposition.
+  Dividing an hour mean by the clear sky at one instant (the period end) made the index explode at dusk: T-OL-03 as first
+  deployed put each day's peak in 13:00–16:00 local at about twice the hourly model's energy.
+- The last hourly sample is the first hour read, so the far series joins the hourly one; the test
+  `far_pv_series_matches_the_hourly_model_on_a_real_day` holds the far model to the hourly one on SRF's real 26 Nov 2026.
+- Temperature is SRF's value at the period end, interpolated between ends.
+- Snowfall is the period's rate, `irradiance_variability` comes from the period's
   `sunshine_minh` (the weather feed's formula 1 − |2·s/60 − 1|).
 - Each array starts from the snow state the hourly series just observed; the arrays are summed, and each step is the mean of
   its three half hours. `confidence` is the mean `slot_confidence` of the half hours (the 0.2 floor beyond 48 h, times
@@ -165,6 +171,6 @@ goes through `ForecastPayload::parse`; the latest valid payload per series is ke
   the planner. A `GET /forecast/...` would only add curl-ability, which `mosquitto_sub -C 1` already gives. Reopen only
   if a consumer without MQTT appears.
 - **Far PV from the clear-sky index, in 3 h steps, total only** (T-OL-03, R-209 of the home project). Interpolating W/m²
-  between end-of-period readings would shift the morning's sun and cut each day into triangles; one value per period from
+  between the periods' last hours would shift the morning's sun and cut each day into triangles; one value per period from
   its reading would be up to 3 h off at sunrise and sunset. A 1 h step would suggest detail the data does not carry. One
   site curve is what the console shows; per-array far series would be topics nobody reads.

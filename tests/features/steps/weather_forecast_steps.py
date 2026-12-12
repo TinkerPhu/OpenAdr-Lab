@@ -62,9 +62,10 @@ def step_publish_fresh_forecast(context):
 
 
 def _three_hour_samples(after: datetime, periods: int) -> list:
-    """`periods` back-to-back three-hour samples (schema 1.5.0 `samples_3h`) from 2 h after `after` (SRF's
-    grid leaves such a gap after the hourly samples), with a clear-sky reading at each period end."""
-    first = after + timedelta(hours=2)
+    """`periods` back-to-back three-hour samples (schema 1.5.0 `samples_3h`), the first one covering `after`
+    (the end of the hourly samples) as the weather feed sends it: SRF's grid rarely meets that end, so the
+    first period overlaps the last hourly hour. A bright last hour in every period."""
+    first = after - timedelta(hours=1)
     return [
         {
             "valid_at": (first + timedelta(hours=3 * i)).strftime("%Y-%m-%dT%H:%M:%SZ"),
