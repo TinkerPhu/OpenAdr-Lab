@@ -16978,3 +16978,21 @@ readings, so an overlapping first period is read in order. The BDD fixture now s
 
 **Filed.** GB-72: the hourly PV model reads the sun at the start of an hour whose GHI is a mean, so it has the same
 question as this fix with a different answer. It changes the series the VEN plans on, so it is not in this branch.
+
+## Far PV: no clear-sky index from low-sun hours (fix/far-pv-low-sun-index)
+
+**What.** After the hour-mean fix the user still saw the far PV peak too high against the hourly series. I ran both models
+on the same weather: SRF's hourly forecast of 14 Dec, 3 h samples built from it the way SRF builds them, and the lab's
+west array (14.4 kWp, 267°, 22°). Against the same hours read one by one with the sun at mid-hour, the far model was
++4 % in 09–12 UTC and +12 % in 12–15 UTC.
+- **Cause.** The clear-sky index of the hour before sunset was 0.58, against 0.34–0.42 for the rest of the day. In
+  winter that hour is the only one the 12–15 UTC period carries, so its index was interpolated over the whole afternoon.
+- **Change.** An hour now gives an index only if its mean clear-sky GHI is at least 150 W/m² (was 20). At 100 W/m², the
+  test's example location still let that hour through, too close to the edge. The model name stays `pv-weather-far-1`
+  (user).
+- **Effect on the live week** (real array, weather of 13 Dec): the afternoon peaks fall from 1.5–2.66 kW to
+  1.27–1.88 kW. SRF's 26 Nov comes out at 8.20 kWh against the hourly model's 8.68.
+- **Other things the review showed.** Measured PV on Node1 peaked at 3.89 kW (12 Dec) and 3.21 kW (8 Dec), so December
+  peaks near 4 kW are real. The hourly model's daily energy was off by a factor of 0.8–4.5 from 6 to 12 Dec, which is
+  mostly weather forecast error. The hourly model reads the sun at the hour start (GB-72); here that makes it 10–13 %
+  lower than mid-hour, so the far series sits about 10 % above it in the afternoon even when right.

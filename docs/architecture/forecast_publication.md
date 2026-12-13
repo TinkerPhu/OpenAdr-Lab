@@ -100,8 +100,11 @@ The model (`lab-forecast/src/far_pv.rs`) runs the hourly PV model (`weather_pv_f
   16:00 local in December still carries 72 W/m², about 40 min before sunset). So the irradiance is not interpolated.
   The clear-sky index of each last hour (its GHI / that hour's mean clear-sky GHI, `solar::clear_sky_ghi_w_m2` at six
   points) sits at the hour's middle and is interpolated linearly onto the three half hours of each period, then multiplied
-  by the mean clear-sky GHI of each half hour's hour. An hour with under 20 W/m² mean clear-sky GHI gives no index (noise at
-  low sun); beyond the first and last index the nearest one holds; each index is clamped to 0..1.5 as in the transposition.
+  by the mean clear-sky GHI of each half hour's hour. An hour with under 150 W/m² mean clear-sky GHI gives no index: at low sun
+  SRF's GHI runs well above the clear-sky model's share (14 Dec 2026: 0.58 of clear sky in the hour before sunset,
+  0.34–0.42 the rest of the day), and in winter that hour is the afternoon period's only one, so its index lifted the
+  whole afternoon by about 15 % (test `far_pv_series_a_bright_hour_before_sunset_does_not_lift_the_afternoon`, the
+  lab's west array against the same day read hour by hour); beyond the first and last index the nearest one holds; each index is clamped to 0..1.5 as in the transposition.
   Dividing an hour mean by the clear sky at one instant (the period end) made the index explode at dusk: T-OL-03 as first
   deployed put each day's peak in 13:00–16:00 local at about twice the hourly model's energy.
 - The last hourly sample is the first hour read, so the far series joins the hourly one; the test

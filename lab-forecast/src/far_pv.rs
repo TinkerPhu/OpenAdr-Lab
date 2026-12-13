@@ -19,8 +19,11 @@ pub const MODEL_VERSION: &str = "pv-weather-far-1";
 /// The far series' step: the weather's own three-hour period.
 pub const STEP_S: u32 = 10_800;
 const PERIOD_H: u32 = 3;
-/// Below this clear-sky irradiance a reading's clear-sky index is noise (sun just above the horizon).
-const MIN_CLEAR_SKY_GHI_W_M2: f64 = 20.0;
+/// An hour whose mean clear-sky irradiance is below this gives no clear-sky index: with the sun this low, SRF's
+/// GHI runs well above the clear-sky model's share (14 Dec 2026: 0.58 of clear sky in the hour before sunset,
+/// 0.34–0.42 the rest of the day), and in winter that hour is the afternoon period's only one, so its index
+/// would be spread over the whole afternoon. The nearest higher-sun index holds instead.
+const MIN_CLEAR_SKY_GHI_W_M2: f64 = 150.0;
 /// The same bound the transposition puts on the clear-sky index.
 const MAX_CLEAR_SKY_INDEX: f64 = 1.5;
 const MINUTES_PER_HOUR: f64 = 60.0;
@@ -447,6 +450,90 @@ mod tests {
         assert!(
             (0.8..1.25).contains(&ratio),
             "far {far_kwh:.2} kWh, hourly {hourly_kwh:.2} kWh"
+        );
+    }
+
+    /// SRF's hourly forecast of 14 Dec 2026 (published 13 Dec) for the hours starting 05..17 UTC: GHI and
+    /// temperature. A December day whose last lit hour (14–15 UTC) is brighter against the clear sky than midday.
+    const DEC14_HOURLY_GHI: [f64; 13] = [
+        0.0, 0.0, 0.0, 44.0, 83.0, 114.0, 136.0, 119.0, 92.0, 53.0, 0.0, 0.0, 0.0,
+    ];
+    const DEC14_HOURLY_TEMPERATURE_C: [f64; 13] = [
+        4.0, 4.0, 4.0, 4.0, 5.0, 6.0, 7.0, 7.0, 7.0, 7.0, 7.0, 6.0, 6.0,
+    ];
+
+    /// The lab's west-facing array (VEN/profiles/ven-1.yaml).
+    fn west_array() -> PvForecastParams {
+        let mut p = params();
+        p.rated_kwp = 14.4;
+        p.geometry.tilt_deg = 22.0;
+        p.geometry.azimuth_deg = 267.0;
+        p.performance_ratio = 0.84;
+        p
+    }
+
+    #[test]
+    fn far_pv_series_a_bright_hour_before_sunset_does_not_lift_the_afternoon() {
+        let dec14 =
+            |h: i64| Utc.with_ymd_and_hms(2026, 12, 14, 5, 0, 0).unwrap() + Duration::hours(h - 5);
+        let hour = |h: i64| {
+            let i = (h - 5) as usize;
+            WeatherForecastSample {
+                temperature_c: DEC14_HOURLY_TEMPERATURE_C[i],
+                ..hourly_sample(dec14(h), DEC14_HOURLY_GHI[i])
+            }
+        };
+        // The reference: every hour known, the sun at the hour's middle (the hour's GHI is its mean).
+        let full = WeatherForecast {
+            samples: (5..18)
+                .map(|h| WeatherForecastSample {
+                    valid_at: dec14(h) + HALF_HOUR,
+                    ..hour(h)
+                })
+                .collect(),
+            ..forecast(dec14(6), 0.0)
+        };
+        let reference_kw = weather_pv_forecast_series(&west_array(), &full, PvSnowState::default());
+        // The far model: only each period's last hour, as SRF sends it.
+        let far: Vec<_> = [6, 9, 12, 15]
+            .iter()
+            .map(|start| WeatherThreeHourSample {
+                irradiance_w_m2: hour(start + 2).ghi_w_m2,
+                temperature_c: hour(start + 2).temperature_c,
+                sunshine_minh: Some(0.0),
+                ..period(dec14(*start), 0.0)
+            })
+            .collect();
+        let before = WeatherForecast {
+            samples: vec![hour(5)],
+            ..forecast(dec14(6), 0.0)
+        };
+        let far_kw = far_pv_series(&[(west_array(), PvSnowState::default())], &before, &far)
+            .unwrap()
+            .unwrap()
+            .values_kw;
+        let reference_period_kw: Vec<f64> = (0..4)
+            .map(|k| {
+                reference_kw[1 + 3 * k..4 + 3 * k]
+                    .iter()
+                    .map(|s| s.forecast_ac_kw)
+                    .sum::<f64>()
+                    / 3.0
+            })
+            .collect();
+        for (far, reference) in far_kw.iter().zip(&reference_period_kw) {
+            if *reference > 0.5 {
+                let ratio = far / reference;
+                assert!(
+                    (0.85..1.10).contains(&ratio),
+                    "far {far_kw:?}, reference {reference_period_kw:?}"
+                );
+            }
+        }
+        let energy_ratio = far_kw.iter().sum::<f64>() / reference_period_kw.iter().sum::<f64>();
+        assert!(
+            (0.95..1.05).contains(&energy_ratio),
+            "far {far_kw:?}, reference {reference_period_kw:?}"
         );
     }
 
