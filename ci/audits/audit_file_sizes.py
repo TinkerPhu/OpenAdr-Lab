@@ -5,10 +5,8 @@ Caps (per .claude/CLAUDE.md):
   - VEN/src/tasks/  : 200 production lines
   - VEN/src/ (rest) : 500 production lines
 
-"Production lines" = non-blank lines, excluding inline `#[cfg(test)] mod X { ... }`
-blocks. Whole files/directories gated by an out-of-file `#[cfg(test)] mod tests;`
-declaration (e.g. controller/milp_planner/tests/) are test-only and excluded by
-path (any directory component literally named `tests`).
+"Production lines" = non-blank lines outside test code, as `rust_source` defines it
+(`production_lines` for `#[cfg(test)]` items, `is_test_path` for whole test files).
 
 ALLOWLIST holds files accepted as an exception to the 500-line cap: cohesive
 dispatch/glue code where a line-count-driven split would hurt navigability more
@@ -18,36 +16,10 @@ list short and re-justify each entry there before adding to it.
 import os
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rust_source import is_test_path, production_lines  # noqa: E402
+
 ALLOWLIST = set()
-
-
-def strip_test_blocks(lines):
-    out = []
-    i = 0
-    n = len(lines)
-    while i < n:
-        line = lines[i]
-        if line.strip().startswith('#[cfg(test)]'):
-            # skip attribute line and subsequent block until balanced braces
-            j = i + 1
-            # find opening brace
-            while j < n and '{' not in lines[j]:
-                j += 1
-            if j >= n:
-                i = j
-                continue
-            # found opening brace
-            brace_count = lines[j].count('{') - lines[j].count('}')
-            j += 1
-            while j < n and brace_count > 0:
-                brace_count += lines[j].count('{') - lines[j].count('}')
-                j += 1
-            i = j
-            continue
-        else:
-            out.append(line)
-            i += 1
-    return out
 
 
 def count_production_lines(path):
@@ -57,16 +29,9 @@ def count_production_lines(path):
     except Exception as e:
         print(f"SKIP {path}: {e}")
         return 0
-    stripped = strip_test_blocks(lines)
+    stripped = production_lines(lines)
     prod_lines = sum(1 for l in stripped if l.strip() != '')
     return prod_lines
-
-
-def is_test_only_path(path):
-    """True if any path component is literally `tests` — whole-file test modules
-    gated by an out-of-file `#[cfg(test)] mod tests;` declaration in their parent."""
-    parts = path.split(os.sep)
-    return 'tests' in parts
 
 
 def audit_dir(base, cap, skip_test_paths=True):
@@ -79,7 +44,7 @@ def audit_dir(base, cap, skip_test_paths=True):
             if not fn.endswith('.rs'):
                 continue
             path = os.path.join(root, fn)
-            if skip_test_paths and is_test_only_path(path):
+            if skip_test_paths and is_test_path(path):
                 continue
             if path in ALLOWLIST:
                 continue
@@ -110,7 +75,7 @@ def main():
             if not fn.endswith('.rs'):
                 continue
             path = os.path.join(root, fn)
-            if is_test_only_path(path) or path in ALLOWLIST:
+            if is_test_path(path) or path in ALLOWLIST:
                 continue
             n = count_production_lines(path)
             if n > 500:

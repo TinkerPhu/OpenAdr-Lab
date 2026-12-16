@@ -1,3 +1,6 @@
+//! The heater asset: its config, the thermal state it simulates and its power stages, and how it answers the
+//! `Asset` questions. The authority on its own temperature and on what heating it still needs.
+
 use chrono::Duration;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -403,18 +406,7 @@ impl Asset for Heater {
     }
 
     fn default_comfort_rates(&self) -> Vec<ComfortRate> {
-        vec![
-            crate::entities::asset::ComfortRate {
-                fill: 0.0,
-                max_marginal_price_eur_kwh: 0.30,
-                max_marginal_co2: 0.0,
-            },
-            crate::entities::asset::ComfortRate {
-                fill: 1.0,
-                max_marginal_price_eur_kwh: 0.10,
-                max_marginal_co2: 0.0,
-            },
-        ]
+        ComfortRate::price_curve(0.30, 0.10)
     }
 
     fn default_completion_policy(&self) -> CompletionPolicy {

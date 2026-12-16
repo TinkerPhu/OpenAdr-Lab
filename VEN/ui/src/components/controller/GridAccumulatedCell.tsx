@@ -1,10 +1,7 @@
 import { stackOrder } from "../../api/assets";
 import { useMemo, useState } from "react";
-import { Box, Divider, IconButton, Paper, Tooltip, Typography } from "@mui/material";
-import PushPinIcon from "@mui/icons-material/PushPin";
-import PushPinOutlinedIcon from "@mui/icons-material/PushPinOutlined";
-import UnfoldMoreIcon from "@mui/icons-material/UnfoldMore";
-import UnfoldLessIcon from "@mui/icons-material/UnfoldLess";
+import { Box, Divider, Paper, Typography } from "@mui/material";
+import { CellSideButtons } from "./CellSideButtons";
 import {
   CELL_CHART_MIN_WIDTH, CELL_LEFT_SECTION_WIDTH, DEFAULT_WINDOW, EXTENDED_WINDOW, CELL_CHART_HEIGHT_TALL,
   DEFAULT_TICK_INTERVAL_MINUTES, EXTENDED_TICK_INTERVAL_MINUTES,
@@ -107,29 +104,13 @@ export function GridAccumulatedCell({
         />
       </Box>
 
-      {/* Right column: pin button + vertical expand button */}
-      <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
-        <Tooltip title={pinned ? "Unpin" : "Pin to top"}>
-          <IconButton
-            size="small"
-            data-testid="grid-accumulated-cell-pin-btn"
-            onClick={onTogglePin}
-            sx={{ m: 0.5 }}
-          >
-            {pinned ? <PushPinIcon fontSize="small" /> : <PushPinOutlinedIcon fontSize="small" />}
-          </IconButton>
-        </Tooltip>
-        <Tooltip title={tall ? "Collapse chart" : "Expand chart"}>
-          <IconButton
-            size="small"
-            data-testid="grid-accumulated-cell-tall-expand-btn"
-            onClick={() => setTall((v) => !v)}
-            sx={{ m: 0.5 }}
-          >
-            {tall ? <UnfoldLessIcon fontSize="small" /> : <UnfoldMoreIcon fontSize="small" />}
-          </IconButton>
-        </Tooltip>
-      </Box>
+      <CellSideButtons
+        testIdPrefix="grid-accumulated-cell"
+        pinned={pinned}
+        onTogglePin={onTogglePin}
+        tall={tall}
+        onToggleTall={() => setTall((v) => !v)}
+      />
     </Paper>
   );
 }

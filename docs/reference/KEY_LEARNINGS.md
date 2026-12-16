@@ -3869,3 +3869,12 @@ status across `/srv/ci/archive/*/full.log` on Node3 to see how often it fails.
 - **Pin a derived model to the model it extends on real data.** `far_pv_series_matches_the_hourly_model_on_a_real_day`
   runs both PV models on the same real day and compares their energy. Synthetic clear-sky fixtures passed for both the
   wrong and the right reading of the data.
+
+## The audits need the same one-concept rule as the code (smell sweep, 2026-12-16)
+
+Three audits each decided "is this test code" in their own way, and each copy was wrong somewhere. One cut the file at the
+first `#[cfg(test)]` and so never saw a 157-line function placed after a test helper. Another, given a bodiless
+`#[cfg(test)] mod tests;`, skipped ahead to the next `{` and dropped a production item. A third missed `tests.rs` and
+measured a test module as production. A ratchet built on such a rule protects only what it can see, and its numbers look
+authoritative. Shared rules of the audits live in `ci/audits/rust_source.py`, with tests, and a new audit reads code
+through it.

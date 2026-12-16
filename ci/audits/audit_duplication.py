@@ -10,9 +10,10 @@ Two measures over production code (Rust and TypeScript, test code excluded):
 Test code is not measured file set by file set (a fixture refactor moves windows between sets)
 but as one total of duplicated windows per directory in TEST_ROOTS, which may not grow (R-120).
 
-The existing state is the baseline (ci/audits/audit_duplication_baseline.json). The gate fails only
-when a branch ADDS a cluster, GROWS one, adds a long function or lengthens one; improvements pass
-and are recorded by `--update`. It makes `one-concept-one-function` checkable instead of
+The existing state is the baseline (ci/audits/audit_duplication_baseline.json). The gate fails
+when a branch ADDS a cluster, GROWS one, adds a long function or lengthens one, and also when it
+reduces one without recording it: a reduction must be committed with `--update` in the same branch,
+so the baseline always equals the code and nothing can grow back into the freed room. It makes `one-concept-one-function` checkable instead of
 remembered: run it before any VEN/UI merge, like audit_file_sizes.py.
 
   python ci/audits/audit_duplication.py            # check against the baseline
@@ -25,6 +26,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from rust_source import is_test_path, production_lines  # noqa: E402
+
 ROOTS = ["VEN/src", "lab-core/src", "lab-forecast/src", "forecaster/src", "VTN/bff/src", "VTN/ui/src", "VEN/ui/src", "lab-ui/src"]
 EXTENSIONS = (".rs", ".ts", ".tsx")
 WINDOW = 8
@@ -36,26 +40,12 @@ _BRACKETS_ONLY = re.compile(r"[\}\)\];,{(]*")
 _FN_START = re.compile(r"^\s*(?:pub(?:\([a-z:]+\))?\s+)?(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+(\w+)")
 
 
-def is_test_path(path):
-    return (
-        "/tests/" in path
-        or "__tests__" in path
-        or path.endswith("_tests.rs")
-        or ".test." in path
-        or "/test_support/" in path
-        or "testUtils" in path
-    )
-
-
 def production_text(text, ext):
-    """Rust: everything before the first inline `#[cfg(test)]`; other languages unchanged."""
+    """Rust: the text with every `#[cfg(test)]` item blanked (rust_source.production_lines); other languages
+    unchanged."""
     if ext != ".rs":
         return text
-    lines = text.split("\n")
-    for i, line in enumerate(lines):
-        if line.strip().startswith("#[cfg(test)]"):
-            return "\n".join(lines[:i])
-    return text
+    return "\n".join(production_lines(text.split("\n")))
 
 
 def significant_lines(text, ext):
@@ -140,6 +130,24 @@ def regressions(clusters, long_fns, baseline, test_windows=None):
     return out
 
 
+def unrecorded_improvements(clusters, long_fns, baseline, test_windows=None):
+    """Every baseline entry the code now beats. A reduction left out of the baseline is room a
+    later branch could silently refill, so the gate fails until `--update` records it."""
+    out = []
+    current = {"|".join(k): v for k, v in clusters.items()}
+    for key, before in sorted(baseline["clusters"].items()):
+        if current.get(key, 0) < before:
+            out.append(f"duplication fell {before} -> {current.get(key, 0)} windows: {key.replace('|', ' | ')}")
+    for name, before in sorted(baseline["long_functions"].items()):
+        if long_fns.get(name, 0) < before:
+            out.append(f"function shrank {before} -> {long_fns.get(name, 0)} lines: {name}")
+    for directory, before in sorted(baseline.get("test_duplicated_windows", {}).items()):
+        now = (test_windows or {}).get(directory)
+        if now is not None and now < before:
+            out.append(f"test fixtures duplicated less, {before} -> {now} windows: {directory}")
+    return out
+
+
 def collect(root="."):
     files = {}
     for base in ROOTS:
@@ -190,6 +198,13 @@ def main(argv):
     if bad:
         print("Consolidate the copy (one-concept-one-function) or split the function; if the growth is "
               "justified, run --update and say why in the commit message.")
+        return 1
+    stale = unrecorded_improvements(clusters, long_fns, baseline, test_windows)
+    for line in stale:
+        print("STALE", line)
+    if stale:
+        print("The baseline is behind the code. Run --update and commit the baseline with this branch, "
+              "so the reduction cannot grow back.")
         return 1
     print(f"OK    duplication: {len(current['clusters'])} clusters and {len(current['long_functions'])} "
           f"long functions, none added or grown against the baseline; test windows {test_windows}")

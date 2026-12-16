@@ -1,3 +1,7 @@
+//! The `/timeline` routes: one asset's, or every asset's plus the grid's, past and planned power as the
+//! VEN UI's charts draw it. Reads the active plan and the simulator snapshot once per request; the
+//! history is resampled onto a chart grid, the future is the plan's own slots. Never computes a value
+//! an asset owns: the points come from `controller::timeline`.
 use axum::{
     extract::{Path, Query, State},
     response::IntoResponse,
@@ -119,6 +123,62 @@ pub struct AllTimelinesResponse {
     pub now: DateTime<Utc>,
 }
 
+/// What both timeline routes read once per request: the window, its history grid, the active plan
+/// and the simulator snapshot, taken at one `now`.
+struct TimelineView {
+    now: DateTime<Utc>,
+    hours_back: f64,
+    hours_forward: f64,
+    resolution_s: u64,
+    history_grid: Vec<DateTime<Utc>>,
+    plan: Option<crate::entities::plan::Plan>,
+    snap: TimelineSnapshot,
+    known_assets: std::collections::HashSet<String>,
+}
+
+impl TimelineView {
+    async fn read(state: &AppState, sim_read: &SimRead, params: &TimelineParams) -> Self {
+        use crate::controller::timeline::compute_uniform_grid;
+
+        let now = Utc::now();
+        let hours_back = params.hours_back.unwrap_or(1.0);
+        let hours_forward = params.hours_forward.unwrap_or(1.0);
+        let resolution_s = resolve_resolution_s(params, (hours_back + hours_forward) * 3600.0);
+        let window_start = now - chrono::Duration::milliseconds((hours_back * 3_600_000.0) as i64);
+        let window_end = now + chrono::Duration::milliseconds((hours_forward * 3_600_000.0) as i64);
+        let (history_grid, _future_grid) =
+            compute_uniform_grid(window_start, window_end, now, resolution_s);
+        let plan = state.active_plan().await;
+        let snap = sim_read.timeline_snapshot(now).await;
+        let known_assets = snap.assets.keys().cloned().collect();
+        Self {
+            now,
+            hours_back,
+            hours_forward,
+            resolution_s,
+            history_grid,
+            plan,
+            snap,
+            known_assets,
+        }
+    }
+
+    /// One asset's timeline, or `None` for an asset this VEN does not have.
+    fn array(&self, asset_id: &str) -> Option<Vec<TimelinePointBody>> {
+        build_grid_aligned_array(
+            asset_id,
+            &self.known_assets,
+            &self.snap,
+            self.plan.as_ref(),
+            self.now,
+            self.hours_back,
+            self.hours_forward,
+            &self.history_grid,
+            self.resolution_s,
+        )
+    }
+}
+
 /// GET /timeline/:asset_id — grid-aligned past+future timeline for one asset.
 pub async fn get_timeline(
     State(state): State<AppState>,
@@ -126,35 +186,8 @@ pub async fn get_timeline(
     Path(asset_id): Path<String>,
     Query(params): Query<TimelineParams>,
 ) -> impl IntoResponse {
-    use crate::controller::timeline::compute_uniform_grid;
-
-    let now = Utc::now();
-    let hours_back = params.hours_back.unwrap_or(1.0);
-    let hours_forward = params.hours_forward.unwrap_or(1.0);
-
-    let total_window_s = (hours_back + hours_forward) * 3600.0;
-    let resolution_s = resolve_resolution_s(&params, total_window_s);
-
-    let window_start = now - chrono::Duration::milliseconds((hours_back * 3_600_000.0) as i64);
-    let window_end = now + chrono::Duration::milliseconds((hours_forward * 3_600_000.0) as i64);
-    let (history_grid, _future_grid) =
-        compute_uniform_grid(window_start, window_end, now, resolution_s);
-
-    let plan = state.active_plan().await;
-    let snap = sim_read.timeline_snapshot(now).await;
-    let known_assets: std::collections::HashSet<String> = snap.assets.keys().cloned().collect();
-
-    match build_grid_aligned_array(
-        &asset_id,
-        &known_assets,
-        &snap,
-        plan.as_ref(),
-        now,
-        hours_back,
-        hours_forward,
-        &history_grid,
-        resolution_s,
-    ) {
+    let view = TimelineView::read(&state, &sim_read, &params).await;
+    match view.array(&asset_id) {
         None => crate::routes::error::unknown_asset(&asset_id),
         Some(points) => Json(points).into_response(),
     }
@@ -246,63 +279,19 @@ pub async fn get_timeline_all(
     State(sim_read): State<SimRead>,
     Query(params): Query<TimelineParams>,
 ) -> impl IntoResponse {
-    use crate::controller::timeline::compute_uniform_grid;
+    let view = TimelineView::read(&state, &sim_read, &params).await;
+    let timelines: BTreeMap<String, Vec<TimelinePointBody>> = view
+        .known_assets
+        .iter()
+        .map(String::as_str)
+        .chain(std::iter::once("grid"))
+        .filter_map(|asset_id| Some((asset_id.to_string(), view.array(asset_id)?)))
+        .collect();
 
-    let now = Utc::now();
-    let hours_back = params.hours_back.unwrap_or(1.0);
-    let hours_forward = params.hours_forward.unwrap_or(1.0);
-
-    let total_window_s = (hours_back + hours_forward) * 3600.0;
-    let resolution_s = resolve_resolution_s(&params, total_window_s);
-
-    let window_start = now - chrono::Duration::milliseconds((hours_back * 3_600_000.0) as i64);
-    let window_end = now + chrono::Duration::milliseconds((hours_forward * 3_600_000.0) as i64);
-    let (history_grid, _future_grid) =
-        compute_uniform_grid(window_start, window_end, now, resolution_s);
-
-    let plan = state.active_plan().await;
-    let snap = sim_read.timeline_snapshot(now).await;
-    let known_assets: std::collections::HashSet<String> = snap.assets.keys().cloned().collect();
-
-    let mut timelines = BTreeMap::new();
-
-    // All sim assets
-    for asset_id in &known_assets {
-        if let Some(arr) = build_grid_aligned_array(
-            asset_id,
-            &known_assets,
-            &snap,
-            plan.as_ref(),
-            now,
-            hours_back,
-            hours_forward,
-            &history_grid,
-            resolution_s,
-        ) {
-            timelines.insert(asset_id.clone(), arr);
-        }
-    }
-
-    // Grid virtual asset
-    if let Some(arr) = build_grid_aligned_array(
-        "grid",
-        &known_assets,
-        &snap,
-        plan.as_ref(),
-        now,
-        hours_back,
-        hours_forward,
-        &history_grid,
-        resolution_s,
-    ) {
-        timelines.insert("grid".to_string(), arr);
-    }
-
-    let zones = zones_from_plan(plan.as_ref(), now);
     Json(AllTimelinesResponse {
-        zones,
+        zones: zones_from_plan(view.plan.as_ref(), view.now),
         timelines,
-        now,
+        now: view.now,
     })
 }
 

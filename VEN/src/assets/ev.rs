@@ -1,3 +1,6 @@
+//! The EV charger asset: its config and the car's state of charge and presence, and how it answers the
+//! `Asset`, MILP and user-request questions. The authority on its own charge state and charging limits.
+
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -355,18 +358,7 @@ impl Asset for EvCharger {
     /// to 0.30 because the last kWh is worth less than the first. Charging at
     /// any price is a firm deadline's job, not a bid's.
     fn default_comfort_rates(&self) -> Vec<ComfortRate> {
-        vec![
-            crate::entities::asset::ComfortRate {
-                fill: 0.0,
-                max_marginal_price_eur_kwh: 0.45,
-                max_marginal_co2: 0.0,
-            },
-            crate::entities::asset::ComfortRate {
-                fill: 1.0,
-                max_marginal_price_eur_kwh: 0.30,
-                max_marginal_co2: 0.0,
-            },
-        ]
+        ComfortRate::price_curve(0.45, 0.30)
     }
 
     fn comfort_bands(

@@ -87,9 +87,10 @@ describe("NotificationsBell", () => {
     const user = userEvent.setup();
     renderBell();
     await user.click(screen.getByTestId("notifications-bell"));
-    expect(screen.getByTestId("notification-item-n-dedup")).toHaveTextContent(
-      "storage error ×17"
-    );
+    const item = screen.getByTestId("notification-item-n-dedup");
+    expect(item).toHaveTextContent("storage error ×17");
+    // The same occurrence line as the Notifications page: a repeated message says when it last fired.
+    expect(item).toHaveTextContent(/first .+ — last .+/);
   });
 
   it("updates the existing entry when a poll returns the same id with a higher count (030)", async () => {

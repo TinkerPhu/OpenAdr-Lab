@@ -67,6 +67,32 @@ class Ratchet(unittest.TestCase):
         self.assertEqual(len(dup.regressions({("a.rs", "b.rs"): 5}, {"a.rs::big": 120, "x.rs::new": 101}, self.BASE)), 1)
 
 
+class StaleBaseline(unittest.TestCase):
+    """A reduction that is not recorded can silently grow back: the gate demands --update."""
+
+    BASE = {"clusters": {"a.rs|b.rs": 5}, "long_functions": {"a.rs::big": 120},
+            "test_duplicated_windows": {"tests/dir": 10}}
+
+    def test_unchanged_is_not_stale(self):
+        self.assertEqual(dup.unrecorded_improvements({("a.rs", "b.rs"): 5}, {"a.rs::big": 120}, self.BASE,
+                                                     {"tests/dir": 10}), [])
+
+    def test_a_shrunk_or_removed_cluster_is_stale(self):
+        self.assertEqual(len(dup.unrecorded_improvements({("a.rs", "b.rs"): 2}, {"a.rs::big": 120}, self.BASE)), 1)
+        out = dup.unrecorded_improvements({}, {"a.rs::big": 120}, self.BASE)
+        self.assertEqual(len(out), 1)
+        self.assertIn("a.rs | b.rs", out[0])
+
+    def test_a_shortened_or_split_function_is_stale(self):
+        self.assertEqual(len(dup.unrecorded_improvements({("a.rs", "b.rs"): 5}, {"a.rs::big": 110}, self.BASE)), 1)
+        self.assertEqual(len(dup.unrecorded_improvements({("a.rs", "b.rs"): 5}, {}, self.BASE)), 1)
+
+    def test_fewer_test_windows_are_stale(self):
+        out = dup.unrecorded_improvements({("a.rs", "b.rs"): 5}, {"a.rs::big": 120}, self.BASE, {"tests/dir": 3})
+        self.assertEqual(len(out), 1)
+        self.assertIn("tests/dir", out[0])
+
+
 class TestCodeRatchet(unittest.TestCase):
     """Test fixtures are measured as one total per directory: refactoring moves windows between
     file sets, so only the sum can be held to "may not grow"."""

@@ -1,3 +1,6 @@
+//! The home battery asset: its config and state of charge, the power it can sustain each way, and how it
+//! answers the `Asset`, MILP and user-request questions. The authority on its own state of charge and limits.
+
 use chrono::Duration;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -224,18 +227,7 @@ impl Asset for Battery {
     }
 
     fn default_comfort_rates(&self) -> Vec<ComfortRate> {
-        vec![
-            crate::entities::asset::ComfortRate {
-                fill: 0.0,
-                max_marginal_price_eur_kwh: 0.20,
-                max_marginal_co2: 0.0,
-            },
-            crate::entities::asset::ComfortRate {
-                fill: 1.0,
-                max_marginal_price_eur_kwh: 0.05,
-                max_marginal_co2: 0.0,
-            },
-        ]
+        ComfortRate::price_curve(0.20, 0.05)
     }
 
     fn default_completion_policy(&self) -> CompletionPolicy {

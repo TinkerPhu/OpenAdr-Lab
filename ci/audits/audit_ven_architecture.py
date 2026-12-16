@@ -126,8 +126,8 @@ The rules, and why each exists:
      BFF's signal bands call `lab_core::event_priority::resolve`. A second ordering by priority
      is how the Fleet page came to draw a tariff the VENs did not act on (GB-64).
 
-Reuses `strip_test_blocks` from audit_file_sizes.py rather than carrying a
-second copy of the same rule.
+Reads production code through `rust_source` (is_test_path, production_lines), the one rule
+every audit shares for what is test code.
 """
 
 import os
@@ -136,7 +136,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from audit_file_sizes import strip_test_blocks, is_test_only_path  # noqa: E402
+from rust_source import is_test_path, production_lines  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 VEN_SRC = REPO_ROOT / "VEN" / "src"
@@ -151,12 +151,8 @@ COMMENT = re.compile(r"^\s*(///|//!|//|\*|/\*)")
 def code_lines(path: Path) -> "list[tuple[int, str]]":
     """Numbered lines that are actual production code."""
     raw = path.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
-    kept = strip_test_blocks(raw)
-    keptset = set(id(x) for x in kept)
     out = []
-    for n, line in enumerate(raw, 1):
-        if id(line) not in keptset:
-            continue
+    for n, line in enumerate(production_lines(raw), 1):
         if COMMENT.match(line):
             continue
         out.append((n, line.rstrip("\n")))
@@ -170,8 +166,7 @@ def rust_files(base: Path, skip_tests: bool = True) -> "list[Path]":
     files = []
     for p in candidates:
         rel = str(p.relative_to(REPO_ROOT))
-        if skip_tests and (is_test_only_path(rel) or p.name == "tests.rs"
-                           or "test_support" in p.parts):
+        if skip_tests and is_test_path(rel):
             continue
         files.append(p)
     return sorted(files)

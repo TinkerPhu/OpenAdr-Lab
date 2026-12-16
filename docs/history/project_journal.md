@@ -16996,3 +16996,36 @@ west array (14.4 kWp, 267°, 22°). Against the same hours read one by one with 
   peaks near 4 kW are real. The hourly model's daily energy was off by a factor of 0.8–4.5 from 6 to 12 Dec, which is
   mostly weather forecast error. The hourly model reads the sun at the hour start (GB-72); here that makes it 10–13 %
   lower than mid-hour, so the far series sits about 10 % above it in the afternoon even when right.
+
+## Code-smell sweep: one rule for "test code" in the audits, and copies removed (refactor/smell-sweep)
+
+**What.** The user asked for a search for code smells and chose the quick sweep plus filing the rest. The audits all
+passed, but against a baseline of 42 duplicated clusters and 15 long functions. This branch removes the copies that cost
+under an hour each and files the larger ones.
+- **The audits had three rules for "is this test code".** `audit_duplication.py` cut a Rust file at its first
+  `#[cfg(test)]`, so production code after a test-only item was never measured. `audit_file_sizes.py` stripped
+  brace-balanced blocks, but given `#[cfg(test)] mod tests;` it ran on to the next `{` and swallowed that item.
+  `audit_ven_architecture.py` added `tests.rs` and `test_support` on top of the file-size rule; the duplication audit
+  missed `tests.rs` and counted `simulator/tests.rs` as production. Now `ci/audits/rust_source.py` holds the one rule
+  (`is_test_path`, `production_lines`, tests in `test_rust_source.py`), and all three audits read through it.
+- **What the corrected measurement found.** Three functions over 100 lines that sat after a test-only item:
+  `simulator::tick` 157, `controller::timeline::build_asset_timeline` 153, `ev_milp::declare_vars_with` 123. They are
+  added to the baseline as found, not grown, and listed in R-118.
+- **Copies removed.**
+  - Every asset kind built its default comfort curve by hand as the same two points. Now `ComfortRate::price_curve`.
+    `ComfortRate` moved to `entities/comfort.rs`, which already held the curve rules ("live with the type they act on");
+    `entities::asset` re-exports it. That also freed `entities/asset.rs` from the 500-line edge (498 to 446).
+  - The two `/timeline` routes each read the window, grid, plan and snapshot: now one `TimelineView`.
+  - The notification bell and the Notifications page each rendered a notification, and had drifted: the bell showed only
+    the first time of a repeated message. Now `NotificationListItem`; the bell shows first and last seen too.
+  - The four grid cells each carried the pin and expand buttons: now `CellSideButtons`.
+- **Result.** Duplicated clusters 42 to 37, duplicated windows 175 to 148.
+- **Reductions now stick.** The ratchet only failed on growth, so a reduction nobody recorded left room for the next
+  branch to refill silently. `unrecorded_improvements` makes the gate fail (STALE) until `--update` commits the lower
+  numbers with the branch that earned them; the baseline now always equals the code.
+- **Register.** R-118's row appeared twice (the second still pointed at `scripts/`); merged and re-measured. The "Next ID"
+  line said R-152 although R-152 and R-153 were taken.
+
+**Filed.** R-154 (the user-request body declared twice; R-25 chose that split, so it needs a decision), R-155 (VEN and VTN
+pages copied, into `lab-ui`), R-156 (planner config and params mirror each other, defaults declared twice), R-157 (the
+file-size cap covers only `VEN/src`; two BFF files are over 500).

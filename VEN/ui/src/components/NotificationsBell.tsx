@@ -1,31 +1,9 @@
 import { useState } from "react";
-import {
-  Badge,
-  Box,
-  Button,
-  Chip,
-  IconButton,
-  List,
-  ListItem,
-  ListItemText,
-  Popover,
-  Typography,
-} from "@mui/material";
+import { Badge, Box, Button, IconButton, List, Popover, Typography } from "@mui/material";
 import NotificationsIcon from "@mui/icons-material/Notifications";
 import { Link } from "react-router-dom";
 import { useNotifications } from "../api/hooks";
-import type { UserNotificationSeverity } from "../api/types";
-
-function severityColor(s: UserNotificationSeverity): "default" | "warning" | "error" {
-  switch (s) {
-    case "ALERT":
-      return "error";
-    case "WARN":
-      return "warning";
-    default:
-      return "default";
-  }
-}
+import { NotificationListItem } from "./NotificationListItem";
 
 /** WP4.3 (BL-20): app-bar bell with badge + notification feed panel. */
 export function NotificationsBell() {
@@ -64,18 +42,7 @@ export function NotificationsBell() {
         ) : (
           <List dense sx={{ width: 380, maxHeight: 420, overflow: "auto" }}>
             {newestFirst.map((n) => (
-              <ListItem key={n.id} data-testid={`notification-item-${n.id}`} alignItems="flex-start">
-                <Chip
-                  label={n.severity}
-                  size="small"
-                  color={severityColor(n.severity)}
-                  sx={{ mr: 1, mt: 0.5 }}
-                />
-                <ListItemText
-                  primary={n.count > 1 ? `${n.message} ×${n.count}` : n.message}
-                  secondary={new Date(n.created_at).toLocaleString()}
-                />
-              </ListItem>
+              <NotificationListItem key={n.id} n={n} testId={`notification-item-${n.id}`} />
             ))}
           </List>
         )}

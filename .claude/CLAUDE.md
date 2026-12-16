@@ -92,8 +92,8 @@ Merge gate (the Node3 runner runs it): cargo fmt, `cargo clippy --all-targets --
 warnings`, cargo audit, ci/audits (file sizes, duplication ratchet, debt gate, VEN architecture, and
 step definitions when tests/features changed) and E2E. Run `python ci/audits/audit_duplication.py`
 before handing off: a branch must not add or grow a duplicated cluster or a Rust function over 100
-lines; `--update` only after reducing. Run `python ci/audits/audit_step_definitions.py` before any
-change under tests/features (an undefined or ambiguous step aborts the whole E2E run; use `{x:g}`
+lines; `--update` only after reducing, and always then (an unrecorded reduction fails as STALE).
+Run `python ci/audits/audit_step_definitions.py` before any change under tests/features (an undefined or ambiguous step aborts the whole E2E run; use `{x:g}`
 for numeric arguments).
 
 testing (docs/guidelines/TESTING.md): UI unit (`npm test` in VEN/ui and VTN/ui), Rust unit and

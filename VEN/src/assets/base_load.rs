@@ -1,3 +1,7 @@
+//! The base-load asset: the house's uncontrollable draw, a configured baseline plus appliance pulses, and how it
+//! answers the `Asset` and MILP questions. The authority on base-load power; forecasts reach it as injected
+//! inputs and it never schedules anything.
+
 use chrono::{DateTime, Datelike, Duration, Timelike, Utc};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
@@ -372,18 +376,7 @@ impl Asset for BaseLoad {
     }
 
     fn default_comfort_rates(&self) -> Vec<ComfortRate> {
-        vec![
-            crate::entities::asset::ComfortRate {
-                fill: 0.0,
-                max_marginal_price_eur_kwh: 0.0,
-                max_marginal_co2: 0.0,
-            },
-            crate::entities::asset::ComfortRate {
-                fill: 1.0,
-                max_marginal_price_eur_kwh: 0.0,
-                max_marginal_co2: 0.0,
-            },
-        ]
+        ComfortRate::price_curve(0.0, 0.0)
     }
 
     fn default_completion_policy(&self) -> CompletionPolicy {

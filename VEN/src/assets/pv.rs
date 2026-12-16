@@ -1,3 +1,7 @@
+//! The PV inverter asset: its config and state, how it resolves its power each tick (irradiance, curtailment
+//! limit, manual override and clipping, one rule shared with `SimState::peek_pv_kw`) and how it answers the
+//! `Asset` questions. The authority on PV output; it reads weather and limits only as injected inputs.
+
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -363,18 +367,7 @@ impl Asset for PvInverter {
     }
 
     fn default_comfort_rates(&self) -> Vec<ComfortRate> {
-        vec![
-            crate::entities::asset::ComfortRate {
-                fill: 0.0,
-                max_marginal_price_eur_kwh: 0.0,
-                max_marginal_co2: 0.0,
-            },
-            crate::entities::asset::ComfortRate {
-                fill: 1.0,
-                max_marginal_price_eur_kwh: 0.0,
-                max_marginal_co2: 0.0,
-            },
-        ]
+        ComfortRate::price_curve(0.0, 0.0)
     }
 
     fn default_completion_policy(&self) -> CompletionPolicy {
