@@ -1,6 +1,6 @@
 //! The guard of the opportunistic forecast (openspec `opportunistic-objective` 7.4, D6): one
 //! forecast step and one live tick, given the same asset states, PV, base load, limits and
-//! requests, command the same setpoints. The forecast runs the live tick's own decision
+//! requests, command the same setpoints and the same PV generation limit. The forecast runs the live tick's own decision
 //! (`controller::arbiter::opportunistic_step`); this pins that nothing around it differs.
 
 use std::collections::HashMap;
@@ -16,6 +16,7 @@ struct Case {
     pv_kw: f64,
     base_load_kw: f64,
     import_limit_kw: Option<f64>,
+    export_limit_kw: Option<f64>,
     alert: bool,
     requests: OpportunisticRequests,
 }
@@ -34,6 +35,7 @@ fn cases() -> Vec<Case> {
             pv_kw: 4.0,
             base_load_kw: 0.5,
             import_limit_kw: None,
+            export_limit_kw: None,
             alert: false,
             requests: Default::default(),
         },
@@ -42,6 +44,7 @@ fn cases() -> Vec<Case> {
             pv_kw: 0.0,
             base_load_kw: 0.5,
             import_limit_kw: Some(3.0),
+            export_limit_kw: None,
             alert: false,
             requests: start_now("ev"),
         },
@@ -50,6 +53,7 @@ fn cases() -> Vec<Case> {
             pv_kw: 2.0,
             base_load_kw: 0.5,
             import_limit_kw: None,
+            export_limit_kw: None,
             alert: false,
             requests: start_now("heater"),
         },
@@ -58,7 +62,17 @@ fn cases() -> Vec<Case> {
             pv_kw: 0.0,
             base_load_kw: 1.5,
             import_limit_kw: None,
+            export_limit_kw: None,
             alert: true,
+            requests: Default::default(),
+        },
+        Case {
+            name: "pv_surplus_under_an_export_limit",
+            pv_kw: 4.0,
+            base_load_kw: 0.5,
+            import_limit_kw: None,
+            export_limit_kw: Some(1.5),
+            alert: false,
             requests: Default::default(),
         },
     ]
@@ -83,6 +97,16 @@ fn a_forecast_step_commands_what_a_live_tick_commands() {
             ("base_load".to_string(), case.base_load_kw),
         ]);
         ctx.opportunistic = Some(case.requests.clone());
+        if let Some(kw) = case.export_limit_kw {
+            ctx.capacity_schedule
+                .push(crate::entities::capacity::CapacitySnapshot {
+                    interval_start: now - chrono::Duration::hours(1),
+                    interval_end: now + chrono::Duration::hours(1),
+                    export_limit_kw: Some(kw),
+                    export_limit_event_id: Some("evt-export".into()),
+                    ..Default::default()
+                });
+        }
 
         let snap = sim.to_sim_snapshot();
         let (live, released) = super::feeds::live_previews(&sim, &ctx, &snap, now, dt_s);
@@ -108,11 +132,19 @@ fn a_forecast_step_commands_what_a_live_tick_commands() {
             limit_enforcement_enabled: ctx.limit_enforcement_enabled,
             requests_at: &requests_at,
         };
-        let (forecast_setpoints, forecast_emergency, _) =
-            slot_decision(&sim, &ctx.feeds, &slot, &site, now, dt_s, None);
-
+        let forecast = slot_decision(&sim, &ctx.feeds, &slot, &site, now, dt_s, None);
+        let live_pv_limit = crate::controller::comms_loss::pv_generation_limit(
+            &snap,
+            ctx.plan_snap.as_ref(),
+            &ctx.capacity_schedule,
+            &ctx.inject,
+            now,
+            live_outcome.pv_generation_limit_tighten_kw,
+            ctx.comms_loss,
+        );
+        assert_eq!(forecast.pv_limit, live_pv_limit, "{}: PV limit", case.name);
         assert_eq!(
-            forecast_setpoints, live_outcome.setpoints,
+            forecast.setpoints, live_outcome.setpoints,
             "{}: setpoints",
             case.name
         );
@@ -122,7 +154,7 @@ fn a_forecast_step_commands_what_a_live_tick_commands() {
             &snap,
         );
         assert_eq!(
-            forecast_emergency, live_emergency,
+            forecast.heater_emergency_by_asset, live_emergency,
             "{}: heater emergency modes",
             case.name
         );

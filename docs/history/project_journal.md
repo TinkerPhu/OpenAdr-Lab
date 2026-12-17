@@ -17062,3 +17062,28 @@ from the first sweep demanded it, as intended).
 
 **Deferred.** R-148 (the opportunistic forecast does not curtail PV under an export limit): this branch only added
 a comment in that file; the fix is a behaviour change with its own tests.
+
+## R-148: the opportunistic forecast curtails PV under an export limit (fix/r148-forecast-export-limit)
+
+**What.** Under the opportunistic objective the plan is a forecast: a clone of the site stepped through the
+planner's slots with the live tick's own decision (`simulator/opportunistic_forecast.rs`). It read the scheduled
+import limit but never set a PV generation limit, so in a slot under an `EXPORT_CAPACITY_LIMIT` it showed PV and
+export at full output while live dispatch curtails. Each slot now resolves its PV limit through the live tick's
+own function, `controller::comms_loss::pv_generation_limit` (the export limit from the capacity schedule, plus the
+arbiter's tightening), and steps the sim under it.
+
+**Consolidated on the way.** The forecast had its own copy of the live tick's PV and base-load preview
+(`live_kw`), and handed the arbiter that one map for both `live_kw` and `live_released_kw`; the live tick passes
+the PV preview under the limit without the arbiter's tightening as the second (R-88). One implementation now:
+`SimState::live_previews` (`simulator/live_preview.rs`), with `PreviewSettings::from_inject` for the live tick and
+`PreviewSettings::without_injects` for the forecast.
+
+**Tests.** `a_scheduled_export_limit_curtails_pv_in_the_slots_it_covers` (red first: PV stayed at 4.5 kW through
+a 2 kW limit). The forecast guard (`tasks/sim_tick/tests/forecast_guard.rs`, one forecast step against one live
+tick) now also compares the PV limit, with an export-limit case.
+
+**Decided in the same session (user).** R-154: one struct for POST /user-requests' body. R-157: the file-size cap
+covers every Rust crate, the two BFF files are split. Both rows now read FIX.
+
+**Filed.** R-158: the default PV smoothing constant exists three times with two values (2847.37 s for the live
+tick, 0.1 s for `TickInputs::new` and so for the forecast).

@@ -101,11 +101,9 @@ pub(crate) async fn resolve_measurements_now(
     pv.into_iter().chain(base_load).collect()
 }
 
-/// This tick's previewed power of every physics-driven asset, twice (W5b: per asset): each
-/// PV array under the generation limit in force (what the tick will produce) and under the
-/// limit without the arbiter's own tightening (what a released correction would face —
-/// `ArbiterTick::live_released_kw`, R-88), each base load once (the two are equal for it).
-/// One preview per array, so the two can only differ in the limit.
+/// This tick's previewed power of every physics-driven asset, twice
+/// (`SimState::live_previews`): under the generation limit in force, and under the limit
+/// without the arbiter's own tightening (R-88), resolved here from this tick's context.
 pub(crate) fn live_previews(
     sim: &crate::simulator::SimState,
     ctx: &super::context::TickContext,
@@ -125,28 +123,11 @@ pub(crate) fn live_previews(
         None,
         ctx.comms_loss,
     );
-    let (inject, feeds) = (&ctx.inject, &ctx.feeds);
-    let (mut live, mut released) = (HashMap::new(), HashMap::new());
-    for (entry, _) in sim.iter_assets() {
-        let id = entry.id.as_str();
-        let (pv_override, tau_s) = (inject.pv_irradiance, inject.pv_tau_s);
-        if let Some(preview) = sim.peek_pv(id, now, dt_s, pv_override, tau_s, feeds) {
-            live.insert(id.to_string(), preview.in_force_kw());
-            released.insert(
-                id.to_string(),
-                preview.under_limit_kw(released_limit.limit_kw),
-            );
-        } else if let Some(kw) = sim.peek_base_load_kw(
-            id,
-            now,
-            dt_s,
-            inject.base_load_kw,
-            inject.base_load_alpha,
-            feeds,
-        ) {
-            live.insert(id.to_string(), kw);
-            released.insert(id.to_string(), kw);
-        }
-    }
-    (live, released)
+    sim.live_previews(
+        now,
+        dt_s,
+        released_limit.limit_kw,
+        crate::simulator::PreviewSettings::from_inject(&ctx.inject),
+        &ctx.feeds,
+    )
 }

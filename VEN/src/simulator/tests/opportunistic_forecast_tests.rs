@@ -153,6 +153,31 @@ fn a_scheduled_import_limit_holds_once_the_first_command_lands() {
     );
 }
 
+/// R-148: a scheduled export capacity limit curtails PV in the slots it covers, as live dispatch
+/// does (`comms_loss::pv_generation_limit`), and nowhere else.
+#[test]
+fn a_scheduled_export_limit_curtails_pv_in_the_slots_it_covers() {
+    let sim = sim_with(|p| matches!(p, AssetParams::Pv(_) | AssetParams::BaseLoad(_)));
+    let grid = grid(6, |_| 4.5, 0.5);
+    let schedule = [CapacitySnapshot {
+        interval_start: t0() + chrono::Duration::hours(1),
+        interval_end: t0() + chrono::Duration::hours(2),
+        import_limit_kw: None,
+        export_limit_kw: Some(2.0),
+        import_limit_event_id: None,
+        export_limit_event_id: Some("evt-export".into()),
+        ..Default::default()
+    }];
+    let trace = opportunistic_forecast(sim, &grid, &site(&schedule, &no_requests));
+    let pv: Vec<f64> = trace.net_kw_by_asset["pv"].iter().map(|kw| -kw).collect();
+    assert_eq!(pv, vec![4.5, 4.5, 2.0, 2.0, 4.5, 4.5], "PV per slot");
+    assert!(
+        trace.export_kw[2..4].iter().all(|&kw| kw <= 2.0 + 1e-9),
+        "export within the limit: {:?}",
+        trace.export_kw
+    );
+}
+
 /// The forecast feeds PV as a measured reading, which the array takes over its own smoothing:
 /// what the forecast says it generates is exactly the plan's series.
 #[test]

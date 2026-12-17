@@ -5,6 +5,7 @@ pub mod forecast;
 mod grid_meter;
 mod handle;
 pub mod inject;
+mod live_preview;
 pub mod opportunistic_forecast;
 pub mod persist;
 pub mod plan_context;
@@ -29,6 +30,7 @@ use crate::assets::{
 use crate::entities::asset_params::AssetParams;
 use energy::EnergyCounter;
 pub use handle::SimHandle;
+pub use live_preview::PreviewSettings;
 pub use pv_smoothing::PvSmoothingState;
 pub use tick_inputs::AssetTickFeeds;
 pub use tick_inputs::TickInputs;

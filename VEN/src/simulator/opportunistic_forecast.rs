@@ -4,9 +4,11 @@
 //! Per slot it builds the snapshot, feeds the PV and base load the plan forecasts as measured
 //! readings (which every asset takes over its own smoothing), reads the requests in force at the
 //! slot start, the scheduled import limit and the alert windows, runs
-//! `controller::arbiter::opportunistic_step`, the live tick's own decision, and steps
-//! `SimState::tick` over the slot's length with `now` at the slot start (so each EV's usage
-//! schedule decides when it is plugged, as it does live). One evaluation per slot. Reads only
+//! `controller::arbiter::opportunistic_step`, the live tick's own decision, resolves the PV
+//! generation limit as the live tick does (`controller::comms_loss::pv_generation_limit`: the
+//! scheduled export limit and the arbiter's tightening, R-148), and steps `SimState::tick` over
+//! the slot's length with `now` at the slot start (so each EV's usage schedule decides when it
+//! is plugged, as it does live). One evaluation per slot. Reads only
 //! what it is given: it never touches live state, and owns no rule of its own.
 
 use chrono::{DateTime, Utc};
@@ -15,15 +17,16 @@ use std::collections::HashMap;
 use crate::controller::arbiter::{
     self, limit, DispatchStages, OpportunisticRequests, OverlayEnabled,
 };
+use crate::controller::dispatcher::ResolvedPvGenerationLimit;
 use crate::controller::forecast_trace::{ForecastGrid, ForecastTrace};
 use crate::entities::capacity::{
     tightest_capacity_limit, AlertWindow, CapacitySnapshot, DispatchWindow,
 };
 use crate::entities::capacity_curve::CommitmentDirection;
 use crate::entities::planner_params::PlannerObjective;
+use crate::entities::sim_inject::SimInjectState;
 
-use super::tick_inputs::{DEFAULT_BASE_LOAD_ALPHA, DEFAULT_PV_TAU_S};
-use super::{AssetTickFeeds, SimState, TickInputs};
+use super::{AssetTickFeeds, PreviewSettings, SimState, TickInputs};
 
 /// What the user has asked of the site at one instant, as the live tick reads it.
 #[derive(Debug, Clone, Default)]
@@ -66,7 +69,7 @@ pub fn opportunistic_forecast(
             ..AssetTickFeeds::default()
         };
         let slot = (site.requests_at)(now);
-        let (setpoints, heater_emergency_by_asset, next_incumbent) = slot_decision(
+        let decision = slot_decision(
             &sim,
             &feeds,
             &slot,
@@ -75,13 +78,15 @@ pub fn opportunistic_forecast(
             dt_s,
             limit_incumbent.as_deref(),
         );
-        limit_incumbent = next_incumbent;
+        limit_incumbent = decision.limit_incumbent;
         sim.tick(TickInputs {
-            heater_emergency_by_asset,
+            pv_generation_limit_override: decision.pv_limit.limit_kw,
+            pv_curtailment_source: decision.pv_limit.source,
+            heater_emergency_by_asset: decision.heater_emergency_by_asset,
             ev_departure_by_asset: slot.ev_departure_by_asset,
             request_targets: slot.requests.targets,
             feeds,
-            ..TickInputs::new(dt_s, now, setpoints)
+            ..TickInputs::new(dt_s, now, decision.setpoints)
         });
         record_slot(&sim, &mut trace);
         record_states(&sim, &mut trace);
@@ -89,9 +94,21 @@ pub fn opportunistic_forecast(
     trace
 }
 
-/// One slot's decision: the live tick's opportunistic step on this slot's snapshot. Returns the
-/// setpoints, the heaters' emergency modes and the limit pass's lever for the next slot.
-#[allow(clippy::type_complexity)] // the three outputs named in the doc above, used once by the caller
+/// What one slot's decision commands.
+#[derive(Debug)]
+pub(crate) struct SlotDecision {
+    pub setpoints: HashMap<String, f64>,
+    /// Each heater's emergency modes.
+    pub heater_emergency_by_asset: HashMap<String, (Option<bool>, Option<bool>)>,
+    /// The PV generation limit the slot runs under, and which source set it.
+    pub pv_limit: ResolvedPvGenerationLimit,
+    /// The limit pass's lever, carried to the next slot.
+    pub limit_incumbent: Option<String>,
+}
+
+/// One slot's decision: the live tick's opportunistic step on this slot's snapshot, and the PV
+/// generation limit the live tick would resolve around it. The forecast has no sim injects, so
+/// its limits come from the schedule alone.
 pub(crate) fn slot_decision(
     sim: &SimState,
     feeds: &AssetTickFeeds,
@@ -100,13 +117,27 @@ pub(crate) fn slot_decision(
     now: DateTime<Utc>,
     dt_s: f64,
     limit_incumbent: Option<&str>,
-) -> (
-    HashMap<String, f64>,
-    HashMap<String, (Option<bool>, Option<bool>)>,
-    Option<String>,
-) {
+) -> SlotDecision {
     let snap = sim.to_sim_snapshot();
-    let live_kw = live_kw(sim, feeds, now, dt_s);
+    let no_injects = SimInjectState::default();
+    let pv_limit = |arbiter_tighten_kw| {
+        crate::controller::comms_loss::pv_generation_limit(
+            &snap,
+            None,
+            site.capacity_schedule,
+            &no_injects,
+            now,
+            arbiter_tighten_kw,
+            None,
+        )
+    };
+    let (live_kw, released_kw) = sim.live_previews(
+        now,
+        dt_s,
+        pv_limit(None).limit_kw,
+        PreviewSettings::without_injects(),
+        feeds,
+    );
     let thermostat_kw = sim.thermostat_setpoints_kw(None);
     let defaults =
         crate::controller::dispatcher::build_setpoints_without_plan(&snap, &thermostat_kw);
@@ -129,7 +160,7 @@ pub(crate) fn slot_decision(
         objective: PlannerObjective::Opportunistic,
         ev_overlay: &ev_overlay,
         live_kw: &live_kw,
-        live_released_kw: Some(&live_kw),
+        live_released_kw: Some(&released_kw),
         alert_active,
         limit_target_kw: limit::limit_target_kw(hard_limit_kw, limit_incumbent),
         prev_bridge_kw_by_asset: &no_bridges,
@@ -144,30 +175,12 @@ pub(crate) fn slot_decision(
         arbiter::opportunistic_step(&tick, defaults, &slot.requests, switch_on, now, &stages);
     let emergency =
         arbiter::heater_emergency_modes(&Default::default(), &outcome.heater_emergency_mode, &snap);
-    let next_incumbent = outcome.limit.as_ref().and_then(|l| l.active_lever.clone());
-    (outcome.setpoints, emergency, next_incumbent)
-}
-
-/// This slot's PV and base load as the arbiter projects them: each asset's own preview of what
-/// the forecast feeds make it do, the same previews the live tick takes.
-fn live_kw(
-    sim: &SimState,
-    feeds: &AssetTickFeeds,
-    now: DateTime<Utc>,
-    dt_s: f64,
-) -> arbiter::LiveKwByAsset {
-    sim.iter_assets()
-        .filter_map(|(entry, _)| {
-            let id = entry.id.as_str();
-            let kw = match sim.peek_pv(id, now, dt_s, None, DEFAULT_PV_TAU_S, feeds) {
-                Some(preview) => preview.in_force_kw(),
-                None => {
-                    sim.peek_base_load_kw(id, now, dt_s, None, DEFAULT_BASE_LOAD_ALPHA, feeds)?
-                }
-            };
-            Some((id.to_string(), kw))
-        })
-        .collect()
+    SlotDecision {
+        pv_limit: pv_limit(outcome.pv_generation_limit_tighten_kw),
+        limit_incumbent: outcome.limit.as_ref().and_then(|l| l.active_lever.clone()),
+        setpoints: outcome.setpoints,
+        heater_emergency_by_asset: emergency,
+    }
 }
 
 /// What every asset drew in the slot just stepped, and the site's import and export.
