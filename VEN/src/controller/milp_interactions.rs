@@ -275,7 +275,7 @@ impl AssetInteraction for CtrlImportMalusInteraction {
         };
         let mut cs = Vec::new();
         #[allow(clippy::needless_range_loop)]
-        // t indexes multiple arrays (p_ctrl_imp, forecast_surplus_kw)
+        // t indexes p_ctrl_imp, forecast_surplus_kw and the pool
         for t in 0..global.n {
             let surplus = global.forecast_surplus_kw[t].max(0.0);
             let p_ctrl_t = dispatched_net_power_expr(pool, t);

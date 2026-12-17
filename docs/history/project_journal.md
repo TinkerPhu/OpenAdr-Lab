@@ -17029,3 +17029,36 @@ under an hour each and files the larger ones.
 **Filed.** R-154 (the user-request body declared twice; R-25 chose that split, so it needs a decision), R-155 (VEN and VTN
 pages copied, into `lab-ui`), R-156 (planner config and params mirror each other, defaults declared twice), R-157 (the
 file-size cap covers only `VEN/src`; two BFF files are over 500).
+
+## Code-smell sweep 2: the copies the first sweep left (refactor/smell-sweep-2)
+
+**What and why.** The second pass over the duplication baseline after `refactor/smell-sweep`: every
+cluster not yet filed was consolidated, and the planner's two copies of one mode enum merged.
+
+- **VTN polls.** `poll_programs.rs` and `poll_reports.rs` were the same loop with a different name, fetch and
+  store (R-26 had shared only the startup-and-backoff scaffold). Now `tasks/poll_resources.rs`: each resource is
+  declared as data (`ResourcePoll`: name, fetch, store) and one `poll_once` does fetch, rejection notice, store and
+  backoff. `poll_once` returns the next delay instead of sleeping, so the unit tests drive one poll directly; the
+  clock is read once in the loop and passed down.
+- **History routes.** Five routes each opened with "503 if the store is disabled, then resolve the window or 400".
+  Now `store_and_window`, and the routes return `Result<Response, Response>` so the opening is one `?`.
+- **History store.** Five queries (grid, ledger, plan history, events, reports) each prepared, mapped
+  `row.get(0)?..row.get(n)?` into a tuple and wrapped three errors by hand. Now `query_rows`, which reads each
+  row into the tuple through rusqlite's `TryFrom<&Row>`.
+- **Device cards.** `EvCard`, `HeaterCard` and `ShiftableLoadsCard` each declared the default-datetime and
+  short-date helpers, and `sessions/sessionSummary.ts` had a fourth `fmtDate` that had drifted: without
+  `hour12: false`, so in a 12-hour locale the request list showed AM/PM while the cards showed 24-hour times.
+  Now `localInputValueInHours` and `fmtDate` in `utils/datetimeLocal.ts`, both 24-hour.
+- **Planner mode.** `EvMilpMode` and `HeaterMilpMode` were the same three states (MustRun, MayRun, MustNotRun).
+  Now `MilpRunMode`, documented for every asset with a target.
+- **Clippy allows.** The `#[allow(clippy::…)]` lines without a same-line reason got one (the remaining 22 are
+  `too_many_arguments`, R-71).
+- **Audit false positive.** The duplication audit skipped an `import`/`use` line but not the rest of a multi-line
+  import, so two files importing the same eight MUI components counted as copied code. It now skips the whole
+  import.
+
+**Result.** Duplicated clusters 37 to 27, duplicated windows 148 to 119; every cluster this sweep targeted is at 0. The baseline is re-recorded with the branch (the STALE check
+from the first sweep demanded it, as intended).
+
+**Deferred.** R-148 (the opportunistic forecast does not curtail PV under an export limit): this branch only added
+a comment in that file; the fix is a behaviour change with its own tests.

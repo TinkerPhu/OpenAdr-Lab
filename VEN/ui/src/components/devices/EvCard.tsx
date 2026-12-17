@@ -30,25 +30,7 @@ import type {
 } from "../../api/types";
 import { ModeSelect } from "./ModeSelect";
 import { useSubmitRequest } from "./useSubmitRequest";
-import { dateToLocalInputValue } from "../../utils/datetimeLocal";
-
-// ── Helpers ──────────────────────────────────────────────────────────────────
-
-function defaultDateTime(hoursOffset: number): string {
-  const d = new Date();
-  d.setHours(d.getHours() + hoursOffset);
-  return dateToLocalInputValue(d);
-}
-
-function fmtDate(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-}
+import { fmtDate, localInputValueInHours } from "../../utils/datetimeLocal";
 
 /** What each usage class means on screen, declared per case beside the case
  * itself (`declare-dont-branch`) rather than as `if (mode === ...)` chains:
@@ -96,7 +78,7 @@ export function EvCard(props: EvCardProps) {
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [targetSoc, setTargetSoc] = useState(80);
-  const [departure, setDeparture] = useState(defaultDateTime(8));
+  const [departure, setDeparture] = useState(localInputValueInHours(8));
   const [softDeadline, setSoftDeadline] = useState(false);
   const [mode, setMode] = useState<UserRequestMode>("BY_DEADLINE");
   /** Open the plan dialog on the EV's declared target; the slider keeps its last position when

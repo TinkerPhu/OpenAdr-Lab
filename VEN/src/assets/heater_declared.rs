@@ -238,7 +238,7 @@ impl AssetMilpContext for HeaterMilpContext {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controller::milp_planner::asset_port::HeaterMilpMode;
+    use crate::controller::milp_planner::asset_port::MilpRunMode;
     use crate::controller::milp_planner::{CostWeights, FrictionCosts};
     use good_lp::IntoAffineExpression;
 
@@ -273,7 +273,7 @@ mod tests {
             temp_min_c: 40.0,
             thermal_mass_kwh_per_c: 0.2,
             target_ready_by: None,
-            mode: HeaterMilpMode::MayRun,
+            mode: MilpRunMode::MayRun,
             t_dead_step: None,
             p_step_kw: 1.5,
             n_stages: 2,

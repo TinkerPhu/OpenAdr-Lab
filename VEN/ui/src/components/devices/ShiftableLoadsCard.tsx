@@ -20,26 +20,8 @@ import {
 import CloseIcon from "@mui/icons-material/Close";
 import type { CreateUserRequestBody, UserRequestMode, UserRequestWithSession } from "../../api/types";
 import { ModeSelect } from "./ModeSelect";
-import { dateToLocalInputValue } from "../../utils/datetimeLocal";
+import { fmtDate, localInputValueInHours } from "../../utils/datetimeLocal";
 import { useSubmitRequest } from "./useSubmitRequest";
-
-// ── Helpers ──────────────────────────────────────────────────────────────────
-
-function defaultDateTime(hoursOffset: number): string {
-  const d = new Date();
-  d.setHours(d.getHours() + hoursOffset);
-  return dateToLocalInputValue(d);
-}
-
-function fmtDate(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-}
 
 // ── Props ────────────────────────────────────────────────────────────────────
 
@@ -61,8 +43,8 @@ export function ShiftableLoadsCard(props: ShiftableLoadsCardProps) {
   const [assetId, setAssetId] = useState("wm");
   const [powerKw, setPowerKw] = useState("2.0");
   const [durationMin, setDurationMin] = useState("60");
-  const [earliestStart, setEarliestStart] = useState(defaultDateTime(0));
-  const [latestEnd, setLatestEnd] = useState(defaultDateTime(4));
+  const [earliestStart, setEarliestStart] = useState(localInputValueInHours(0));
+  const [latestEnd, setLatestEnd] = useState(localInputValueInHours(4));
   const [mode, setMode] = useState<UserRequestMode>("BY_DEADLINE");
 
   function handleConfirm() {

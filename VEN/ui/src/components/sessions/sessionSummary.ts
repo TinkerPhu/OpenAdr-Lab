@@ -1,13 +1,5 @@
 import type { UserRequestWithSession } from "../../api/types";
-
-export function fmtDate(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
+import { fmtDate } from "../../utils/datetimeLocal";
 
 export function sessionSummary(req: UserRequestWithSession): string {
   const s = req.session;

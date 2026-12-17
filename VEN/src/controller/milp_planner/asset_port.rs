@@ -68,15 +68,18 @@ pub struct BatterySolOutput {
 }
 // ── EV MILP types ─────────────────────────────────────────────────────────────
 
-/// Scheduling mode for the EV in the MILP model.
-#[allow(clippy::enum_variant_names)]
+/// How bound an asset with a target (EV charge, heater tank) is to it in this planning cycle.
+/// One mode for every such asset kind: each kind decides which mode applies, the planner only
+/// reads it.
+#[allow(clippy::enum_variant_names)] // MustRun/MayRun/MustNotRun read as the planner's vocabulary
 #[derive(Debug, Clone, PartialEq)]
-pub enum EvMilpMode {
-    /// Hard energy requirement — must be met within the deadline.
+pub enum MilpRunMode {
+    /// Hard target: the energy (EV charge, heater E[t_dead] >= e_target_kwh) must be met by the
+    /// deadline.
     MustRun,
-    /// Soft energy target — controlled by a reward term in the objective.
+    /// Soft target: scheduled by tariffs, met through a reward term in the objective.
     MayRun,
-    /// EV absent, unplugged, or no charging session — power fixed to zero.
+    /// Asset absent, unplugged or without a session: power fixed to zero.
     MustNotRun,
 }
 
@@ -90,7 +93,7 @@ pub struct EvMilpContext {
     /// Departure of the session this EV serves next (the first one not yet departed), for
     /// the plan's session flexibility. `None` when no session is queued.
     pub session_departure: Option<chrono::DateTime<chrono::Utc>>,
-    pub mode: EvMilpMode,
+    pub mode: MilpRunMode,
     /// Live SoC at plan time, reported by the EV itself (seeds the plan's EV SoC forecast).
     pub soc_init_frac: f64,
     /// The highest state of charge this vehicle will accept (0..1) — its configured
@@ -213,18 +216,6 @@ pub struct EvSolOutput {
 
 // ── Heater MILP types ─────────────────────────────────────────────────────────
 
-/// Scheduling mode for the heater in the MILP model.
-#[allow(clippy::enum_variant_names)]
-#[derive(Debug, Clone, PartialEq)]
-pub enum HeaterMilpMode {
-    /// Hard energy target — E[t_dead] ≥ e_target_kwh must hold at the deadline.
-    MustRun,
-    /// Opportunistic — scheduled by tariffs; soft deadline reward via z_heat_ready.
-    MayRun,
-    /// Heater absent — all power variables fixed to zero.
-    MustNotRun,
-}
-
 /// Pre-computed MILP parameters for one heater and planning cycle.
 /// Uses a per-step tank energy state trajectory (E[t]) instead of a global energy budget.
 #[derive(Debug, Clone)]
@@ -239,7 +230,7 @@ pub struct HeaterMilpContext {
     pub thermal_mass_kwh_per_c: f64,
     /// When the target this heater serves must be reached; `None` without a target.
     pub target_ready_by: Option<chrono::DateTime<chrono::Utc>>,
-    pub mode: HeaterMilpMode,
+    pub mode: MilpRunMode,
     /// Deadline step index (None = no hard deadline; autonomous MayRun path).
     pub t_dead_step: Option<usize>,
     /// Mid power level [kW].

@@ -15,7 +15,7 @@ use crate::controller::milp_planner::asset_port::{EvObligation, ExogenousSocDrop
 fn ev_inputs(n: usize, battery_kwh: f64, soc_init_frac: f64) -> SyntheticSite {
     let mut site = make_solver_site(n, 0.0);
     site.ev.a_ev = vec![true; n];
-    site.ev.mode = EvMilpMode::MustRun;
+    site.ev.mode = MilpRunMode::MustRun;
     site.ev.battery_kwh = battery_kwh;
     site.ev.soc_init_frac = soc_init_frac;
     site.ev.p_max_kw = 7.2;

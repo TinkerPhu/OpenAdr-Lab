@@ -1,6 +1,6 @@
 use super::*;
 use crate::controller::milp_planner::asset_port::{
-    BatteryMilpContext, EvMilpContext, EvMilpMode, HeaterMilpContext, HeaterMilpMode,
+    BatteryMilpContext, EvMilpContext, HeaterMilpContext, MilpRunMode,
 };
 
 use crate::assets::{

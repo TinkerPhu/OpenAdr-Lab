@@ -1,7 +1,6 @@
-// Shared local <-> ISO 8601 conversion for `datetime-local` inputs. Extracted
-// from near-identical copies in EvCard/HeaterCard/ShiftableLoadsCard/
-// BaselineOverrideCard (generic-over-bespoke: one shared primitive instead of
-// four near-identical helpers).
+// Shared local <-> ISO 8601 conversion for `datetime-local` inputs, and the one short local
+// display of a wire timestamp. Each was once copied per device card
+// (one-concept-one-function: one shared primitive instead of near-identical helpers).
 
 /** Date -> "YYYY-MM-DDTHH:mm" local value for a datetime-local input. */
 export function dateToLocalInputValue(d: Date): string {
@@ -25,4 +24,23 @@ export function isoToLocalInput(iso: string): string {
 export function localInputToIso(local: string): string | null {
   const d = new Date(local);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+/** The datetime-local value `hours` from now: the default of a "by when" field. */
+export function localInputValueInHours(hours: number): string {
+  const d = new Date();
+  d.setHours(d.getHours() + hours);
+  return dateToLocalInputValue(d);
+}
+
+/** A wire timestamp as the short local date and time every view shows ("Jul 12, 13:05"), on a
+ * 24-hour clock whatever the browser locale. */
+export function fmtDate(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
 }

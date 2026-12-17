@@ -7,7 +7,7 @@ use std::str::FromStr;
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection};
 
-use super::{from_unix, to_unix};
+use super::{from_unix, query_rows, to_unix};
 use crate::entities::history::PlanHistorySample;
 use crate::entities::plan::WarningKind;
 use crate::entities::DomainError;
@@ -85,7 +85,7 @@ pub(super) fn append(conn: &mut Connection, rows: &[PlanHistorySample]) -> Resul
     Ok(())
 }
 
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity)] // one plan_history row, column for column, as query_rows reads it
 type Row = (
     String,
     i64,
@@ -109,39 +109,17 @@ pub(super) fn query(
     from: DateTime<Utc>,
     to: DateTime<Utc>,
 ) -> Result<Vec<PlanHistorySample>, DomainError> {
-    let mut stmt = conn
-        .prepare(
-            "SELECT plan_id, created_at, trigger, solver_ms, solve_status, objective_eur,
-                    friction_eur, mip_gap_target, warning_count, warning_kinds,
-                    c_energy_eur, c_grid_eur, c_wear_eur, c_violations_eur, c_peak_penalty_eur
-             FROM plan_history
-             WHERE created_at >= ?1 AND created_at < ?2
-             ORDER BY created_at ASC",
-        )
-        .map_err(|e| DomainError::StorageError(format!("prepare query_plan_history: {e}")))?;
-    let raw: Vec<Row> = stmt
-        .query_map(params![to_unix(from), to_unix(to)], |row| {
-            Ok((
-                row.get(0)?,
-                row.get(1)?,
-                row.get(2)?,
-                row.get(3)?,
-                row.get(4)?,
-                row.get(5)?,
-                row.get(6)?,
-                row.get(7)?,
-                row.get(8)?,
-                row.get(9)?,
-                row.get(10)?,
-                row.get(11)?,
-                row.get(12)?,
-                row.get(13)?,
-                row.get(14)?,
-            ))
-        })
-        .map_err(|e| DomainError::StorageError(format!("query_plan_history: {e}")))?
-        .collect::<Result<_, _>>()
-        .map_err(|e| DomainError::StorageError(format!("read query_plan_history rows: {e}")))?;
+    let raw: Vec<Row> = query_rows(
+        conn,
+        "SELECT plan_id, created_at, trigger, solver_ms, solve_status, objective_eur,
+                friction_eur, mip_gap_target, warning_count, warning_kinds,
+                c_energy_eur, c_grid_eur, c_wear_eur, c_violations_eur, c_peak_penalty_eur
+         FROM plan_history
+         WHERE created_at >= ?1 AND created_at < ?2
+         ORDER BY created_at ASC",
+        params![to_unix(from), to_unix(to)],
+        "query_plan_history",
+    )?;
 
     raw.into_iter()
         .map(

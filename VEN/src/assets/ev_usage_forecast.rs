@@ -10,7 +10,7 @@ use chrono::{DateTime, Duration, Utc};
 use super::ev_schedule;
 use super::ev_trip_series::{self, ExpectedTripConsumption, ExpectedVehicleUse};
 use super::EvCharger;
-use crate::controller::milp_planner::asset_port::{EvMilpContext, EvMilpMode, ExogenousSocDrops};
+use crate::controller::milp_planner::asset_port::{EvMilpContext, ExogenousSocDrops, MilpRunMode};
 use crate::entities::asset_params::{EvUsageMode, EvUsageSimParams};
 use crate::entities::device_session::EvSession;
 
@@ -70,7 +70,7 @@ impl EvMilpContext {
             floor_frac: usage.min_soc_after_drop_pct / 100.0,
         });
         if !derived.obligations.is_empty() {
-            self.mode = EvMilpMode::MustRun;
+            self.mode = MilpRunMode::MustRun;
             self.obligations = derived.obligations;
         }
     }

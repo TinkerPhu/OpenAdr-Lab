@@ -8,7 +8,7 @@ use good_lp::{constraint, variable, Constraint, Expression, ProblemVariables, So
 use super::heater_pins::{fixed_stage_kw, initial_stage, kw_to_stage};
 use super::Heater;
 use crate::controller::milp_planner::asset_port::{
-    pinned_binary, HeaterMilpContext, HeaterMilpMode, HeaterMilpVars, HeaterSolOutput,
+    pinned_binary, HeaterMilpContext, HeaterMilpVars, HeaterSolOutput, MilpRunMode,
     HEATER_SHORTFALL_PENALTY_EUR_KWH,
 };
 
@@ -23,7 +23,7 @@ impl HeaterMilpContext {
 
     /// Does C6 hold a hard `MustRun` target at a deadline?
     fn binds_must_run_deadline(&self) -> bool {
-        self.mode == HeaterMilpMode::MustRun && self.t_dead_step.is_some()
+        self.mode == MilpRunMode::MustRun && self.t_dead_step.is_some()
     }
 
     /// Declare all LP variables for this heater.
@@ -41,7 +41,7 @@ impl HeaterMilpContext {
         vars: &mut ProblemVariables,
         pinned: Option<&HeaterSolOutput>,
     ) -> HeaterMilpVars {
-        let must_not = self.mode == HeaterMilpMode::MustNotRun;
+        let must_not = self.mode == MilpRunMode::MustNotRun;
         let n_stages = self.n_stages as f64;
 
         // GB-40: one integer stage index per slot instead of a binary per tier.
@@ -86,7 +86,7 @@ impl HeaterMilpContext {
             .collect();
 
         // z_heat_ready: binary reward flag for MayRun with deadline; fixed 0 otherwise.
-        let z_heat_ready = if self.mode == HeaterMilpMode::MayRun && self.t_dead_step.is_some() {
+        let z_heat_ready = if self.mode == MilpRunMode::MayRun && self.t_dead_step.is_some() {
             match pinned {
                 None => vars.add(variable().binary()),
                 Some(w) => {
@@ -137,7 +137,7 @@ impl HeaterMilpContext {
 
         // (The old C0 mutual-exclusion rows are gone: with a single stage index
         // bounded to [0, n_stages], unreachable combinations are inexpressible.)
-        if self.mode == HeaterMilpMode::MustNotRun {
+        if self.mode == MilpRunMode::MustNotRun {
             return cs; // y already fixed to 0; no trajectory needed
         }
 
@@ -189,17 +189,17 @@ impl HeaterMilpContext {
         if let Some(td) = self.t_dead_step {
             let td = td.min(n.saturating_sub(1));
             match self.mode {
-                HeaterMilpMode::MustRun => {
+                MilpRunMode::MustRun => {
                     cs.push(constraint!(
                         v.e_tank[td] + v.s_short_kwh >= self.e_target_kwh
                     ));
                 }
-                HeaterMilpMode::MayRun => {
+                MilpRunMode::MayRun => {
                     // e_tank[td] ≥ e_target × z_heat_ready (linear: e_target is a scalar)
                     let rhs = self.e_target_kwh * v.z_heat_ready;
                     cs.push(constraint!(v.e_tank[td] >= rhs));
                 }
-                HeaterMilpMode::MustNotRun => {}
+                MilpRunMode::MustNotRun => {}
             }
         }
 
@@ -222,7 +222,7 @@ impl HeaterMilpContext {
         dt_h: &[f64],
     ) -> Expression {
         let mut obj = Expression::from(0.0);
-        if self.mode == HeaterMilpMode::MustNotRun {
+        if self.mode == MilpRunMode::MustNotRun {
             return obj;
         }
         // GB-40: the three tier-keyed terms below were written against a
@@ -346,7 +346,7 @@ impl HeaterMilpContext {
                 temp_min_c: cfg.temp_min_c,
                 thermal_mass_kwh_per_c: cfg.thermal_mass_kwh_per_c,
                 target_ready_by: Some(target.ready_by),
-                mode: HeaterMilpMode::MustRun,
+                mode: MilpRunMode::MustRun,
                 t_dead_step: Some(t_dead),
                 p_step_kw,
                 n_stages: cfg.power_stages,
@@ -368,7 +368,7 @@ impl HeaterMilpContext {
                 temp_min_c: cfg.temp_min_c,
                 thermal_mass_kwh_per_c: cfg.thermal_mass_kwh_per_c,
                 target_ready_by: None,
-                mode: HeaterMilpMode::MayRun,
+                mode: MilpRunMode::MayRun,
                 t_dead_step: None,
                 p_step_kw,
                 n_stages: cfg.power_stages,
@@ -398,7 +398,7 @@ mod milp_tests {
             temp_min_c: 18.0,
             thermal_mass_kwh_per_c: 2.0,
             target_ready_by: None,
-            mode: HeaterMilpMode::MayRun,
+            mode: MilpRunMode::MayRun,
             t_dead_step: None,
             p_step_kw: 1.0,
             n_stages: 2,
@@ -449,7 +449,7 @@ mod milp_tests {
             temp_min_c: 18.0,
             thermal_mass_kwh_per_c: 2.0,
             target_ready_by: None,
-            mode: HeaterMilpMode::MustNotRun,
+            mode: MilpRunMode::MustNotRun,
             ..make_may_run_ctx(n)
         };
         let hv = ctx.declare_vars(n, &mut vars);
@@ -554,7 +554,7 @@ mod milp_context_trait_tests {
             temp_min_c: 18.0,
             thermal_mass_kwh_per_c: 2.0,
             target_ready_by: None,
-            mode: HeaterMilpMode::MayRun,
+            mode: MilpRunMode::MayRun,
             t_dead_step: None,
             p_step_kw: 1.0,
             n_stages: 2,
@@ -1037,7 +1037,7 @@ mod milp_context_trait_tests {
             "expected the curve's fill=1.0 price 0.18, got {}",
             ctx.comfort_full_reward_eur_kwh
         );
-        assert_eq!(ctx.mode, HeaterMilpMode::MustRun);
+        assert_eq!(ctx.mode, MilpRunMode::MustRun);
     }
 
     /// BL-17 comfort bidding: `from_state` sources `comfort_full_co2_reward_eur_kwh` from the
@@ -1158,7 +1158,7 @@ mod milp_context_trait_tests {
         );
         assert_eq!(ctx.comfort_full_reward_eur_kwh, 0.0);
         assert_eq!(ctx.comfort_full_co2_reward_eur_kwh, 0.0);
-        assert_eq!(ctx.mode, HeaterMilpMode::MayRun);
+        assert_eq!(ctx.mode, MilpRunMode::MayRun);
     }
 
     /// heater-thermal-conversion-consolidation (Phase 4): `from_state`'s
@@ -1315,7 +1315,7 @@ mod milp_context_trait_tests {
     #[test]
     fn a_heater_that_must_not_run_has_its_stage_fixed_to_zero() {
         let ctx = HeaterMilpContext {
-            mode: HeaterMilpMode::MustNotRun,
+            mode: MilpRunMode::MustNotRun,
             ..make_ctx()
         };
         let range = bound_range(|vars| ctx.declare_vars(4, vars).y_heat);

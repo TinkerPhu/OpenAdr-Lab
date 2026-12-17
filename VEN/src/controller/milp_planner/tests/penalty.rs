@@ -22,7 +22,7 @@ fn penalty_rule_disabled_by_default_adds_no_slack_and_matches_unmodified_plan() 
     // and s_penalty_kw must be empty (no rules -> no windows).
     let mut site = make_solver_site(2, 0.0);
     site.ev.a_ev = vec![true; 2];
-    site.ev.mode = EvMilpMode::MustRun;
+    site.ev.mode = MilpRunMode::MustRun;
 
     site.ev.p_max_kw = 12.0;
     site.ev.p_min_kw = 0.0;
@@ -45,7 +45,7 @@ fn add_penalty_constraints_splits_load_below_threshold() {
     // that paying it is never cheaper than the (cost-neutral) even split.
     let mut site = make_solver_site(2, 0.0);
     site.ev.a_ev = vec![true; 2];
-    site.ev.mode = EvMilpMode::MustRun;
+    site.ev.mode = MilpRunMode::MustRun;
 
     site.ev.p_max_kw = 12.0;
     site.ev.p_min_kw = 0.0;
@@ -82,7 +82,7 @@ fn add_penalty_constraints_accepts_penalty_when_reallocation_impossible() {
     // threshold; the penalty must be accepted, not silently ignored.
     let mut site = make_solver_site(1, 0.0);
     site.ev.a_ev = vec![true; 1];
-    site.ev.mode = EvMilpMode::MustRun;
+    site.ev.mode = MilpRunMode::MustRun;
 
     site.ev.p_max_kw = 12.0;
     site.ev.p_min_kw = 0.0;
@@ -110,7 +110,7 @@ fn add_penalty_constraints_accepts_penalty_when_reallocation_impossible() {
 fn translate_to_plan_emits_warning_and_cost_when_penalty_accepted() {
     let mut site = make_solver_site(1, 0.0);
     site.ev.a_ev = vec![true; 1];
-    site.ev.mode = EvMilpMode::MustRun;
+    site.ev.mode = MilpRunMode::MustRun;
 
     site.ev.p_max_kw = 12.0;
     site.set_ev_firm(12.0, 0);

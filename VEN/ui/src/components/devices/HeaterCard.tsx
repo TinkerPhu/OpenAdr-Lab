@@ -16,26 +16,8 @@ import {
 } from "@mui/material";
 import type { CreateUserRequestBody, UserRequestMode, UserRequestWithSession } from "../../api/types";
 import { ModeSelect } from "./ModeSelect";
-import { dateToLocalInputValue } from "../../utils/datetimeLocal";
+import { fmtDate, localInputValueInHours } from "../../utils/datetimeLocal";
 import { useSubmitRequest } from "./useSubmitRequest";
-
-// ── Helpers ──────────────────────────────────────────────────────────────────
-
-function defaultDateTime(hoursOffset: number): string {
-  const d = new Date();
-  d.setHours(d.getHours() + hoursOffset);
-  return dateToLocalInputValue(d);
-}
-
-function fmtDate(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-}
 
 // ── Props ────────────────────────────────────────────────────────────────────
 
@@ -61,7 +43,7 @@ export function HeaterCard(props: HeaterCardProps) {
   // Empty until the dialog opens on the heater's declared target; left empty, the request
   // states none and the VEN applies (or, with none declared, refuses) the heater's default.
   const [tempC, setTempC] = useState("");
-  const [readyBy, setReadyBy] = useState(defaultDateTime(4));
+  const [readyBy, setReadyBy] = useState(localInputValueInHours(4));
   const [mode, setMode] = useState<UserRequestMode>("BY_DEADLINE");
 
   const session = request?.session?.type === "heater" ? request.session : null;

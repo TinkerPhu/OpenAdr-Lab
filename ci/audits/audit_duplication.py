@@ -51,9 +51,18 @@ def production_text(text, ext):
 def significant_lines(text, ext):
     """(line number, whitespace-normalised text) of every line that carries logic."""
     out = []
+    in_import = False
     for number, line in enumerate(production_text(text, ext).split("\n"), 1):
         s = line.strip()
-        if not s or s.startswith(("//", "*", "/*", "#[", "use ", "import ")):
+        if in_import:
+            # A multi-line `import {…} from "…";` / `use a::{…};` lists names, not logic; two files
+            # importing the same eight components are not a copy.
+            in_import = not s.endswith(";")
+            continue
+        if s.startswith(("use ", "import ")):
+            in_import = not s.endswith(";")
+            continue
+        if not s or s.startswith(("//", "*", "/*", "#[")):
             continue
         if _BRACKETS_ONLY.fullmatch(s):
             continue

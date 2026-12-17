@@ -50,6 +50,28 @@ pub struct SqliteHistoryStore {
     conn: Mutex<Connection>,
 }
 
+/// Every row `sql` returns for `params`, each read column by column into the tuple `R`; `label`
+/// names the query in the storage error. The one way the store reads rows, so every query fails
+/// the same way.
+fn query_rows<R>(
+    conn: &Connection,
+    sql: &str,
+    params: impl rusqlite::Params,
+    label: &str,
+) -> Result<Vec<R>, DomainError>
+where
+    R: for<'a> TryFrom<&'a rusqlite::Row<'a>, Error = rusqlite::Error>,
+{
+    let mut stmt = conn
+        .prepare(sql)
+        .map_err(|e| DomainError::StorageError(format!("prepare {label}: {e}")))?;
+    let rows: Result<Vec<R>, _> = stmt
+        .query_map(params, |row| R::try_from(row))
+        .map_err(|e| DomainError::StorageError(format!("{label}: {e}")))?
+        .collect();
+    rows.map_err(|e| DomainError::StorageError(format!("read {label} rows: {e}")))
+}
+
 fn to_unix(ts: DateTime<Utc>) -> i64 {
     ts.timestamp()
 }
@@ -247,31 +269,14 @@ impl HistoryPort for SqliteHistoryStore {
         to: DateTime<Utc>,
     ) -> Result<Vec<GridSample>, DomainError> {
         let conn = self.lock()?;
-        let mut stmt = conn
-            .prepare(
-                "SELECT ts, import_kw, export_kw, import_tariff_eur_kwh, export_tariff_eur_kwh, co2_g_kwh,
-                        import_limit_kw, export_limit_kw, up_kw, down_kw
-                 FROM grid_samples WHERE ts >= ?1 AND ts < ?2 ORDER BY ts ASC",
-            )
-            .map_err(|e| DomainError::StorageError(format!("prepare query_grid: {e}")))?;
-        let raw: Vec<GridSampleRow> = stmt
-            .query_map(params![to_unix(from), to_unix(to)], |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                    row.get(5)?,
-                    row.get(6)?,
-                    row.get(7)?,
-                    row.get(8)?,
-                    row.get(9)?,
-                ))
-            })
-            .map_err(|e| DomainError::StorageError(format!("query_grid: {e}")))?
-            .collect::<Result<_, _>>()
-            .map_err(|e| DomainError::StorageError(format!("read query_grid rows: {e}")))?;
+        let raw: Vec<GridSampleRow> = query_rows(
+            &conn,
+            "SELECT ts, import_kw, export_kw, import_tariff_eur_kwh, export_tariff_eur_kwh, co2_g_kwh,
+                    import_limit_kw, export_limit_kw, up_kw, down_kw
+             FROM grid_samples WHERE ts >= ?1 AND ts < ?2 ORDER BY ts ASC",
+            params![to_unix(from), to_unix(to)],
+            "query_grid",
+        )?;
 
         raw.into_iter()
             .map(
@@ -329,28 +334,13 @@ impl HistoryPort for SqliteHistoryStore {
 
     fn query_ledger_periods(&self, asset_id: &str) -> Result<Vec<LedgerPeriod>, DomainError> {
         let conn = self.lock()?;
-        let mut stmt = conn
-            .prepare(
-                "SELECT asset_id, period_start, period_end, energy_kwh, cost_eur, co2_kg
-                 FROM ledger_periods WHERE asset_id = ?1 ORDER BY period_start ASC",
-            )
-            .map_err(|e| DomainError::StorageError(format!("prepare query_ledger_periods: {e}")))?;
-        let raw: Vec<(String, i64, i64, f64, f64, f64)> = stmt
-            .query_map(params![asset_id], |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                    row.get(5)?,
-                ))
-            })
-            .map_err(|e| DomainError::StorageError(format!("query_ledger_periods: {e}")))?
-            .collect::<Result<_, _>>()
-            .map_err(|e| {
-                DomainError::StorageError(format!("read query_ledger_periods rows: {e}"))
-            })?;
+        let raw: Vec<(String, i64, i64, f64, f64, f64)> = query_rows(
+            &conn,
+            "SELECT asset_id, period_start, period_end, energy_kwh, cost_eur, co2_kg
+             FROM ledger_periods WHERE asset_id = ?1 ORDER BY period_start ASC",
+            params![asset_id],
+            "query_ledger_periods",
+        )?;
 
         raw.into_iter()
             .map(
@@ -473,6 +463,31 @@ impl SqliteHistoryStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn query_rows_reads_each_row_into_a_tuple() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE t (a INTEGER, b TEXT); INSERT INTO t VALUES (1, 'x'), (2, 'y');",
+        )
+        .unwrap();
+        let rows: Vec<(i64, String)> = query_rows(
+            &conn,
+            "SELECT a, b FROM t WHERE a >= ?1 ORDER BY a",
+            params![1],
+            "t",
+        )
+        .unwrap();
+        assert_eq!(rows, [(1, "x".to_string()), (2, "y".to_string())]);
+    }
+
+    #[test]
+    fn query_rows_names_the_query_in_the_storage_error() {
+        let conn = Connection::open_in_memory().unwrap();
+        let err = query_rows::<(i64,)>(&conn, "SELECT a FROM missing", params![], "query_missing")
+            .unwrap_err();
+        assert!(err.to_string().contains("prepare query_missing"), "{err}");
+    }
 
     fn ts(secs_from_epoch: i64) -> DateTime<Utc> {
         Utc.timestamp_opt(secs_from_epoch, 0).unwrap()

@@ -96,7 +96,7 @@ fn inputs_for(site: &Site) -> SyntheticSite {
     syn.ev.a_ev = vec![true; n];
     // Soft deadline: nothing guaranteed and no obligation stated. The window is already in
     // `a_ev`, and the bids decide how far to charge inside it.
-    syn.ev.mode = EvMilpMode::MayRun;
+    syn.ev.mode = MilpRunMode::MayRun;
     syn.ev.battery_kwh = BATTERY_KWH;
     syn.ev.p_max_kw = P_EV_MAX_KW;
     syn.ev.p_min_kw = 1.4;
@@ -253,7 +253,7 @@ fn surplus_buys_more_of_the_same_low_bid_than_a_bare_site_does() {
 fn a_firm_deadline_delivers_its_floor_however_low_the_bid() {
     let site = &SITES[0];
     let mut syn = inputs_for(site);
-    syn.ev.mode = EvMilpMode::MustRun;
+    syn.ev.mode = MilpRunMode::MustRun;
     let last = syn.grid.n - 1;
     syn.set_ev_firm(TO_TARGET_KWH, last);
     syn.ev.segments = bands(0.0, 0.0); // no comfort value at all
@@ -274,7 +274,7 @@ fn a_firm_deadline_delivers_its_floor_however_low_the_bid() {
 fn a_firm_requirement_beyond_the_window_charges_all_it_can_and_reports_the_gap() {
     let site = &SITES[0];
     let mut syn = inputs_for(site);
-    syn.ev.mode = EvMilpMode::MustRun;
+    syn.ev.mode = MilpRunMode::MustRun;
     // Only the first two slots are available, so the window holds at most
     // 2 x 0.5 h x P_EV_MAX_KW — far less than the full requirement.
     syn.ev.a_ev = (0..syn.grid.n).map(|t| t < 2).collect();
@@ -315,7 +315,7 @@ fn a_firm_requirement_beyond_the_window_charges_all_it_can_and_reports_the_gap()
 fn a_firm_target_above_the_charge_limit_charges_to_the_limit_and_says_so() {
     let site = &SITES[0];
     let mut syn = inputs_for(site);
-    syn.ev.mode = EvMilpMode::MustRun;
+    syn.ev.mode = MilpRunMode::MustRun;
     syn.ev.soc_max_frac = SOC_TARGET; // the charge limit: 80 %
     let last = syn.grid.n - 1;
     syn.set_ev_firm(BATTERY_KWH * (0.95 - SOC_START), last); // asks for 95 %
@@ -488,7 +488,7 @@ fn ev_inputs_288(segments: Vec<EvEnergySegment>, required_kwh: f64) -> Synthetic
     syn.ev.p_min_kw = 1.4;
     syn.ev.soc_init_frac = SOC_START;
     syn.ev.a_ev = vec![true; n];
-    syn.ev.mode = EvMilpMode::MustRun; // the fleet's mode
+    syn.ev.mode = MilpRunMode::MustRun; // the fleet's mode
     syn.set_ev_firm(required_kwh, n - 1);
     syn.ev.segments = segments;
     syn

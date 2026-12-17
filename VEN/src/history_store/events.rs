@@ -7,7 +7,7 @@
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection};
 
-use super::{from_unix, to_unix};
+use super::{from_unix, query_rows, to_unix};
 use crate::entities::history::{EventReceived, HistoryPage};
 use crate::entities::DomainError;
 
@@ -32,19 +32,13 @@ pub(super) fn query(
         .map_err(|e| DomainError::StorageError(format!("count query_events: {e}")))?
         .max(0) as u64;
 
-    let mut stmt = conn
-        .prepare(
-            "SELECT received_at, event_id, event_type, payload_json FROM events_received
-             WHERE received_at >= ?1 AND received_at < ?2 ORDER BY received_at ASC LIMIT ?3 OFFSET ?4",
-        )
-        .map_err(|e| DomainError::StorageError(format!("prepare query_events: {e}")))?;
-    let raw: Vec<(i64, String, String, String)> = stmt
-        .query_map(params![from_ts, to_ts, limit, offset], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-        })
-        .map_err(|e| DomainError::StorageError(format!("query_events: {e}")))?
-        .collect::<Result<_, _>>()
-        .map_err(|e| DomainError::StorageError(format!("read query_events rows: {e}")))?;
+    let raw: Vec<(i64, String, String, String)> = query_rows(
+        conn,
+        "SELECT received_at, event_id, event_type, payload_json FROM events_received
+         WHERE received_at >= ?1 AND received_at < ?2 ORDER BY received_at ASC LIMIT ?3 OFFSET ?4",
+        params![from_ts, to_ts, limit, offset],
+        "query_events",
+    )?;
 
     let rows = raw
         .into_iter()

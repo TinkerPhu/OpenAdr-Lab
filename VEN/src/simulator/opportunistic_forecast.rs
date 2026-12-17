@@ -91,7 +91,7 @@ pub fn opportunistic_forecast(
 
 /// One slot's decision: the live tick's opportunistic step on this slot's snapshot. Returns the
 /// setpoints, the heaters' emergency modes and the limit pass's lever for the next slot.
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity)] // the three outputs named in the doc above, used once by the caller
 pub(crate) fn slot_decision(
     sim: &SimState,
     feeds: &AssetTickFeeds,

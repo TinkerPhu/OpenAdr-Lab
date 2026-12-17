@@ -12,7 +12,7 @@ use chrono::{DateTime, Utc};
 
 use super::ev_trip_series;
 use super::EvCharger;
-use crate::controller::milp_planner::asset_port::{EvMilpContext, EvMilpMode, ExogenousSocDrops};
+use crate::controller::milp_planner::asset_port::{EvMilpContext, ExogenousSocDrops, MilpRunMode};
 use crate::entities::device_session::EvSession;
 
 /// WP4.1-c MAX_COST: per-kWh completion reward — an order of magnitude above any
@@ -102,7 +102,7 @@ impl EvMilpContext {
                 now,
             )
             .map(|s| s.departure_time),
-            mode: EvMilpMode::MustNotRun,
+            mode: MilpRunMode::MustNotRun,
             soc_init_frac: current_soc,
             // One declared ceiling for the whole context, so no arm below can plan past
             // what `capability_inner` will accept.
@@ -212,7 +212,7 @@ impl EvMilpContext {
             // inject_grid_slots. ASAP_FREE additionally biases the reward
             // toward earlier slots.
             UserRequestMode::Opportunistic | UserRequestMode::AsapFree => Self {
-                mode: EvMilpMode::MustRun, // core = 0 -> only the gated extra term acts
+                mode: MilpRunMode::MustRun, // core = 0 -> only the gated extra term acts
                 a_ev: available_per_slot,
                 soc_drops: None,
                 e_extra_max_kwh: core_kwh,
@@ -229,7 +229,7 @@ impl EvMilpContext {
             // unaffordable target degrades to partial charging + a plan
             // warning, never an infeasible solve.
             UserRequestMode::MaxCost => Self {
-                mode: EvMilpMode::MustRun,
+                mode: MilpRunMode::MustRun,
                 a_ev: available_per_slot,
                 soc_drops: None,
                 e_extra_max_kwh: core_kwh,
@@ -242,7 +242,7 @@ impl EvMilpContext {
             // no core obligation (free energy may simply not exist) - free-
             // gated per-kWh reward inside the window instead.
             UserRequestMode::ByDeadlineFree => Self {
-                mode: EvMilpMode::MustRun,
+                mode: MilpRunMode::MustRun,
                 a_ev: available_per_slot,
                 soc_drops: None,
                 e_extra_max_kwh: core_kwh,
@@ -278,9 +278,9 @@ impl EvMilpContext {
                 );
                 Self {
                     mode: if session.soft_deadline {
-                        EvMilpMode::MayRun
+                        MilpRunMode::MayRun
                     } else {
-                        EvMilpMode::MustRun
+                        MilpRunMode::MustRun
                     },
                     a_ev: available_per_slot,
                     soc_drops: None,

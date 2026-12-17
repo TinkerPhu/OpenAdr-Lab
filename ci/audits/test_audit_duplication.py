@@ -19,6 +19,12 @@ class Windows(unittest.TestCase):
         text = "// note\n\nlet a = 1;\n}\n  let   b = 2;\n/// doc\n"
         self.assertEqual([s for _, s in dup.significant_lines(text, ".rs")], ["let a = 1;", "let b = 2;"])
 
+    def test_a_multi_line_import_is_not_significant(self):
+        ts = "\n".join(["import {", "  Box,", "  Button,", '} from "@mui/material";', "const a = 1;"])
+        self.assertEqual([s for _, s in dup.significant_lines(ts, ".tsx")], ["const a = 1;"])
+        rs = "\n".join(["use crate::{", "    a::B,", "    c::D,", "};", "let x = 1;"])
+        self.assertEqual([s for _, s in dup.significant_lines(rs, ".rs")], ["let x = 1;"])
+
     def test_inline_test_module_is_cut_for_rust(self):
         text = "let a = 1;\n#[cfg(test)]\nmod tests {\n let b = 2;\n}\n"
         self.assertEqual([s for _, s in dup.significant_lines(text, ".rs")], ["let a = 1;"])

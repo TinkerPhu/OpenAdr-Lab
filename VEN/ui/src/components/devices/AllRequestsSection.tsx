@@ -14,7 +14,8 @@ import {
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import CloseIcon from "@mui/icons-material/Close";
 import type { UserRequestWithSession } from "../../api/types";
-import { deviceIcon, fmtDate, sessionSummary } from "../sessions/sessionSummary";
+import { deviceIcon, sessionSummary } from "../sessions/sessionSummary";
+import { fmtDate } from "../../utils/datetimeLocal";
 
 // ── Props ────────────────────────────────────────────────────────────────────
 

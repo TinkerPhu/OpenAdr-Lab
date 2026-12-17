@@ -79,13 +79,9 @@ pub(crate) async fn record_fail_sleep(
     tokio::time::sleep(delay).await;
 }
 
-/// R-26: shared startup-delay + backoff-loop scaffold for the near-identical
-/// `spawn_program_poll`/`spawn_report_poll` tasks. `step` owns the per-resource
-/// fetch/store logic for one iteration and must call `backoff.on_success()`/
-/// `on_failure()` plus the matching sleep itself (the two callers' Ok/Err
-/// bodies differ only in the resource name and the `AppState` setter, so a
-/// fixed success/failure callback split here would just relocate, not remove,
-/// that per-resource variation).
+/// R-26: shared startup-delay + backoff-loop scaffold for the mirrored-resource polls
+/// (`poll_resources.rs`). `step` owns one iteration and must call `backoff.on_success()`/
+/// `on_failure()` plus the matching sleep itself.
 ///
 /// Not used by `poll_events.rs` (carries several more iteration-persistent
 /// mutable locals beyond `Backoff` — change-detection state, `vtn_ok`), nor by

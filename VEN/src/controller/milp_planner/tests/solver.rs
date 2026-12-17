@@ -8,7 +8,7 @@ use super::*;
 fn ev_may_run_charges_when_the_bid_exceeds_cost() {
     let mut site = make_solver_site(4, 0.0);
     site.ev.a_ev = vec![true; 4];
-    site.ev.mode = EvMilpMode::MayRun;
+    site.ev.mode = MilpRunMode::MayRun;
 
     site.ev.p_max_kw = 7.4;
     site.ev.p_min_kw = 0.0;
@@ -83,7 +83,7 @@ fn solve_ev_must_run_meets_its_required_energy() {
     // A firm EV request: the optimizer must reach the obligation's target SoC by its deadline.
     let mut site = make_solver_site(4, 0.0); // no base load
     site.ev.a_ev = vec![true; 4];
-    site.ev.mode = EvMilpMode::MustRun;
+    site.ev.mode = MilpRunMode::MustRun;
 
     site.ev.p_max_kw = 7.4;
     site.ev.p_min_kw = 0.0; // no semi-continuous (cleaner test)
@@ -117,7 +117,7 @@ fn solve_ev_must_run_with_a_deadline_stranded_behind_a_predicted_away_window() {
     let mut site = make_solver_site(4, 0.0);
     // Away for slots 1 and 2; only slot 0 (and slot 3, past the deadline) are home.
     site.ev.a_ev = vec![true, false, false, true];
-    site.ev.mode = EvMilpMode::MustRun;
+    site.ev.mode = MilpRunMode::MustRun;
     // deadline inside the away window
     site.ev.p_max_kw = 7.4;
     site.ev.p_min_kw = 0.0;
@@ -155,7 +155,7 @@ fn solve_ev_must_run_required_energy_beyond_what_the_available_slots_can_deliver
     // outside the model had to re-derive.
     let mut site = make_solver_site(4, 0.0);
     site.ev.a_ev = vec![true, false, false, true];
-    site.ev.mode = EvMilpMode::MustRun;
+    site.ev.mode = MilpRunMode::MustRun;
 
     site.ev.p_max_kw = 7.4;
     site.ev.p_min_kw = 0.0;
@@ -270,7 +270,7 @@ fn battery_arbitrage_driven_by_ghg_intensity_alone() {
 /// solver's tie-break choice would be undefined rather than deterministic.
 #[test]
 fn heater_co2_comfort_bid_shapes_phase2_full_tier_usage() {
-    use crate::controller::milp_planner::asset_port::{HeaterMilpContext, HeaterMilpMode};
+    use crate::controller::milp_planner::asset_port::{HeaterMilpContext, MilpRunMode};
 
     let n = 4;
     let site = make_solver_site(n, 0.0); // flat 0.25 EUR/kWh import, dt_h=1.0, no load
@@ -285,7 +285,7 @@ fn heater_co2_comfort_bid_shapes_phase2_full_tier_usage() {
                 temp_min_c: 18.0,
                 thermal_mass_kwh_per_c: 2.0,
                 target_ready_by: None,
-                mode: HeaterMilpMode::MayRun,
+                mode: MilpRunMode::MayRun,
                 t_dead_step: None,
                 p_step_kw: 1.0,
                 n_stages: 2,
@@ -347,7 +347,7 @@ fn ev_startup_penalty_produces_contiguous_block() {
     let n = 6;
     let mut site = make_solver_site(n, 0.0);
     site.ev.a_ev = vec![true; n];
-    site.ev.mode = EvMilpMode::MustRun;
+    site.ev.mode = MilpRunMode::MustRun;
 
     site.ev.p_max_kw = 7.4;
     site.ev.p_min_kw = 1.4; // semi-continuous: z_ev_on=1 forces p_ev >= 1.4
@@ -493,7 +493,7 @@ fn ev_ramp_penalty_produces_flat_charging_power() {
     let n = 6;
     let mut site = make_solver_site(n, 0.0);
     site.ev.a_ev = vec![true; n];
-    site.ev.mode = EvMilpMode::MustRun;
+    site.ev.mode = MilpRunMode::MustRun;
 
     site.ev.p_max_kw = 7.4;
     site.ev.p_min_kw = 1.4;
@@ -605,7 +605,7 @@ fn battery_does_not_discharge_during_ev_charging_with_pv_surplus() {
 
     site.battery = Some(lossless_battery(10.0, 8.0, 0.0, 3.0));
 
-    site.ev.mode = EvMilpMode::MustRun;
+    site.ev.mode = MilpRunMode::MustRun;
     site.ev.a_ev = vec![true; n];
 
     site.ev.p_max_kw = 7.4;
@@ -642,7 +642,7 @@ fn ctrl_import_malus_forces_mid_tier_when_pv_covers_mid() {
     let mut site = make_solver_site(n, 2.0); // base = 2 kW
     site.grid.generation_forecast_kw = vec![5.0; n]; // surplus = 5 - 2 = 3 kW
     site.grid.c_imp_eur_kwh = vec![0.0; n]; // free energy — removes tariff signal, malus must do the work
-    site.heater.mode = HeaterMilpMode::MayRun;
+    site.heater.mode = MilpRunMode::MayRun;
     site.heater.p_step_kw = 3.0;
     site.heater.n_stages = 2; // levels 0 / 3.0 / 6.0
     site.heater.e_init_kwh = 2.0; // warm tank, not in thermal emergency
@@ -684,7 +684,7 @@ fn ctrl_import_malus_disabled_allows_full_tier() {
     let mut site = make_solver_site(n, 2.0);
     site.grid.generation_forecast_kw = vec![5.0, 5.0, 0.0, 0.0]; // surplus=3 kW in first 2 slots only
     site.grid.c_imp_eur_kwh = vec![0.0, 0.0, 0.40, 0.40];
-    site.heater.mode = HeaterMilpMode::MustRun;
+    site.heater.mode = MilpRunMode::MustRun;
     site.heater.t_dead_step = Some(n - 1);
     site.heater.p_step_kw = 3.0;
     site.heater.n_stages = 2; // levels 0 / 3.0 / 6.0
@@ -717,7 +717,7 @@ fn heater_already_above_its_ceiling_still_solves() {
     // hard ceiling, and "start here" plus "never above that" cannot both hold: the whole
     // site solve failed at presolve. The ceiling binds what the plan adds, not the
     // state it starts from.
-    use crate::controller::milp_planner::asset_port::{HeaterMilpContext, HeaterMilpMode};
+    use crate::controller::milp_planner::asset_port::{HeaterMilpContext, MilpRunMode};
 
     let n = 4;
     let site = make_solver_site(n, 0.5);
@@ -728,7 +728,7 @@ fn heater_already_above_its_ceiling_still_solves() {
             temp_min_c: 18.0,
             thermal_mass_kwh_per_c: 2.0,
             target_ready_by: None,
-            mode: HeaterMilpMode::MayRun,
+            mode: MilpRunMode::MayRun,
             t_dead_step: None,
             p_step_kw: 1.5,
             n_stages: 2,
@@ -757,7 +757,7 @@ fn heater_terminal_reward_raises_end_state() {
     // Flat tariff 0.25 EUR/kWh. Heater in MayRun with empty tank (e_init=0).
     // Without c_terminal: no incentive to heat → tank stays empty.
     // With c_terminal=0.40 > tariff: filling gains 0.15 EUR/kWh → optimizer fills.
-    use crate::controller::milp_planner::asset_port::{HeaterMilpContext, HeaterMilpMode};
+    use crate::controller::milp_planner::asset_port::{HeaterMilpContext, MilpRunMode};
 
     let n = 4;
     let site = make_solver_site(n, 0.0); // flat 0.25 EUR/kWh, dt_h=1.0, no load
@@ -770,7 +770,7 @@ fn heater_terminal_reward_raises_end_state() {
                 temp_min_c: 18.0,
                 thermal_mass_kwh_per_c: 2.0,
                 target_ready_by: None,
-                mode: HeaterMilpMode::MayRun,
+                mode: MilpRunMode::MayRun,
                 t_dead_step: None,
                 p_step_kw: 1.0,
                 n_stages: 2,
@@ -868,7 +868,7 @@ fn ctrl_import_malus_zero_when_pv_covers_full_tier() {
     let mut site = make_solver_site(n, 2.0);
     site.grid.generation_forecast_kw = vec![10.0; n]; // surplus = 10 - 2 = 8 kW > full tier (6 kW)
     site.grid.c_imp_eur_kwh = vec![0.0; n];
-    site.heater.mode = HeaterMilpMode::MayRun;
+    site.heater.mode = MilpRunMode::MayRun;
     site.heater.p_step_kw = 3.0;
     site.heater.n_stages = 2; // levels 0 / 3.0 / 6.0
     site.heater.e_init_kwh = 0.0;
@@ -975,7 +975,7 @@ fn marginal_cost_solves_for_an_ev_with_an_unpriced_firm_obligation() {
     let n = 4;
     let mut site = make_solver_site(n, 0.5);
     site.ev.a_ev = vec![true; n];
-    site.ev.mode = EvMilpMode::MustRun;
+    site.ev.mode = MilpRunMode::MustRun;
     site.ev.battery_kwh = 10.0;
     site.ev.soc_init_frac = 0.0;
     site.ev.p_max_kw = 7.2;

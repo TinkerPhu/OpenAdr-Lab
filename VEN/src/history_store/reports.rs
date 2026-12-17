@@ -5,7 +5,7 @@
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection};
 
-use super::{from_unix, to_unix};
+use super::{from_unix, query_rows, to_unix};
 use crate::entities::history::{HistoryPage, ReportSent};
 use crate::entities::DomainError;
 
@@ -31,19 +31,13 @@ pub(super) fn query(
         .map_err(|e| DomainError::StorageError(format!("count query_reports: {e}")))?
         .max(0) as u64;
 
-    let mut stmt = conn
-        .prepare(
-            "SELECT sent_at, report_type, event_id, payload_json FROM reports_sent
-             WHERE sent_at >= ?1 AND sent_at < ?2 ORDER BY sent_at ASC LIMIT ?3 OFFSET ?4",
-        )
-        .map_err(|e| DomainError::StorageError(format!("prepare query_reports: {e}")))?;
-    let raw: Vec<(i64, String, String, String)> = stmt
-        .query_map(params![from_ts, to_ts, limit, offset], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-        })
-        .map_err(|e| DomainError::StorageError(format!("query_reports: {e}")))?
-        .collect::<Result<_, _>>()
-        .map_err(|e| DomainError::StorageError(format!("read query_reports rows: {e}")))?;
+    let raw: Vec<(i64, String, String, String)> = query_rows(
+        conn,
+        "SELECT sent_at, report_type, event_id, payload_json FROM reports_sent
+         WHERE sent_at >= ?1 AND sent_at < ?2 ORDER BY sent_at ASC LIMIT ?3 OFFSET ?4",
+        params![from_ts, to_ts, limit, offset],
+        "query_reports",
+    )?;
 
     let rows = raw
         .into_iter()

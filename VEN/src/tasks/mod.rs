@@ -1,3 +1,7 @@
+//! The VEN's background tasks (adapter ring): VTN polls, simulator tick, planning, history and
+//! persistence loops, each spawned under `supervised_spawn` so one task failing never stops the
+//! process. Tasks read the clock once per iteration and pass `now` down; they decide nothing
+//! themselves and must never hold domain rules: those live in services/ and the asset kinds.
 mod backoff;
 mod base_load_window;
 mod daily_gate;
@@ -10,8 +14,7 @@ pub mod obligation;
 pub mod planning;
 pub mod poll_config;
 pub mod poll_events;
-pub mod poll_programs;
-pub mod poll_reports;
+pub mod poll_resources;
 pub(crate) mod poll_signals;
 mod progress_ticker;
 pub mod sim_tick;
@@ -23,8 +26,7 @@ pub(crate) use history_sampler::spawn_history_sampler;
 pub(crate) use obligation::spawn_obligation_check;
 pub(crate) use planning::spawn_planning;
 pub(crate) use poll_events::{spawn_event_poll, EventPollTiming};
-pub(crate) use poll_programs::spawn_program_poll;
-pub(crate) use poll_reports::spawn_report_poll;
+pub(crate) use poll_resources::{spawn_program_poll, spawn_report_poll};
 pub(crate) use sim_tick::spawn_sim_tick;
 pub(crate) use state_persist::spawn_state_persist;
 

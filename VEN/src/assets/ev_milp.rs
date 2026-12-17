@@ -12,7 +12,7 @@ use {
 };
 
 use crate::controller::milp_planner::asset_port::{
-    pinned_binary, EvMilpContext, EvMilpMode, EvMilpVars, EvSolOutput,
+    pinned_binary, EvMilpContext, EvMilpVars, EvSolOutput, MilpRunMode,
 };
 
 /// Penalty for letting the floor absorb part of a predicted trip's SoC drop
@@ -71,7 +71,7 @@ impl EvMilpContext {
         };
         let p_ev = (0..n)
             .map(|_| {
-                if self.mode == EvMilpMode::MustNotRun {
+                if self.mode == MilpRunMode::MustNotRun {
                     vars.add(variable().min(0.0).max(0.0))
                 } else {
                     vars.add(variable().min(0.0).max(self.p_max_kw))
@@ -114,7 +114,7 @@ impl EvMilpContext {
             .collect();
         let z_ev_on = (0..n)
             .map(|t| {
-                if self.mode == EvMilpMode::MustNotRun {
+                if self.mode == MilpRunMode::MustNotRun {
                     return vars.add(variable().min(0.0).max(0.0));
                 }
                 match pinned_on {
@@ -133,7 +133,7 @@ impl EvMilpContext {
         // Because the bids are non-increasing (enforced by
         // `entities::comfort::validate_curve`) the solver fills the valuable
         // bands first on its own — no ordering constraints and no binary.
-        let e_seg: Vec<Variable> = if self.mode == EvMilpMode::MustNotRun {
+        let e_seg: Vec<Variable> = if self.mode == MilpRunMode::MustNotRun {
             Vec::new()
         } else {
             let mut v: Vec<Variable> = self
@@ -151,17 +151,18 @@ impl EvMilpContext {
             }
             v
         };
-        let e_ev_extra = if self.mode == EvMilpMode::MustNotRun {
+        let e_ev_extra = if self.mode == MilpRunMode::MustNotRun {
             vars.add(variable().min(0.0).max(0.0))
         } else {
             vars.add(variable().min(0.0).max(self.e_extra_max_kwh))
         };
-        let delta_ev = if self.mode != EvMilpMode::MustNotRun && n > 1 && c_startup_eur > 0.0 {
+        let delta_ev = if self.mode != MilpRunMode::MustNotRun && n > 1 && c_startup_eur > 0.0 {
             (0..n - 1).map(|_| vars.add(variable().binary())).collect()
         } else {
             vec![]
         };
-        let delta_ev_ramp = if self.mode != EvMilpMode::MustNotRun && n > 1 && c_ramp_eur_kw > 0.0 {
+        let delta_ev_ramp = if self.mode != MilpRunMode::MustNotRun && n > 1 && c_ramp_eur_kw > 0.0
+        {
             (0..n - 1).map(|_| vars.add(variable().min(0.0))).collect()
         } else {
             vec![]
@@ -188,7 +189,7 @@ impl EvMilpContext {
         let ev_energy = self.energy_expr(v, n, dt_h);
 
         for t in 0..n {
-            if self.mode != EvMilpMode::MustNotRun {
+            if self.mode != MilpRunMode::MustNotRun {
                 let ev_ub = if self.a_ev[t] { self.p_max_kw } else { 0.0 };
                 cs.push(constraint!(v.p_ev[t] >= self.p_min_kw * v.z_ev_on[t]));
                 cs.push(constraint!(v.p_ev[t] <= ev_ub * v.z_ev_on[t]));
@@ -210,7 +211,7 @@ impl EvMilpContext {
             }
             cs.push(constraint!(cost <= budget_eur));
         }
-        if self.mode != EvMilpMode::MustNotRun {
+        if self.mode != MilpRunMode::MustNotRun {
             // Energy charged is exactly what was bought: the priced bands, or the
             // capped `e_ev_extra` for the modes that price per slot. R-18: an
             // equality, so a reward cannot be "banked" without moving p_ev.
@@ -247,7 +248,7 @@ impl EvMilpContext {
         // expressed by the model so `ev_diagnostics` can report what was actually
         // missed, and for which session.
         for (k, ob) in self.obligations.iter().enumerate() {
-            if self.mode == EvMilpMode::MustNotRun || ob.target_soc_frac <= 1e-9 {
+            if self.mode == MilpRunMode::MustNotRun || ob.target_soc_frac <= 1e-9 {
                 continue;
             }
             // An obligation whose deadline falls outside this horizon constrains
@@ -300,7 +301,7 @@ impl EvMilpContext {
                 obj += ramp_eur_kw * d;
             }
         }
-        if self.mode != EvMilpMode::MustNotRun && !self.reward_per_slot {
+        if self.mode != MilpRunMode::MustNotRun && !self.reward_per_slot {
             obj += -(w_services * self.v_extra_eur_kwh) * v.e_ev_extra;
             // BL-17 comfort bidding: CO2 analogue, already monetized via w_ghg.
             obj += -(w_services * self.v_extra_co2_eur_kwh) * v.e_ev_extra;
@@ -308,7 +309,7 @@ impl EvMilpContext {
         // Each band pays its own bid, so a partial charge earns partial value
         // (CO2 bid already monetized in). `zip` stops short, so the synthetic
         // guarantee band from `declare_vars` earns nothing — as it should.
-        if self.mode != EvMilpMode::MustNotRun {
+        if self.mode != MilpRunMode::MustNotRun {
             for (seg, var) in self.segments.iter().zip(v.e_seg.iter()) {
                 obj += -(w_services * seg.eur_per_kwh) * *var;
             }
@@ -323,7 +324,7 @@ impl EvMilpContext {
         // unprofitable. The bias must be steep enough that phase 2's friction
         // smoothing (cost cap phase2_epsilon_eur) cannot smear the allocation
         // back toward later slots.
-        if self.reward_per_slot && self.mode != EvMilpMode::MustNotRun {
+        if self.reward_per_slot && self.mode != MilpRunMode::MustNotRun {
             let total_h: f64 = dt_h.iter().take(n).sum();
             let mut elapsed_h = 0.0;
             for (t, &dt) in dt_h.iter().enumerate().take(n) {
@@ -344,7 +345,7 @@ impl EvMilpContext {
         let lateness_eur_kwh_h = self
             .asap_lateness_eur_kwh_h
             .max(TIE_BREAK_LATENESS_EUR_KWH_H);
-        if self.mode != EvMilpMode::MustNotRun {
+        if self.mode != MilpRunMode::MustNotRun {
             let mut elapsed_h = 0.0;
             for (t, &dt) in dt_h.iter().enumerate().take(n) {
                 let mid_h = elapsed_h + dt / 2.0;
@@ -725,7 +726,7 @@ mod milp_context_trait_tests {
         );
         assert_eq!(
             ctx.mode,
-            EvMilpMode::MustRun,
+            MilpRunMode::MustRun,
             "the next departure still sets a target"
         );
         assert!(
@@ -792,7 +793,7 @@ mod milp_context_trait_tests {
         let ctx = ctx_from_state(&cfg, n, &cum_s, now);
         assert_eq!(
             ctx.mode,
-            EvMilpMode::MustRun,
+            MilpRunMode::MustRun,
             "a target must be planned for"
         );
         // Derived from the trip rather than hard-coded. The departure carries +/-10 min
@@ -1004,7 +1005,7 @@ mod milp_context_trait_tests {
             asset_id: "ev".into(),
             friction: Default::default(),
             session_departure: None,
-            mode: EvMilpMode::MustRun,
+            mode: MilpRunMode::MustRun,
             soc_init_frac: 0.0,
             soc_max_frac: 1.0,
             a_ev: vec![true; n],
@@ -1130,7 +1131,7 @@ mod milp_context_trait_tests {
         }
         // A soft deadline guarantees nothing: the bids decide.
         assert_eq!(ctx.firm_required_kwh(), 0.0);
-        assert_eq!(ctx.mode, EvMilpMode::MayRun);
+        assert_eq!(ctx.mode, MilpRunMode::MayRun);
     }
 
     /// The planner seeds the EV's SoC forecast from the EV's own context, not from a raw

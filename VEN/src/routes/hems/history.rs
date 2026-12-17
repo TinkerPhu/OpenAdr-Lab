@@ -4,14 +4,16 @@
 use axum::{
     extract::{Query, State},
     http::StatusCode,
-    response::IntoResponse,
+    response::{IntoResponse, Response},
     Json,
 };
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use std::str::FromStr;
+use std::sync::Arc;
 
 use crate::app_ctx::History;
+use crate::controller::HistoryPort;
 use crate::entities::history::ForecastLeadKind;
 
 /// Requests spanning more than this many days are rejected — bounds response size.
@@ -88,20 +90,54 @@ fn resolve_range(
     Ok((from, to))
 }
 
+/// A refused history request: the status and message `error` answers with. Kept small (not a
+/// built `Response`) so returning it in a `Result` stays cheap (clippy `result_large_err`).
+pub struct Refused(StatusCode, String);
+
+impl IntoResponse for Refused {
+    fn into_response(self) -> Response {
+        error(self.0, self.1)
+    }
+}
+
+/// The store and the `[from, to)` window a history route reads.
+struct StoreWindow {
+    history: Arc<dyn HistoryPort>,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+}
+
+/// The store and the `[from, to)` window every history route starts from: 503 when the store is
+/// disabled, 400 for a window `resolve_range` refuses.
+fn store_and_window(
+    history: History,
+    from: &Option<String>,
+    to: &Option<String>,
+) -> Result<StoreWindow, Refused> {
+    let Some(history) = history else {
+        return Err(Refused(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "history store disabled".into(),
+        ));
+    };
+    let params = HistoryRangeParams {
+        from: from.clone(),
+        to: to.clone(),
+        asset_id: None,
+    };
+    let (from, to) = resolve_range(&params).map_err(|(status, msg)| Refused(status, msg))?;
+    Ok(StoreWindow { history, from, to })
+}
+
 macro_rules! history_range_route {
     ($fn_name:ident, $query:ident) => {
         pub async fn $fn_name(
             State(history): State<History>,
             Query(params): Query<HistoryRangeParams>,
-        ) -> impl IntoResponse {
-            let Some(history) = history else {
-                return error(StatusCode::SERVICE_UNAVAILABLE, "history store disabled");
-            };
-            let (from, to) = match resolve_range(&params) {
-                Ok(r) => r,
-                Err((status, msg)) => return error(status, msg),
-            };
-            json_rows(move || history.$query(from, to)).await
+        ) -> Result<Response, Refused> {
+            let StoreWindow { history, from, to } =
+                store_and_window(history, &params.from, &params.to)?;
+            Ok(json_rows(move || history.$query(from, to)).await)
         }
     };
 }
@@ -137,21 +173,11 @@ macro_rules! history_page_route {
         pub async fn $fn_name(
             State(history): State<History>,
             Query(params): Query<HistoryPageParams>,
-        ) -> impl IntoResponse {
-            let Some(history) = history else {
-                return error(StatusCode::SERVICE_UNAVAILABLE, "history store disabled");
-            };
-            let range_params = HistoryRangeParams {
-                from: params.from.clone(),
-                to: params.to.clone(),
-                asset_id: None,
-            };
-            let (from, to) = match resolve_range(&range_params) {
-                Ok(r) => r,
-                Err((status, msg)) => return error(status, msg),
-            };
+        ) -> Result<Response, Refused> {
+            let StoreWindow { history, from, to } =
+                store_and_window(history, &params.from, &params.to)?;
             let (limit, offset) = resolve_page(&params);
-            json_rows(move || history.$query(from, to, limit, offset)).await
+            Ok(json_rows(move || history.$query(from, to, limit, offset)).await)
         }
     };
 }
@@ -168,16 +194,10 @@ history_page_route!(get_history_reports, query_reports);
 pub async fn get_history_ticks(
     State(history): State<History>,
     Query(params): Query<HistoryRangeParams>,
-) -> impl IntoResponse {
-    let Some(history) = history else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "history store disabled");
-    };
-    let (from, to) = match resolve_range(&params) {
-        Ok(r) => r,
-        Err((status, msg)) => return error(status, msg),
-    };
+) -> Result<Response, Refused> {
+    let StoreWindow { history, from, to } = store_and_window(history, &params.from, &params.to)?;
     let asset_id = params.asset_id.clone();
-    json_rows(move || history.query_ticks(from, to, asset_id.as_deref())).await
+    Ok(json_rows(move || history.query_ticks(from, to, asset_id.as_deref())).await)
 }
 
 #[derive(Deserialize)]
@@ -194,27 +214,18 @@ pub struct ForecastAccuracyParams {
 pub async fn get_history_forecast_accuracy(
     State(history): State<History>,
     Query(params): Query<ForecastAccuracyParams>,
-) -> impl IntoResponse {
-    let Some(history) = history else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "history store disabled");
-    };
-    let range_params = HistoryRangeParams {
-        from: params.from.clone(),
-        to: params.to.clone(),
-        asset_id: None,
-    };
-    let (from, to) = match resolve_range(&range_params) {
-        Ok(r) => r,
-        Err((status, msg)) => return error(status, msg),
-    };
-    let lead_kind = match params.lead_kind.as_deref().map(ForecastLeadKind::from_str) {
-        Some(Ok(k)) => Some(k),
-        Some(Err(msg)) => return error(StatusCode::BAD_REQUEST, msg),
-        None => None,
-    };
+) -> Result<Response, Refused> {
+    let StoreWindow { history, from, to } = store_and_window(history, &params.from, &params.to)?;
+    let lead_kind = (params.lead_kind.as_deref().map(ForecastLeadKind::from_str))
+        .transpose()
+        .map_err(|msg| Refused(StatusCode::BAD_REQUEST, msg))?;
     let asset_id = params.asset_id.clone();
-    json_rows(move || history.query_forecast_accuracy(from, to, asset_id.as_deref(), lead_kind))
-        .await
+    Ok(
+        json_rows(move || {
+            history.query_forecast_accuracy(from, to, asset_id.as_deref(), lead_kind)
+        })
+        .await,
+    )
 }
 
 /// GET /history/plans?from=&to= — one row per plan cycle (solve time, solver outcome, MIP-gap
@@ -223,15 +234,9 @@ pub async fn get_history_forecast_accuracy(
 pub async fn get_history_plans(
     State(history): State<History>,
     Query(params): Query<HistoryRangeParams>,
-) -> impl IntoResponse {
-    let Some(history) = history else {
-        return error(StatusCode::SERVICE_UNAVAILABLE, "history store disabled");
-    };
-    let (from, to) = match resolve_range(&params) {
-        Ok(r) => r,
-        Err((status, msg)) => return error(status, msg),
-    };
-    json_rows(move || history.query_plan_history(from, to)).await
+) -> Result<Response, Refused> {
+    let StoreWindow { history, from, to } = store_and_window(history, &params.from, &params.to)?;
+    Ok(json_rows(move || history.query_plan_history(from, to)).await)
 }
 
 #[cfg(test)]
@@ -241,6 +246,28 @@ mod tests {
     fn ts(secs: i64) -> DateTime<Utc> {
         use chrono::TimeZone;
         Utc.timestamp_opt(secs, 0).unwrap()
+    }
+
+    #[test]
+    fn store_and_window_answers_503_when_the_store_is_disabled() {
+        let err = store_and_window(None, &None, &None)
+            .err()
+            .expect("disabled store must refuse");
+        assert_eq!(err.0, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[test]
+    fn store_and_window_answers_400_for_a_refused_window() {
+        let store: Arc<dyn HistoryPort> =
+            Arc::new(crate::services::test_support::mock_history_port::MockHistoryPort::new());
+        let (from, to) = (
+            Some("2026-01-02T00:00:00Z".to_string()),
+            Some("2026-01-01T00:00:00Z".to_string()),
+        );
+        let err = store_and_window(Some(store), &from, &to)
+            .err()
+            .expect("from after to must refuse");
+        assert_eq!(err.0, StatusCode::BAD_REQUEST);
     }
 
     #[test]
