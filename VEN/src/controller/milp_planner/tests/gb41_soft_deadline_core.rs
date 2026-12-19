@@ -27,7 +27,7 @@ const SOC_START: f64 = 0.30;
 const SOC_TARGET: f64 = 0.80;
 const TO_TARGET_KWH: f64 = BATTERY_KWH * (SOC_TARGET - SOC_START);
 const BEYOND_TARGET_KWH: f64 = BATTERY_KWH * (1.0 - SOC_TARGET);
-/// `profile::defaults::default_v_ev_core`.
+/// `PlannerParams::default().v_ev_core_eur_kwh`.
 const DEFAULT_CORE_BID: f64 = 1.0;
 
 struct Site {

@@ -7,7 +7,6 @@
   "VEN/src/assets/ev.rs|VEN/src/assets/heater.rs": 1,
   "VEN/src/controller/user_request.rs|VEN/src/routes/hems/sessions.rs": 6,
   "VEN/src/entities/asset_params.rs|VEN/src/profile/schema.rs": 1,
-  "VEN/src/entities/planner_params.rs|VEN/src/profile/planner.rs": 27,
   "VEN/src/history_store/mod.rs": 2,
   "VEN/ui/src/App.tsx|VTN/ui/src/App.tsx": 5,
   "VEN/ui/src/components/charts/StackedTimeSeriesChart.tsx": 1,

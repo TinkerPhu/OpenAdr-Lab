@@ -22,7 +22,7 @@ impl Profile {
         validate_asset_roster(self, &mut errors);
 
         // Planner numeric bounds.
-        if self.planner.replan_interval_s == 0 {
+        if self.planner.params.replan_interval_s == 0 {
             errors.push("planner.replan_interval_s must be > 0".into());
         }
         // A staged resistive element has 1 or 2 switchable stages; anything else
@@ -37,7 +37,7 @@ impl Profile {
         // A zero budget would leave phase 2 no time to even read its warm start,
         // so it would always fail and silently fall back to phase 1. Disabling
         // phase 2 is what `phase2_epsilon_eur = 0.0` is for; say that instead.
-        if self.planner.phase2_solver_timeout_s == 0 {
+        if self.planner.params.phase2_solver_timeout_s == 0 {
             errors.push(
                 "planner.phase2_solver_timeout_s must be ≥ 1 s; to disable phase 2 \
                  entirely set planner.phase2_epsilon_eur = 0.0"
@@ -47,24 +47,24 @@ impl Profile {
         // GB-55: a negative jitter is almost certainly a typo for a positive
         // spread, and `rate_change_delay_s` would silently treat it as zero -
         // say so rather than quietly ignoring the operator's intent.
-        if self.planner.rate_change_trigger_jitter_pct < 0.0 {
+        if self.planner.params.rate_change_trigger_jitter_pct < 0.0 {
             errors.push(format!(
                 "planner.rate_change_trigger_jitter_pct must be >= 0.0, got {}; the spread is symmetric, so a positive value already jitters in both directions",
-                self.planner.rate_change_trigger_jitter_pct
+                self.planner.params.rate_change_trigger_jitter_pct
             ));
         }
-        if self.planner.phase2_epsilon_eur < 0.0 {
+        if self.planner.params.phase2_epsilon_eur < 0.0 {
             errors.push(format!(
                 "planner.phase2_epsilon_eur must be ≥ 0.0, got {}",
-                self.planner.phase2_epsilon_eur
+                self.planner.params.phase2_epsilon_eur
             ));
         }
         // 0.0 is legal (prove exact optimality); 1.0 would accept any feasible
         // solution, which is never a deliberate setting.
-        if !(0.0..1.0).contains(&self.planner.mip_gap_target) {
+        if !(0.0..1.0).contains(&self.planner.params.mip_gap_target) {
             errors.push(format!(
                 "planner.mip_gap_target must be ≥ 0.0 and < 1.0, got {}",
-                self.planner.mip_gap_target
+                self.planner.params.mip_gap_target
             ));
         }
 
@@ -268,7 +268,7 @@ impl Profile {
 
         // plan_step_s (scalar path — used only when plan_zones is unset; see
         // Profile::effective_step_s()).
-        if self.planner.plan_zones.is_none() && self.planner.plan_step_s == 0 {
+        if self.planner.plan_zones.is_none() && self.planner.params.plan_step_s == 0 {
             errors.push("planner.plan_step_s must be > 0".into());
         }
 
@@ -303,7 +303,7 @@ impl Profile {
         {
             let step_s = self.planner.effective_step_s();
             let mut seen_ids: Vec<&str> = Vec::new();
-            for (i, rule) in self.planner.penalty_rules.iter().enumerate() {
+            for (i, rule) in self.planner.params.penalty_rules.iter().enumerate() {
                 if rule.threshold_kw <= 0.0 {
                     errors.push(format!(
                         "penalty_rules[{i}].threshold_kw must be > 0, got {}",
@@ -332,7 +332,7 @@ impl Profile {
         // (switching_penalty_eur × step_s/3600). At 6× the effective cost the epsilon
         // already allows the Phase 2 solver to accept solutions with 6 extra relay
         // operations; values well above this override the Phase 1 cost objective.
-        if self.planner.phase2_epsilon_eur > 0.0 {
+        if self.planner.params.phase2_epsilon_eur > 0.0 {
             if let Some(AssetProfile::Heater(h)) = self
                 .assets
                 .iter()
@@ -345,17 +345,17 @@ impl Profile {
                         .plan_zones
                         .as_ref()
                         .and_then(|z| z.iter().map(|z| z.step_s).max())
-                        .unwrap_or(self.planner.plan_step_s) as f64;
+                        .unwrap_or(self.planner.params.plan_step_s) as f64;
                 let effective_switch_cost =
                     h.effective_switching_penalty() * (longest_step_s / 3600.0);
                 let sanity_bound = effective_switch_cost * 6.0;
-                if sanity_bound > 0.0 && self.planner.phase2_epsilon_eur > sanity_bound {
-                    let ratio = self.planner.phase2_epsilon_eur / effective_switch_cost;
+                if sanity_bound > 0.0 && self.planner.params.phase2_epsilon_eur > sanity_bound {
+                    let ratio = self.planner.params.phase2_epsilon_eur / effective_switch_cost;
                     let target = effective_switch_cost * 2.0;
                     errors.push(format!(
                         "planner.phase2_epsilon_eur ({:.3}) is {:.1}× the effective per-switch \
                          cost ({:.3} EUR); expected ≤ {:.3}. Reduce to ~{:.2}.",
-                        self.planner.phase2_epsilon_eur,
+                        self.planner.params.phase2_epsilon_eur,
                         ratio,
                         effective_switch_cost,
                         sanity_bound,
@@ -1306,7 +1306,7 @@ planner:
     #[test]
     fn validate_rejects_a_zero_phase2_solver_timeout() {
         let mut p = make_heater_profile(0.50, 0.17);
-        p.planner.phase2_solver_timeout_s = 0;
+        p.planner.params.phase2_solver_timeout_s = 0;
         let errs = p.validate().unwrap_err();
         assert!(
             errs.iter().any(|e| e.contains("phase2_solver_timeout_s")),
@@ -1318,16 +1318,16 @@ planner:
     fn phase2_solver_timeout_defaults_to_a_short_budget_not_phase_ones() {
         let cfg = PlannerConfig::default();
         assert_eq!(
-            cfg.phase2_solver_timeout_s, 15,
+            cfg.params.phase2_solver_timeout_s, 15,
             "phase 2's value plateaus at 5-20 s and is nil below ~5 s (R-97), so its \
              default sits on the plateau with margin — not at phase 1's budget, and \
              not pinned at the threshold where host load would cost all smoothing"
         );
         assert!(
-            cfg.phase2_solver_timeout_s < cfg.solver_timeout_s,
+            cfg.params.phase2_solver_timeout_s < cfg.params.solver_timeout_s,
             "phase 2's budget must be shorter than phase 1's: {} vs {}",
-            cfg.phase2_solver_timeout_s,
-            cfg.solver_timeout_s
+            cfg.params.phase2_solver_timeout_s,
+            cfg.params.solver_timeout_s
         );
     }
 
@@ -1364,12 +1364,12 @@ planner:
     #[test]
     fn test_default_planner_config_has_correct_values() {
         let cfg = PlannerConfig::default();
-        assert_eq!(cfg.c_ctrl_imp_malus_eur_kwh, 0.22);
-        assert_eq!(cfg.plan_adoption_threshold_eur, 0.20);
-        assert!((cfg.plan_adoption_decay_s - 1500.0).abs() < 1e-9);
-        assert_eq!(cfg.plan_step_s, 600);
-        assert_eq!(cfg.plan_horizon_h, 48);
-        assert!((cfg.mip_gap_target - 0.02).abs() < 1e-9);
+        assert_eq!(cfg.params.c_ctrl_imp_malus_eur_kwh, 0.22);
+        assert_eq!(cfg.params.plan_adoption_threshold_eur, 0.20);
+        assert!((cfg.params.plan_adoption_decay_s - 1500.0).abs() < 1e-9);
+        assert_eq!(cfg.params.plan_step_s, 600);
+        assert_eq!(cfg.params.plan_horizon_h, 48);
+        assert!((cfg.params.mip_gap_target - 0.02).abs() < 1e-9);
     }
 
     /// A profile that omits `mip_gap_target` must still get the 0.02 default
@@ -1392,14 +1392,14 @@ planner:
     #[test]
     fn mip_gap_target_defaults_to_two_percent_when_absent() {
         let p = make_gap_profile("  plan_horizon_h: 48");
-        assert!((p.planner.mip_gap_target - 0.02).abs() < 1e-9);
+        assert!((p.planner.params.mip_gap_target - 0.02).abs() < 1e-9);
         assert!(p.validate().is_ok());
     }
 
     #[test]
     fn mip_gap_target_parses_from_yaml() {
         let p = make_gap_profile("  mip_gap_target: 0.05");
-        assert!((p.planner.mip_gap_target - 0.05).abs() < 1e-9);
+        assert!((p.planner.params.mip_gap_target - 0.05).abs() < 1e-9);
         assert!(p.validate().is_ok(), "0.05 is a legal gap");
     }
 

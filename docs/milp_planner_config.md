@@ -6,24 +6,26 @@ defaults, what should become a code-level constant, and how the timeline API
 should expose planning resolution to the UI.
 
 Reference profiles: `VEN/profiles/ven-1.yaml`, `ven-2.yaml`, `ven-3.yaml`.
-Config struct: `VEN/src/profile.rs` → `PlannerConfig`.
+Settings and their defaults: `PlannerParams` in `VEN/src/entities/planner_params.rs`, the one place
+each default is written (`impl Default`). The profile's `PlannerConfig` (`VEN/src/profile/planner.rs`)
+embeds it and adds only `plan_zones`.
 
 ---
 
 ## Current state across profiles
 
-| Parameter | default | ven-1 | ven-2 | ven-3 |
-|---|---|---|---|---|
-| `plan_step_s` | 300 | — (300) | 600 | — (300) |
-| `plan_horizon_h` | 24 | — (24) | 48 | — (24) |
-| `replan_interval_s` | 300 | 300 | 300 | 300 |
-| `solver_timeout_s` | 60 | 60 | 60 | 60 |
-| `planning_initial_delay_s` | 5 | 5 | 5 | 5 |
-| `c_ctrl_imp_malus_eur_kwh` | **0.0** | 0.22 | 0.22 | 0.22 |
-| `plan_adoption_threshold_eur` | 0.0 | 0.20 | 0.20 | **0.05** |
-| `plan_adoption_decay_s` | 0.0 | 1500 | 1500 | **1200** |
-| `phase2_epsilon_eur` | 0.02 | — (0.02) | 1.00 | **5.0** |
-| `gate_switch_penalty_eur` | 0.0 | — | 0.50 | — |
+| Parameter | ven-1 | ven-2 | ven-3 |
+|---|---|---|---|
+| `plan_step_s` | — (default) | 600 | — (default) |
+| `plan_horizon_h` | — (default) | 48 | — (default) |
+| `replan_interval_s` | 300 | 300 | 300 |
+| `solver_timeout_s` | 60 | 60 | 60 |
+| `planning_initial_delay_s` | 5 | 5 | 5 |
+| `c_ctrl_imp_malus_eur_kwh` | 0.22 | 0.22 | 0.22 |
+| `plan_adoption_threshold_eur` | 0.20 | 0.20 | **0.05** |
+| `plan_adoption_decay_s` | 1500 | 1500 | **1200** |
+| `phase2_epsilon_eur` | — (default) | 1.00 | **5.0** |
+| `gate_switch_penalty_eur` | — | 0.50 | — |
 
 Plus ~14 MILP weight fields (`w_energy`, `w_ghg`, `c_bat_wear_eur_kwh`,
 `c_ev_startup_eur`, `c_bat_startup_eur`, `c_ev_ramp_eur_kw`, `c_bat_ramp_eur_kw`,
@@ -84,15 +86,6 @@ already seen with `plan_adoption_decay_s`) shows that convention alone
 fails. When fleet-wide config grows further, a shared `common.yaml` loaded
 by all VENs is the right next step; for now, consistent defaults plus
 commented documentation is sufficient.
-
-### Fix the default — wrong fallback
-
-`c_ctrl_imp_malus_eur_kwh` defaults to `0.0` in `PlannerConfig::default()`,
-but every profile sets it to `0.22`. A fresh profile that omits this line
-silently disables the import malus.
-
-**Action:** change the code default to `0.22`. Remove the explicit setting
-from all profiles.
 
 ### Standardise and raise the defaults
 
@@ -170,7 +163,7 @@ profile fields, but add a startup validation that warns (or errors) when
 The 14 MILP weight fields (`w_energy`, `w_ghg`, `c_bat_wear_eur_kwh`, etc.)
 are never set in production profiles and all run at their code defaults. They
 add profile surface area but are purely additive — omitting them never causes
-silent misbehaviour, unlike the `c_ctrl_imp_malus_eur_kwh` trap above. They
+silent misbehaviour. They
 serve as documented escape hatches for future tuning without requiring code
 changes. Under a preset objective most of them are fixed by the preset;
 `c_bat_wear_eur_kwh` is read by every objective that prices money (`min_cost`,
@@ -236,7 +229,6 @@ list contains one entry. The UI code is unchanged.
 | Action | Files affected |
 |---|---|
 | Strip `replan_interval_s`, `solver_timeout_s`, `planning_initial_delay_s` from profiles; add commented defaults | `ven-1.yaml`, `ven-2.yaml`, `ven-3.yaml` |
-| Change `c_ctrl_imp_malus_eur_kwh` default to `0.22`; remove from profiles | `profile.rs`, all profiles |
 | Change `plan_adoption_threshold_eur` default to `0.20`; remove from profiles | `profile.rs`, all profiles |
 | Change `plan_adoption_decay_s` default to `1500`; remove from profiles | `profile.rs`, all profiles |
 | Replace `plan_step_s` / `plan_horizon_h` with `plan_zones` list; add zone step validation | `profile.rs`, solver, `test.yaml`, `no_pv_test.yaml` |

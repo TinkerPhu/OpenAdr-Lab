@@ -17087,3 +17087,26 @@ covers every Rust crate, the two BFF files are split. Both rows now read FIX.
 
 **Filed.** R-158: the default PV smoothing constant exists three times with two values (2847.37 s for the live
 tick, 0.1 s for `TickInputs::new` and so for the forecast).
+
+## R-156: one declaration of the planner settings (refactor/r156-planner-settings)
+
+**What.** The `planner:` block of a profile (about 40 settings) was declared twice: `PlannerConfig`
+(`profile/planner.rs`) read the YAML, with each default in a `default_*` function in `profile/defaults.rs` and
+listed again in `impl Default for PlannerConfig`, and `PlannerParams` (`entities/planner_params.rs`), what the
+planner uses, wrote every default a second time. `From` copied 37 fields one by one. Now `PlannerParams` reads the
+YAML itself (`Deserialize`, struct-level `#[serde(default)]` taking `PlannerParams::default`), and `PlannerConfig`
+is only the optional `plan_zones` list plus the flattened params. The conversion clones the params and fills in the
+slot grid. 33 default functions and the second default list are gone. Planner code reads `PlannerParams` as before;
+only `profile/validate.rs` reads through `.params` now. The user chose this over the debt row's smaller first step
+(a shared struct for the cost weights only), consistent with R-154's decision that domain types may carry serde.
+
+**Drift found.** The copies had already disagreed in prose: `c_ctrl_imp_malus_eur_kwh`'s doc said "Default: 0.0
+(disabled)" while both defaults were 0.22, and `docs/milp_planner_config.md` listed the same wrong 0.0 plus other
+outdated defaults (now removed there; it points at `PlannerParams::default`). The GB-55 rationale for the
+rate-change delay (30 s, 100 % jitter) lived only on a deleted default function and moved next to the value.
+
+**Proof.** Every one of the 26 shipped profiles was parsed into `PlannerParams` before and after the change and the
+two `{:#?}` dumps compared: identical (one-off check, not committed). New tests:
+`planner_config_reads_a_setting_into_the_params`, `planner_config_reads_an_integer_into_a_float_setting` (an
+integer such as `pen_imp_eur_kwh: 5000` still reads through `flatten`). The duplicated cluster
+`entities/planner_params.rs|profile/planner.rs` fell from 27 windows to 0; baseline re-recorded.

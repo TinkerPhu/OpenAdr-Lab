@@ -31,74 +31,230 @@ pub struct PenaltyRuleParams {
     pub penalty_eur_per_kw: f64,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+/// The planner's settings: the `planner:` block of a VEN profile, read straight from the YAML.
+///
+/// Every default is written once, in `impl Default` below; a key the YAML leaves out takes it
+/// (`#[serde(default)]`). The profile's `profile::planner::PlannerConfig` embeds this struct and
+/// adds only the optional zone list, from which `plan_zones` is computed (R-156).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
 pub struct PlannerParams {
+    /// Planning timestep in seconds (default 600 = 10 min). A profile's value is ignored when it
+    /// sets `plan_zones`; the converted params then hold the first zone's step.
     pub plan_step_s: u64,
+
+    /// Total planning horizon in hours (default 48). A profile's value is ignored when it sets
+    /// `plan_zones`; the converted params then hold the zones' total.
     pub plan_horizon_h: u64,
+
+    /// The planning grid: each zone's slot width and slot count. Computed from the profile by
+    /// `From<&PlannerConfig>` (its `plan_zones`, or one uniform zone of `plan_step_s` over
+    /// `plan_horizon_h`), never read from the YAML.
+    #[serde(skip)]
     pub plan_zones: Vec<crate::entities::plan::PlanZone>,
+
+    /// Seconds between periodic replanning cycles (default 300).
     pub replan_interval_s: u64,
+
+    /// Scales the energy cost term (import tariff cost − export revenue).
+    /// 1.0 = full economic optimization. 0.0 = ignore energy cost (e.g. pure GHG mode).
     pub w_energy: f64,
+
+    /// Weight on GHG emissions: equivalent €/kgCO₂ added to objective.
+    /// 0.0001 ≈ €100/tonne CO₂ — a light carbon price signal.
     pub w_ghg: f64,
+
+    /// Penalty per kWh of total grid exchange (import + export), in €/kWh.
+    /// Drives the optimizer toward self-consumption. Default: 0.0 (disabled).
     pub w_grid: f64,
+
+    /// Battery cycling wear cost in €/kWh charged or discharged.
+    /// Prevents excessive cycling when arbitrage margin is thin.
     pub c_bat_wear_eur_kwh: f64,
+
+    /// Startup penalty per EV charging run [€/run].
+    /// Breaks degeneracy: encourages one contiguous charging block rather than fragmented slots.
     pub c_ev_startup_eur: f64,
+
+    /// Startup penalty per battery charge/discharge mode transition [€/transition].
+    /// Encourages contiguous charge and discharge blocks rather than scattered spikes.
     pub c_bat_startup_eur: f64,
+
+    /// Ramp penalty per kW of EV power change between consecutive slots [€/kW].
+    /// Penalises |p_ev[t] - p_ev[t-1]|; keeps charging at a stable power level.
     pub c_ev_ramp_eur_kw: f64,
+
+    /// Ramp penalty per kW of battery net-power change between consecutive slots [€/kW].
+    /// Penalises |(p_ch[t]−p_dis[t]) − (p_ch[t−1]−p_dis[t−1])|; smooths battery power.
     pub c_bat_ramp_eur_kw: f64,
+
+    /// Penalty per kWh of battery discharge co-occurring with EV charging in slots where
+    /// PV surplus (p_pv − p_base) ≥ p_ev_min_kw [€/kWh]. Discourages unnecessary battery
+    /// cycling when free PV power is available to cover the EV load.
+    /// Set to 0.0 to disable. Default: 0.5.
     pub c_bat_ev_coexist_eur_kwh: f64,
+
+    /// Scales contractual limit violation penalties. 1.0 = normal; 0.0 = disabled.
     pub w_viol: f64,
+
+    /// Per-kWh penalty for exceeding the contractual import limit (€/kWh slack).
+    /// Default: 10 000 — high enough that no realistic energy saving outweighs slack cost.
     pub pen_imp_eur_kwh: f64,
+
+    /// Per-kWh penalty for exceeding the contractual export limit (€/kWh slack).
+    /// Default: 10 000 — symmetric with import penalty.
     pub pen_exp_eur_kwh: f64,
+
+    /// Reward per kWh of EV charging above the core energy requirement (€/kWh).
+    /// Incentivises opportunistic top-up charging when tariffs are low.
     pub v_ev_extra_eur_kwh: f64,
-    /// One-time reward (EUR/kWh of core target) for committing to a soft-deadline EV session.
+
+    /// Fallback per-kWh bid for energy up to the session's target SoC, used only
+    /// when the session carries no comfort curve. Default: 1.0 EUR/kWh
+    /// (~3–5× typical peak tariff), overridable per-VEN in profile YAML.
     pub v_ev_core_eur_kwh: f64,
+
+    /// Soft penalty per slot for using the heater's full power tier over mid tier [€/slot].
+    /// Breaks ties in favour of mid tier (e.g. 3 kW) over full tier (e.g. 6 kW) when tariff
+    /// savings are equal. Must be small relative to actual energy cost differences.
+    /// Default: 0.001 EUR/slot.
     pub w_tier_penalty_eur: f64,
-    /// Penalty [€/kWh] on controllable-asset import exceeding free PV surplus.
-    /// Applies to all assets (heater + EV + net battery + shiftables) as a group.
-    /// Set to ~0.20 to make the planner prefer staying within free PV. Default: 0.0 (disabled).
+
+    /// Phase 1 penalty [€/kWh] on controllable-asset import exceeding free PV surplus.
+    /// Covers all controllable assets as a group (heater + EV + net battery + shiftables).
+    /// When the total controllable load exceeds `max(0, p_pv − p_base)` the excess kWh
+    /// is penalised at this rate, discouraging pre-storage arbitrage beyond what PV provides.
+    /// Set to ~0.20–0.25 to prefer mid-tier when PV exactly covers it.
+    /// 0.0 disables it. Default: 0.22.
     pub c_ctrl_imp_malus_eur_kwh: f64,
+
+    /// Optimization objective preset. Selects weight ratios for the MILP solver.
+    /// Set to `custom` to use the individual weight fields above directly.
     pub objective: PlannerObjective,
+
+    /// Minimum objective improvement (EUR) required to replace the current plan on a
+    /// Periodic replan trigger. Hard triggers (RateChange, CapacityChange, Alert,
+    /// UserRequest, AssetStateChange) always force adoption.
+    /// 0.0 = always adopt. Default: 0.20 (suppress churn when improvement is marginal).
     pub plan_adoption_threshold_eur: f64,
+
+    /// Time constant (seconds) for linear decay of `plan_adoption_threshold_eur`.
+    /// As time flows the rolling planning window shifts, so a new plan cannot always
+    /// beat the old one in absolute EUR even when it is genuinely optimal for current
+    /// conditions. The effective threshold at the adoption gate is:
+    ///   effective = threshold × max(0, 1 − elapsed_s / decay_s)
+    /// After `decay_s` seconds the effective threshold reaches 0.0 and any new plan
+    /// is accepted. 0.0 = no decay (full threshold always applied).
+    /// Default: 1500 s (5× replan_interval_s).
     pub plan_adoption_decay_s: f64,
+
+    /// Cost cap slack for Phase 2 lexicographic solve [EUR]. Phase 2 minimises
+    /// operational friction (startup/ramp/switching/tier) subject to:
+    ///   phase1_cost ≤ c_star + phase2_epsilon_eur
+    /// Set to 0.0 to disable Phase 2 (single-phase solve). Default: 0.02.
     pub phase2_epsilon_eur: f64,
+
+    /// HiGHS solver time limit for phase 1 (and the marginal-cost dual LP), in
+    /// seconds. Default: 60.
     pub solver_timeout_s: u64,
-    /// Phase 2's own budget; see `profile::planner::phase2_solver_timeout_s` (R-97).
+
+    /// HiGHS solver time limit for **phase 2** in seconds, separately from phase 1
+    /// because the two phases behave nothing alike (R-97). Default: 15.
+    ///
+    /// Phase 2 does real work — with a varying tariff at a realistic epsilon it
+    /// roughly halves heater switching (58 switches over 48 h down to 32). But
+    /// its value saturates almost immediately in the window that matters: with
+    /// `replan_interval_s` at 300 s only a plan's first slots ever reach the
+    /// relay, and there a 5 s budget and a 60 s budget are identical (2 switches
+    /// at 25 min and at 1 h under both), while 5/10/20 s form an exact plateau on
+    /// horizon-wide friction. The extra smoothing a full 60 s buys sits in far
+    /// slots that are replaced before they run, so it costs ~55 s per cycle for
+    /// nothing the hardware feels. Measured by `bench_phase2_budget_with_real_prices`
+    /// and `bench_phase2_budget_executed_window`; see R-97.
+    ///
+    /// The budget is a **staircase, not a curve**: phase 2 achieves nothing below
+    /// ~5 s, then 5/10/20 s all give identical friction, and only past 20 s does a
+    /// better basin appear. 15 s buys the whole plateau with margin — it is
+    /// wall-clock, not solver work, and production hosts run 85-89 % busy, so a
+    /// budget pinned at the threshold would intermittently deliver no smoothing.
+    ///
+    /// Any benchmark of this must use a *varying* tariff — a flat one gives phase 1
+    /// no reason to fragment the schedule, which makes phase 2 look inert and once
+    /// produced exactly that wrong conclusion.
     pub phase2_solver_timeout_s: u64,
-    /// GB-55 — base hold on a `RateChange`-triggered replan, in seconds; 0 = react
-    /// at once. See `profile::planner::rate_change_trigger_delay_s`.
+
+    /// GB-55 — how long a `RateChange`-triggered replan is held before it runs,
+    /// in seconds, before jitter. A VTN rate update reaches the whole fleet at
+    /// once, and hard triggers deliberately bypass the periodic replan grid
+    /// (GB-54), so without this every VEN solves on the same instant.
+    /// `0` disables the delay and reacts immediately, as before GB-55.
+    /// Only `RateChange` is affected: `Alert` and `CapacityChange` are safety and
+    /// contractual limits whose value is reacting now, and `UserRequest` has
+    /// someone waiting at a UI.
     pub rate_change_trigger_delay_s: u64,
-    /// GB-55 — symmetric spread on that hold, in percent of it.
+
+    /// GB-55 — symmetric random spread on `rate_change_trigger_delay_s`, in
+    /// percent of it. The delay becomes
+    /// `delay_s * (1 + (2*draw - 1) * pct/100)` for a uniform draw, floored at
+    /// zero, so `100` spreads over `[0, 2*delay_s]` and `0` is a fixed delay.
+    /// A fixed delay would move the fleet's collision rather than break it up,
+    /// which is why the default is 100 rather than something smaller.
     pub rate_change_trigger_jitter_pct: f64,
+
     /// HiGHS optimality-gap tolerance, shared by all three solve call sites and
-    /// persisted on `Plan.mip_gap_target`. See `profile::schema::PlannerConfig`
-    /// for why it can only be tuned by offline benchmarking.
+    /// persisted on `Plan.mip_gap_target`. The solver stops once the incumbent
+    /// is within this fraction of the best known bound, reporting `GapLimit`;
+    /// raising it is the cheapest lever against `TIME_LIMIT` (GB-40). The
+    /// *achieved* gap is not observable through `good_lp` (R-65 in
+    /// `docs/reference/TECHNICAL_DEBTS.md`), so tune this by offline
+    /// benchmarking (`milp_planner/tests/solve_cost.rs`), not telemetry.
+    ///
+    /// Measured cost of loosening it (2026-08-28, `bench_heater_variants`,
+    /// five heater instances): at 0.20 phase 1 stops timing out and finishes in
+    /// 3–16 s instead of 54–57 s, for a mean **+3.9%** on phase 1's objective.
+    /// The realized loss is far below the tolerance because branch-and-bound
+    /// reaches a near-optimal incumbent early and then spends its time *proving*
+    /// optimality — the gap buys out the proof, not the answer. Note this does
+    /// not cure GB-40: phase 2 still burns its full budget at any gap.
+    /// Default: 0.02.
     pub mip_gap_target: f64,
+
+    /// Seconds the planning loop sleeps after startup before the first plan.
+    /// Allows event polling to populate tariff rates first. Default: 5.
     pub planning_initial_delay_s: u64,
+
     /// Per-extra-switch surcharge [EUR] added to the effective acceptance threshold.
-    /// 0.0 = disabled (default). Set to match `switching_penalty_eur` so that a noisier
-    /// plan must compensate for its extra relay operations to be adopted.
+    /// Periodic replans that introduce more heater relay operations than the current plan
+    /// must overcome this additional cost penalty before being adopted.
+    /// 0.0 = disabled (default). Suggested: match `switching_penalty_eur`.
     pub gate_switch_penalty_eur: f64,
-    /// WP3.2 — SIMPLE level 1 import cap as a fraction of the contractual
-    /// limit (0.0–1.0). Levels 2/3 have fixed semantics (baseline / zero cap);
-    /// see `entities::capacity::SimpleWindow`.
+
+    /// WP3.2 — SIMPLE level 1 ("mild") import cap as a fraction of the
+    /// contractual limit (0.0–1.0, default 0.5). Levels 2 and 3 have fixed
+    /// semantics (baseline cap / zero cap) — see `entities::capacity::SimpleWindow`.
     pub simple_level1_import_cap_pct: f64,
+
     /// WP4.1 (BL-28) — ASAP mode lateness penalty [€/kWh per hour of delay].
-    /// Must dominate any plausible tariff spread so ASAP is effectively
-    /// cost-blind; 0.0 disables the mode's early-allocation pressure.
+    /// Large by design so ASAP is effectively cost-blind (default 10.0).
     pub asap_lateness_eur_kwh_h: f64,
+
     /// WP4.1 (BL-28) — reward per kWh of free-energy charging in
-    /// OPPORTUNISTIC / *_FREE modes [€/kWh]. Must exceed the feed-in tariff
-    /// so consuming PV surplus beats exporting it.
+    /// OPPORTUNISTIC / *_FREE modes (default 0.10; must exceed the feed-in
+    /// tariff so consuming PV surplus beats exporting it).
     pub v_ev_free_charge_eur_kwh: f64,
-    /// WP4.4 (BL-07) — how slots beyond tariff coverage are priced.
-    /// HEURISTIC_FORECAST is a documented stub until Phase 5 (BL-14): it
-    /// behaves like LAST_KNOWN and says so in the plan warning.
+
+    /// WP4.4 (BL-07) — policy for slots beyond tariff coverage. One of
+    /// LAST_KNOWN, HEURISTIC_FORECAST (default; stub → LAST_KNOWN until
+    /// Phase 5 BL-14), DEFER_TO_FLEXIBLE, SAFE_AVERAGE.
     pub stale_rate_policy: crate::entities::design_vocabulary::StaleRatePolicy,
-    /// WP4.4 — SAFE_AVERAGE percentile over the known import rates (0.0–1.0,
-    /// nearest-rank; default 0.8 per REQUIREMENTS §3.2.1).
+
+    /// WP4.4 — SAFE_AVERAGE percentile over the known import rates
+    /// (0.0–1.0, nearest-rank; default 0.8).
     pub stale_rate_safe_pctl: f64,
-    /// WP6.3 (BL-09) — active peak-demand penalty rules. Empty = feature
-    /// disabled, planner behavior unchanged (default).
+
+    /// WP6.3 (BL-09) — active peak-demand penalty rules. Empty (default) =
+    /// feature disabled, planner behavior unchanged. Validated in
+    /// `Profile::validate` — see that method for the rules.
     pub penalty_rules: Vec<PenaltyRuleParams>,
 }
 
@@ -134,6 +290,13 @@ impl Default for PlannerParams {
             phase2_epsilon_eur: 0.02,
             solver_timeout_s: 60,
             phase2_solver_timeout_s: 15,
+            // GB-55: 30 s, spread over [0, 60 s] by the 100 % jitter. The cost is latency
+            // reacting to a new tariff, bounded at 60 s and still 5x sooner than the periodic
+            // replan (300 s) would pick it up. The benefit is de-correlation: 20 VENs uniform
+            // over 60 s is one every ~3 s, against solves mostly under 5 s. Enabled by default
+            // because the storm was measured (ven-17 and ven-19 waking at the same centisecond
+            // on one broadcast). The jitter reaches zero on purpose: a fleet-wide fixed delay
+            // moves the collision 30 s later instead of breaking it up. 0 reacts at once.
             rate_change_trigger_delay_s: 30,
             rate_change_trigger_jitter_pct: 100.0,
             mip_gap_target: 0.02,
@@ -386,7 +549,7 @@ pub fn replan_phase_offset_s(ven_name: &str, replan_interval_s: u64) -> u64 {
 /// break it up, and some VENs should still react at once.
 ///
 /// `base_s = 0` disables the feature and is **not** the shipped default; see
-/// `profile::defaults::default_rate_change_trigger_delay_s` for why 30 s / 100 %.
+/// `PlannerParams::default` for why 30 s / 100 %.
 ///
 /// The base is capped at `replan_interval_s / 2`, so the hold can never outlive the
 /// periodic replan that would make it redundant.
