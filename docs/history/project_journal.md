@@ -17266,3 +17266,17 @@ are still separate implementations, so R-146 stays open, re-scoped to FIX: the o
 the pass's `allocate`, with this test as the guard.
 
 **Issues.** Fixed: none (R-146's evidence step done, row re-scoped). Filed: none. Deferred: none.
+
+## A notification wait counts what the scenario raised before the wait began (fix/notification-baseline-at-scenario-start)
+
+**What.** The R-149/R-147 CI run reported `features/isolated/reactive_correction_notifications.feature:28` as
+flaky (failed, then passed its retry in 15 s). The failure was a test bug. `wait_for_new_notification` counts only
+notifications not in a baseline, and took that baseline at the scenario's first wait. In the failing run the
+3 kW inject raised "Reactive correction active" and "Reactive correction cleared" within 8 s, before the wait step
+began; both were in the baseline, so the wait timed out after 300 s on a feed that held them (the poll's last
+result shows both). The baseline is now read in `before_scenario` for every scenario with a notification wait
+(`record_notification_baseline`), before any of its steps, Background included, can raise one. The step keeps a
+fallback for a scenario the hook did not recognise. The other user, `ven_request_modes.feature` (budget
+shortfall), raises its notification in a `Given`, so it had the same exposure.
+
+**Issues.** Fixed: the flake (never filed). Filed: none. Deferred: none.

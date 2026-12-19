@@ -3887,3 +3887,10 @@ broker returns. The VEN's sim tick awaited the telemetry publish and would have 
 into a broker outage. `try_publish` returns an error instead; a sample replaced seconds later can be dropped. Await
 `publish` only on a task of its own whose pause harms nothing (the trace and plan bridges). Test:
 `fleet_telemetry::tests::telemetry_publish_does_not_wait_while_the_broker_is_unreachable`.
+
+## A test that waits for an edge reads its baseline before the action that raises it (2026-12-20)
+
+`wait_for_new_notification` took its "what is new" baseline when the first wait step ran. An action that raises its
+edge quickly (an inject that starts and clears a correction within seconds) then raised it into the baseline, and
+the wait timed out on a feed that held the very notification it waited for: a false failure that passes on retry,
+so it looks like load. The baseline belongs before the scenario's first step (`before_scenario`), not at the wait.

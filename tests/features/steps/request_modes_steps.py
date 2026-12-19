@@ -70,31 +70,42 @@ def step_wait_at_most_for_notification(context, seconds, text):
     wait_for_new_notification(context, text, timeout_s=seconds)
 
 
-def wait_for_new_notification(context, text, timeout_s):
-    # Only a notification raised from here on counts. The ring is cumulative and
-    # survives between scenarios, so matching against all of it lets a re-run
-    # "pass" in 0.1s on the previous run's notifications -- observed
-    # 2026-09-22: three consecutive 0.1s passes of a scenario that injects 3 kW
-    # and waits for two edges, none of which exercised anything.
-    #
-    # "New" cannot mean "a new id", though: the notifier deduplicates by
-    # `dedup_key`, so raising the same notification again increments `count` and
-    # advances `last_seen_at` on the *existing* entry. An id-based check was the
-    # first fix here and it turned the false pass into a false failure -- the
-    # edge fired, the ring said so, and the step never saw it. The fingerprint
-    # below is what actually changes when a notification is raised again.
-    def fingerprint(note):
-        return (note.get("id"), note.get("count"), note.get("last_seen_at"))
+def _notification_fingerprint(note):
+    # "New" cannot mean "a new id": the notifier deduplicates by `dedup_key`, so
+    # raising the same notification again increments `count` and advances
+    # `last_seen_at` on the *existing* entry. An id-based check was the first fix
+    # here and it turned a false pass into a false failure -- the edge fired, the
+    # ring said so, and the step never saw it. The fingerprint is what actually
+    # changes when a notification is raised again.
+    return (note.get("id"), note.get("count"), note.get("last_seen_at"))
 
-    # The baseline is the ring as it stood at the *scenario's* first wait, not
-    # at this step's: an edge raised between two waits (e.g. while a later step
-    # is still being sent) must still count for the wait that asks for it.
-    # Per-scenario scoping still cannot pass on an earlier scenario's
-    # notifications, which is the property that matters.
+
+def record_notification_baseline(context):
+    """The notification ring as it stands when the scenario starts (`before_scenario`).
+
+    Only a notification raised from here on counts for a wait. The ring is
+    cumulative and survives between scenarios, so matching against all of it lets
+    a re-run "pass" in 0.1s on the previous run's notifications (observed
+    2026-09-22). Taken at the scenario's start, not at its first wait: an edge the
+    scenario's own action raises before that wait begins must still count. Taking
+    it at the first wait failed `reactive_correction_notifications.feature`
+    (2026-12-19): the inject raised "active" and "cleared" within 8 s, before the
+    wait step ran, so both were in the baseline and the wait timed out on a feed
+    that held them.
+    """
+    r = ven_get("/notifications")
+    context.notification_baseline = (
+        {_notification_fingerprint(n) for n in r.json()} if r.ok else set()
+    )
+
+
+def wait_for_new_notification(context, text, timeout_s):
+    # The hook records the baseline for every scenario with a notification wait;
+    # this is the fallback for a scenario it did not recognise.
     if not hasattr(context, "notification_baseline"):
-        r = ven_get("/notifications")
-        context.notification_baseline = {fingerprint(n) for n in r.json()} if r.ok else set()
+        record_notification_baseline(context)
     before = context.notification_baseline
+    fingerprint = _notification_fingerprint
 
     def fetch():
         r = ven_get("/notifications")

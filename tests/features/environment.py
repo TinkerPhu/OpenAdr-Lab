@@ -206,6 +206,12 @@ def before_scenario(context, scenario):
     context._scenario_start_iso = datetime.utcnow().isoformat() + "Z"
     scenario_state.begin()
 
+    # A notification wait counts only what the scenario itself raises, so the ring is read
+    # before any of its steps (Background included) can raise one.
+    if any("user notification containing" in step.name for step in scenario.all_steps):
+        from features.steps.request_modes_steps import record_notification_baseline
+        record_notification_baseline(context)
+
     if _is_ui(scenario):
         if context._pw is None:
             from playwright.sync_api import sync_playwright
