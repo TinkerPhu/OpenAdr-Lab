@@ -39,6 +39,8 @@ sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio",
 # `test-util` lets a test run tokio's clock paused, so the fleet switch's spacing is
 # asserted in virtual time instead of slept through.
 tokio = { version = "1", features = ["full", "test-util"] }
+# `oneshot`: a route test sends one request through the router, no server (R-149).
+tower = { version = "0.5", features = ["util"] }
 
 # `ci`: the profile the E2E test images build with (tests/docker-compose.test.yml).
 # Only our own crates drop to opt-level 1 and build incrementally, so a source edit

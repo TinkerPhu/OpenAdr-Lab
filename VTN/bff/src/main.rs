@@ -13,6 +13,8 @@ mod fleet_store;
 mod recorder;
 mod routes;
 mod signal_workbench;
+#[cfg(test)]
+mod test_support;
 mod vtn_client;
 
 use axum::{

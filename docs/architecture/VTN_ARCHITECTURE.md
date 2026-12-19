@@ -160,7 +160,9 @@ well, for the per-VEN plan the Fleet page opens: `GET /api/fleet/vens/:ven/plan`
 stored payload of that VEN (`latest_plans_at`, the rows the sum reads). A VEN is absent past its
 plan's horizon, never zero. The telemetry, trace and plan writers share one batch loop
 (`fleet_store::batch_write_loop`). Tests: `fleet_plan.rs` (`mod tests`),
-`tests/features/fleet_plan_feed.feature`, `tests/features/fleet_objective_control.feature`.
+`tests/features/fleet_plan_feed.feature`, `tests/features/fleet_objective_control.feature`; the fleet
+routes' status codes and bodies through the router in `routes/fleet_tests.rs`, on a context with no VTN,
+store or broker behind it (`test_support::AppCtx::for_test`, commands recorded by `RecordedCommands`).
 
 Plans say what was intended; what owners *received* is read from the telemetry. Each VEN's snapshot
 carries every asset's declared `unserved_energy_kwh` and `stored_energy_kwh`

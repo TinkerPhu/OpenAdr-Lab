@@ -506,3 +506,7 @@ pub async fn get_ven_plan(
         )),
     }
 }
+
+#[cfg(test)]
+#[path = "fleet_tests.rs"]
+mod tests;
