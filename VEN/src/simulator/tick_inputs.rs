@@ -121,9 +121,9 @@ impl TickInputs {
             setpoints,
             pv_irradiance_override: None,
             // The smoothing time constant and the base-load EMA factor are
-            // not overrides: a tick always has them. These are the defaults
-            // every call site passed literally.
-            pv_tau_s: DEFAULT_PV_TAU_S,
+            // not overrides: a tick always has them. These are the sim inject's
+            // defaults, the ones the live tick runs with (R-158).
+            pv_tau_s: crate::entities::sim_inject::DEFAULT_PV_TAU_S,
             pv_generation_limit_override: None,
             pv_curtailment_source: PvCurtailmentSource::None,
             ambient_temp_c_override: None,
@@ -132,7 +132,7 @@ impl TickInputs {
             heater_target_c_override: None,
             heater_emergency_by_asset: HashMap::new(),
             base_load_kw_override: None,
-            base_load_alpha: DEFAULT_BASE_LOAD_ALPHA,
+            base_load_alpha: crate::entities::sim_inject::DEFAULT_BASE_LOAD_ALPHA,
             ev_plugged_override: None,
             ev_soc_target_override: None,
             ev_departure_by_asset: HashMap::new(),
@@ -141,8 +141,3 @@ impl TickInputs {
         }
     }
 }
-
-/// Behaviour-B PV smoothing time constant [s] when nothing overrides it.
-pub const DEFAULT_PV_TAU_S: f64 = 0.1;
-/// Behaviour-B base-load EMA decay factor when nothing overrides it.
-pub const DEFAULT_BASE_LOAD_ALPHA: f64 = 0.1;

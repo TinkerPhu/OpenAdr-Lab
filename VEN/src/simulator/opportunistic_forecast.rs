@@ -135,7 +135,7 @@ pub(crate) fn slot_decision(
         now,
         dt_s,
         pv_limit(None).limit_kw,
-        PreviewSettings::without_injects(),
+        PreviewSettings::from_inject(&no_injects),
         feeds,
     );
     let thermostat_kw = sim.thermostat_setpoints_kw(None);

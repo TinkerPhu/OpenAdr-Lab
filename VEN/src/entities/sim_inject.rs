@@ -3,12 +3,15 @@ use ts_rs::TS;
 
 /// Default manual-override decay time constant (seconds) — reproduces the
 /// pre-`pv-competence-consolidation` default exactly (old encoding: `pv_alpha=0.1`,
-/// reference step `300s`; `tau = -300 / ln(1 - 0.1) ≈ 2847.37`). Same value as
-/// `assets::pv::default_tau_s()` — duplicated as a literal rather than an inter-layer
-/// call (this is Domain, `assets::pv` is Infra; a `const fn` couldn't call `f64::ln`
-/// portably at the MSRV this crate targets), so both are pinned to worked examples in
-/// their own tests rather than trusted to silently agree.
+/// reference step `300s`; `tau = -300 / ln(1 - 0.1) ≈ 2847.37`, written as a literal because
+/// a `const` cannot call `f64::ln`; pinned to that formula by the test below). The one default:
+/// the live tick (through this inject), `TickInputs::new`, the opportunistic forecast and the
+/// PV array's own serde default (`assets::pv::default_tau_s`) all read it (R-158).
 pub(crate) const DEFAULT_PV_TAU_S: f64 = 2847.37;
+
+/// Default base-load EMA decay factor, the base load's counterpart of `DEFAULT_PV_TAU_S`: what
+/// the inject starts with and what a `null` in POST /sim/inject resets it to.
+pub(crate) const DEFAULT_BASE_LOAD_ALPHA: f64 = 0.1;
 
 /// Simulation injection state — set via POST /sim/inject.
 /// Three injection behaviours:
@@ -28,7 +31,7 @@ pub struct SimInjectState {
     /// behavior exactly (old encoding: `pv_alpha=0.1`, reference step `300s`).
     pub pv_tau_s: f64,
     pub base_load_kw: Option<f64>, // one-shot: offset stored in smoothing state, then cleared
-    pub base_load_alpha: f64,      // default 0.1
+    pub base_load_alpha: f64,      // default DEFAULT_BASE_LOAD_ALPHA
     // Behaviour C — frozen while active, snap to profile default on release
     pub ev_plugged: Option<bool>,
     pub ev_soc_target: Option<f64>,
@@ -61,7 +64,7 @@ impl Default for SimInjectState {
             pv_irradiance: None,
             pv_tau_s: DEFAULT_PV_TAU_S,
             base_load_kw: None,
-            base_load_alpha: 0.1,
+            base_load_alpha: DEFAULT_BASE_LOAD_ALPHA,
             ev_plugged: None,
             ev_soc_target: None,
             heater_setpoint_c: None,

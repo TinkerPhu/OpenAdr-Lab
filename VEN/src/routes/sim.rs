@@ -102,7 +102,8 @@ fn merge_inject(current: &mut SimInjectState, body: PostSimInjectBody) {
     merge!(ambient_temp_c);
     merge!(base_load_kw);
     if let Some(v) = body.base_load_alpha {
-        current.base_load_alpha = v.unwrap_or(0.1); // null resets to default
+        current.base_load_alpha =
+            v.unwrap_or(crate::entities::sim_inject::DEFAULT_BASE_LOAD_ALPHA); // null resets to default
     }
     merge!(grid_import_limit_kw);
     merge!(grid_export_limit_kw);

@@ -21,12 +21,10 @@ fn f64_infinity() -> f64 {
     f64::INFINITY
 }
 
-/// Default manual-override decay time constant (seconds) — chosen to reproduce the
-/// pre-`pv-competence-consolidation` default behavior exactly (old encoding:
-/// `pv_alpha=0.1`, reference step `300s`; `tau = -300 / ln(1 - 0.1)`), so existing
-/// profiles/sessions see no behavior change from this default alone.
+/// Default manual-override decay time constant (seconds): the sim inject's one default
+/// (`entities::sim_inject::DEFAULT_PV_TAU_S`), named here as the serde default of `tau_s`.
 fn default_tau_s() -> f64 {
-    -300.0 / (1.0_f64 - 0.1).ln()
+    crate::entities::sim_inject::DEFAULT_PV_TAU_S
 }
 
 /// The per-tick inputs `PvInverter::resolve_power_kw` needs, passed explicitly

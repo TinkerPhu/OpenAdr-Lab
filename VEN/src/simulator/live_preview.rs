@@ -30,16 +30,6 @@ impl PreviewSettings {
             base_load_alpha: inject.base_load_alpha,
         }
     }
-
-    /// The forecast's: nothing injected, the tick's default smoothing (`TickInputs::new`).
-    pub fn without_injects() -> Self {
-        Self {
-            pv_irradiance_override: None,
-            pv_tau_s: super::tick_inputs::DEFAULT_PV_TAU_S,
-            base_load_kw_override: None,
-            base_load_alpha: super::tick_inputs::DEFAULT_BASE_LOAD_ALPHA,
-        }
-    }
 }
 
 impl SimState {

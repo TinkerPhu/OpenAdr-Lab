@@ -178,6 +178,24 @@ fn a_scheduled_export_limit_curtails_pv_in_the_slots_it_covers() {
     );
 }
 
+/// R-158: an irradiance offset left by a released override fades in the forecast with the time
+/// constant the live tick uses (the sim inject's default), not almost at once.
+#[test]
+fn a_released_irradiance_offset_fades_in_the_forecast_as_it_does_live() {
+    let mut sim = sim_with(|p| matches!(p, AssetParams::Pv(_) | AssetParams::BaseLoad(_)));
+    sim.pv_smoothing.irradiance_offset = 0.2;
+    let grid = grid(2, |_| 2.0, 0.5);
+    let trace = opportunistic_forecast(sim, &grid, &site(&[], &no_requests));
+    let tau_s = crate::entities::sim_inject::SimInjectState::default().pv_tau_s;
+    let rated_kw = 5.0; // the test profile's "pv"
+    let expected_kw = 2.0 + rated_kw * 0.2 * (-1800.0 / tau_s).exp();
+    let pv_kw = -trace.net_kw_by_asset["pv"][0];
+    assert!(
+        (pv_kw - expected_kw).abs() < 1e-6,
+        "slot 0 PV {pv_kw}, expected {expected_kw}"
+    );
+}
+
 /// The forecast feeds PV as a measured reading, which the array takes over its own smoothing:
 /// what the forecast says it generates is exactly the plan's series.
 #[test]
