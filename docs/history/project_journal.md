@@ -17182,3 +17182,26 @@ opportunistic forecast's clone starts with zero base-load offsets too, not only 
 follow-up fixed for PV). `BaseLoadSmoothingState` moved to `simulator/base_load_smoothing.rs` (the file-size cap);
 `SimState::tick` shrank 157 to 153 lines. Tests (red first): the four named in `docs/architecture/asset_simulation.md`
 under "Forecasts carry the fading offset".
+
+## BFF routes under unit test; the sim tick no longer waits on the fleet broker (fix/r149-r147-handler-tests)
+
+**R-149 (BFF handlers untestable).** Every BFF handler takes the whole `AppCtx`, built only in `main`. A test-only
+`AppCtx::for_test` (`VTN/bff/src/test_support/`) builds one with nothing live behind it: the VTN client points at a
+closed loopback port (constructing it connects to nothing), no fleet store, no broker unless a test hands in a
+`RecordedCommands` publisher. `test_support::send` drives one request through `api_routes()` with
+`tower::ServiceExt::oneshot` (new dev-dependency `tower` 0.5, already in the tree through axum 0.7). Eight tests in
+`routes/fleet_tests.rs` pin what only E2E saw before: 503 without a broker or plan store; an accepted command
+published retained on the VEN's `command/objective` leaf; a release as an empty retained message; refusals as
+404/409/400 with nothing published; a malformed body as 422; a fleet switch as 202 naming the skipped VENs; a
+silent VEN's power as null, not zero.
+
+**R-147 (needs-evidence, now measured: a real bug).** The test it asked for publishes 64 telemetry samples to a
+broker nobody listens on, each with a 500 ms timeout. Sample 32 (the 33rd) timed out: rumqttc's event loop drains
+its 32-request queue only while connected, so `publish().await` waited for the broker to return, and the sim tick,
+which awaits the telemetry publish, would have stopped about 2.7 minutes into any fleet-broker outage. Fix: the
+telemetry publish uses `try_publish` (QoS 0, retained; a dropped sample is replaced five seconds later). The trace
+and plan publishes still await, deliberately: they run on bridge tasks of their own (`tasks::fleet_trace`,
+`tasks::fleet_plan`), which pause during an outage and deliver on reconnect, and the tick never waits on them.
+Learning in KEY_LEARNINGS.md.
+
+**Issues.** Fixed: R-149, R-147. Filed: none. Deferred: none.

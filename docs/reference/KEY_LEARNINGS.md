@@ -3878,3 +3878,12 @@ first `#[cfg(test)]` and so never saw a 157-line function placed after a test he
 measured a test module as production. A ratchet built on such a rule protects only what it can see, and its numbers look
 authoritative. Shared rules of the audits live in `ci/audits/rust_source.py`, with tests, and a new audit reads code
 through it.
+
+## rumqttc's `publish().await` waits while the broker is away; a caller that must not stall uses `try_publish` (R-147, 2026-12-19)
+
+The event loop drains the client's request queue only while it is connected. With the broker down the queue
+(capacity 32 here) fills, and from then on every `AsyncClient::publish(...).await` waits for a slot, i.e. until the
+broker returns. The VEN's sim tick awaited the telemetry publish and would have stopped about 32 samples (2.7 min)
+into a broker outage. `try_publish` returns an error instead; a sample replaced seconds later can be dropped. Await
+`publish` only on a task of its own whose pause harms nothing (the trace and plan bridges). Test:
+`fleet_telemetry::tests::telemetry_publish_does_not_wait_while_the_broker_is_unreachable`.

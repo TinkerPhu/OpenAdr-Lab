@@ -314,10 +314,15 @@ impl TelemetryPort for FleetMqttPublisher {
         // few seconds later, so redelivery would cost more than it is worth --
         // but a subscriber joining mid-stream should not have to wait for the
         // next tick to see anything.
+        //
+        // `try_`: the sim tick awaits this call, and while the broker is away
+        // the event loop drains nothing, so `publish` would wait for a free
+        // slot in the 32-request queue from the 33rd sample on and hold the
+        // tick until the broker came back (R-147, measured by
+        // `telemetry_publish_does_not_wait_while_the_broker_is_unreachable`).
         if let Err(e) = self
             .client
-            .publish(&topic, QoS::AtMostOnce, true, payload)
-            .await
+            .try_publish(&topic, QoS::AtMostOnce, true, payload)
         {
             // Debug, not warn: the publish queue filling while the broker is
             // away is the expected state of an offline VEN, and one line per
@@ -557,5 +562,45 @@ mod tests {
             latest.objective.as_ref().map(|o| o.objective),
             Some(PlannerObjective::Opportunistic)
         );
+    }
+
+    /// R-147: the sim tick awaits `publish_telemetry`, so a publish must not wait while the broker
+    /// is away. With nobody listening, rumqttc's event loop cannot drain its request queue (32
+    /// requests); a publish that awaited a slot there would hold the tick from the 33rd sample on.
+    #[tokio::test]
+    async fn telemetry_publish_does_not_wait_while_the_broker_is_unreachable() {
+        // A port nothing listens on: bind one, then let it go.
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let config = FleetMqttConfig {
+            broker: BrokerConfig {
+                host: "127.0.0.1".into(),
+                port,
+                username: None,
+                password: None,
+                root: "openadr-lab".into(),
+            },
+            topic_root: "openadr-lab/fleet/ven-7".into(),
+            client_id: "ven-fleet-r147".into(),
+            telemetry_every_s: 5,
+        };
+        let (publisher, _commands) = FleetMqttPublisher::spawn(config);
+        let snap =
+            crate::simulator::SimState::from_params(&[], chrono::Utc::now()).to_sim_snapshot();
+        for sample in 0..64 {
+            let publish = publisher.publish_telemetry(
+                crate::controller::telemetry_port::telemetry_body("ven-7", &snap),
+            );
+            assert!(
+                tokio::time::timeout(std::time::Duration::from_millis(500), publish)
+                    .await
+                    .is_ok(),
+                "sample {sample} waited for the broker"
+            );
+        }
+        assert!(!publisher.is_connected());
     }
 }
