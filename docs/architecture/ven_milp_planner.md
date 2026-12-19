@@ -23,7 +23,7 @@ Key source files:
 | Phase 1 solver | `VEN/src/controller/milp_planner/solver_phase1.rs` |
 | Phase 2 solver | `VEN/src/controller/milp_planner/solver_phase2.rs` |
 | Shared model skeleton | `VEN/src/controller/milp_planner/model_skeleton.rs` |
-| Plan translation | `VEN/src/controller/milp_planner/results.rs` |
+| Plan translation | `VEN/src/controller/milp_planner/results.rs` (`translate_to_plan` assembles `plan_slots`, `plan_warnings`, `plan_horizon`; `allocation`, the one pricing rule), `plan_economics.rs` (the summary, the cost breakdown and `slot_energy_cost_eur`, the one "what the grid flows cost" formula, which the forecast plan's `objective_eur` also uses) |
 | Planning loop | `VEN/src/tasks/planning.rs` |
 | Acceptance gate | `VEN/src/services/planning.rs` |
 | Config | `VEN/src/profile.rs` → `PlannerConfig` |
@@ -56,7 +56,7 @@ when a kind is named in `controller/milp_planner/` or `controller/milp_interacti
   forecast as fixed net power. Forecast participants get no allocation, no planned power, no
   place among the planned assets and no share of the malus; the plan's `pv_forecast_kw`,
   `pv_used_kw` and `baseline_kw` are their site totals, and `PlanTimeSlot::forecast_by_asset`
-  keeps each one's own forecast and used power (`results.rs::forecast_by_asset`), which the
+  keeps each one's own forecast and used power (`forecast_readback.rs::forecast_by_asset`), which the
   timeline and the forecast-accuracy samples read per asset. `build_milp_inputs` sums their forecasts
   into `generation_forecast_kw` and `load_forecast_kw`; nothing else in the planner holds a PV or
   base-load series.
