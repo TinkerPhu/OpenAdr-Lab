@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
-"""File-size cap audit for VEN/src/.
+"""File-size cap audit for every Rust crate of this project (R-157).
 
-Caps (per .claude/CLAUDE.md):
-  - VEN/src/tasks/  : 200 production lines
-  - VEN/src/ (rest) : 500 production lines
+Caps, in production lines per file (CAPS below; the most specific directory wins):
+  - VEN/src/tasks/  : 200 (the adapters' task loops stay thin)
+  - VEN/src/, VTN/bff/src/, lab-core/src/, lab-forecast/src/, forecaster/src/ : 500
+
+`openleadr-rs/` is not measured: it is the vendored upstream OpenADR library, maintained to upstream's
+conventions and changed here only through upstream PRs.
 
 "Production lines" = non-blank lines outside test code, as `rust_source` defines it
 (`production_lines` for `#[cfg(test)]` items, `is_test_path` for whole test files).
 
-ALLOWLIST holds files accepted as an exception to the 500-line cap: cohesive
-dispatch/glue code where a line-count-driven split would hurt navigability more
-than it helps (see docs/plans/review_items_resolution_strategy.md R4). Keep this
-list short and re-justify each entry there before adding to it.
+ALLOWLIST holds files accepted as an exception: cohesive dispatch/glue code where a line-count-driven
+split would hurt navigability more than it helps. It is empty; re-justify any entry in the debt register
+before adding it.
+
+  python ci/audits/audit_file_sizes.py      # from the repo root
 """
 import os
 import sys
@@ -19,84 +23,62 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from rust_source import is_test_path, production_lines  # noqa: E402
 
+CAPS = [
+    ("VEN/src/tasks", 200),
+    ("VEN/src", 500),
+    ("VTN/bff/src", 500),
+    ("lab-core/src", 500),
+    ("lab-forecast/src", 500),
+    ("forecaster/src", 500),
+]
+
 ALLOWLIST = set()
 
 
 def count_production_lines(path):
-    try:
-        with open(path, 'r', encoding='utf-8') as f:
-            lines = f.readlines()
-    except Exception as e:
-        print(f"SKIP {path}: {e}")
-        return 0
-    stripped = production_lines(lines)
-    prod_lines = sum(1 for l in stripped if l.strip() != '')
-    return prod_lines
+    with open(path, "r", encoding="utf-8") as f:
+        lines = f.readlines()
+    return sum(1 for line in production_lines(lines) if line.strip() != "")
 
 
-def audit_dir(base, cap, skip_test_paths=True):
-    """Return list of (path, line_count) exceeding cap, honoring ALLOWLIST."""
-    failures = []
-    if not os.path.isdir(base):
-        return failures
-    for root, dirs, files in os.walk(base):
-        for fn in files:
-            if not fn.endswith('.rs'):
-                continue
-            path = os.path.join(root, fn)
-            if skip_test_paths and is_test_path(path):
-                continue
-            if path in ALLOWLIST:
-                continue
-            n = count_production_lines(path)
-            if n > cap:
-                failures.append((path, n))
-    return failures
+def cap_for(rel):
+    """(directory, cap) of the most specific CAPS entry containing `rel`, or None."""
+    matches = [(d, c) for d, c in CAPS if rel.startswith(d + "/")]
+    return max(matches, key=lambda m: len(m[0])) if matches else None
+
+
+def failures(root="."):
+    """[(path, production lines, cap)] for every file over its cap, paths relative with '/'."""
+    out = []
+    seen = set()
+    for directory, _ in CAPS:
+        for base, _, names in os.walk(os.path.join(root, directory)):
+            for name in names:
+                if not name.endswith(".rs"):
+                    continue
+                rel = os.path.relpath(os.path.join(base, name), root).replace("\\", "/")
+                if rel in seen or is_test_path(rel) or rel in ALLOWLIST:
+                    continue
+                seen.add(rel)
+                _, cap = cap_for(rel)
+                n = count_production_lines(os.path.join(root, rel))
+                if n > cap:
+                    out.append((rel, n, cap))
+    return sorted(out)
 
 
 def main():
-    tasks_base = os.path.join('VEN', 'src', 'tasks')
-    src_base = os.path.join('VEN', 'src')
-    if not os.path.isdir(src_base):
-        print(f"No VEN/src directory found at {src_base}; skipping audit (0 files)")
-        sys.exit(0)
-
-    tasks_failures = audit_dir(tasks_base, 200)
-
-    # VEN/src/ cap applies to everything except tasks/ (which has its own, tighter
-    # cap and is checked separately above).
-    src_failures = []
-    for root, dirs, files in os.walk(src_base):
-        if os.path.commonpath([root, tasks_base]) == tasks_base or root.startswith(
-            tasks_base + os.sep
-        ):
-            continue
-        for fn in files:
-            if not fn.endswith('.rs'):
-                continue
-            path = os.path.join(root, fn)
-            if is_test_path(path) or path in ALLOWLIST:
-                continue
-            n = count_production_lines(path)
-            if n > 500:
-                src_failures.append((path, n))
-
-    failures = tasks_failures + src_failures
-    if failures:
+    bad = failures()
+    if bad:
         print("FILE SIZE AUDIT FAILED:")
-        for p, n in tasks_failures:
-            print(f"  {p}: {n} lines (cap: 200, VEN/src/tasks/)")
-        for p, n in src_failures:
-            print(f"  {p}: {n} lines (cap: 500, VEN/src/)")
+        for path, n, cap in bad:
+            print(f"  {path}: {n} lines (cap: {cap}, {cap_for(path)[0]}/)")
         sys.exit(2)
-    else:
-        print(
-            "FILE SIZE AUDIT PASSED: VEN/src/tasks/ <=200 and VEN/src/ (rest) <=500 "
-            "production lines (excluding #[cfg(test)] blocks, test-only paths, and "
-            "the documented allowlist)."
-        )
-        sys.exit(0)
+    dirs = ", ".join(f"{d}/ <={c}" for d, c in CAPS)
+    print(f"FILE SIZE AUDIT PASSED: {dirs} production lines (excluding #[cfg(test)] blocks, "
+          "test-only paths, and the documented allowlist).")
+    sys.exit(0)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

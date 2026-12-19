@@ -142,7 +142,7 @@ price change appears within minutes. Each VEN publishes the plan it has adopted
 (`openadr-lab/fleet/<ven>/plan`, a projection of `GET /plan`; `VEN/src/tasks/fleet_plan.rs`). The BFF
 (`VTN/bff/src/fleet_plan.rs`) stores every one in `lab_recorder.fleet_plan` for 7 days and answers
 `GET /api/fleet/plan?at=<instant>` (now by default): per VEN the latest plan adopted at or before `at`,
-resampled with `lab_core::time_series` and summed with `fleet_store::sum_over_grid`, as planned fleet
+resampled with `lab_core::time_series` and summed with `fleet_history::sum_over_grid`, as planned fleet
 import and export per grid point with `contributingVens`, the contributing plan ids, and the known VENs
 with no plan. "Now" and "an earlier instant" are one function, so the tariff editor's before/after
 comparison (`PlanComparison`) cannot add the two sides up differently; the publish instant is the
@@ -166,7 +166,7 @@ Plans say what was intended; what owners *received* is read from the telemetry. 
 carries every asset's declared `unserved_energy_kwh` and `stored_energy_kwh`
 (`VEN_ARCHITECTURE.md`, "Service level"), and `GET /api/fleet/service?from=&to=`
 (`VTN/bff/src/fleet_service.rs`) reduces the stored raw rows to one sample per VEN, asset and minute
-(`fleet_store::asset_samples`) and answers, per asset, per VEN and for the fleet, the unserved
+(`fleet_history::asset_samples`) and answers, per asset, per VEN and for the fleet, the unserved
 energy accrued (the sum of the increases of the level, so a departure, a comfort breach and a missed
 deadline are counted the same way and a dropped sample keeps the step) and the carry-over (last
 stored energy minus first). The report names no asset kind: a kind that declares the two figures is

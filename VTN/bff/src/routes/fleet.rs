@@ -15,7 +15,7 @@ use chrono::{DateTime, Duration, Utc};
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::fleet_store;
+use crate::fleet_history;
 use crate::AppCtx;
 
 /// How wide a bucket a historical query gets when it does not say.
@@ -125,7 +125,7 @@ pub async fn fleet_service(
             Json(json!({"error": "fleet telemetry store is not connected"})),
         ));
     };
-    let rows = fleet_store::asset_samples(&pool, q.from, to, now)
+    let rows = fleet_history::asset_samples(&pool, q.from, to, now)
         .await
         .map_err(|e| {
             tracing::warn!(error = %e, "fleet service query failed");
@@ -212,7 +212,7 @@ async fn history(
         ));
     };
 
-    let (source, series) = fleet_store::power_series(&pool, from, to, step, now)
+    let (source, series) = fleet_history::power_series(&pool, from, to, step, now)
         .await
         .map_err(|e| {
             tracing::warn!(error = %e, "fleet power query failed");
@@ -234,7 +234,7 @@ async fn history(
         })
         .collect();
 
-    let fleet: Vec<_> = fleet_store::sum_over_grid(&series)
+    let fleet: Vec<_> = fleet_history::sum_over_grid(&series)
         .into_iter()
         .map(|(ts, sum, n)| json!({"ts": ts, "netPowerKw": sum, "contributingVens": n}))
         .collect();

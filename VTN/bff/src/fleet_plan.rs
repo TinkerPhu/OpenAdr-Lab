@@ -8,7 +8,7 @@
 //! function below, so a before/after comparison cannot disagree with itself about how plans are
 //! added up. The adding up is the fleet power chart's: each plan becomes a step series (a planned
 //! kW holds for its slot), resampled onto an epoch-aligned grid by `lab_core::time_series`, and
-//! summed with `fleet_store::sum_over_grid`, which counts how many VENs each total is built from
+//! summed with `fleet_history::sum_over_grid`, which counts how many VENs each total is built from
 //! and treats a VEN with nothing planned for a slot as absent, never as zero.
 
 use anyhow::Result;
@@ -19,7 +19,7 @@ use serde_json::Value;
 use sqlx::PgPool;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::fleet_store::sum_over_grid;
+use crate::fleet_history::sum_over_grid;
 
 /// How long a stored plan is kept. The comparison it serves looks back minutes to hours, and a
 /// plan is large (a slot per few minutes over the horizon), so this is days, not the decisions'

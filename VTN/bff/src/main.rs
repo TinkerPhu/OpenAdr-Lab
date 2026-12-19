@@ -4,6 +4,7 @@ mod db;
 mod error;
 mod fleet;
 mod fleet_command;
+mod fleet_history;
 mod fleet_plan;
 mod fleet_reactions;
 mod fleet_service;

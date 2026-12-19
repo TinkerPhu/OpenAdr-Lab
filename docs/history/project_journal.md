@@ -17142,3 +17142,23 @@ from a 2.0 kW series). Not checked: whether the base load's smoothing offset has
 change here.
 
 **Correction.** The R-156 entry above says 33 default functions were deleted; it was 32.
+
+## R-157: the file-size cap covers every Rust crate (refactor/r157-file-cap-all-crates)
+
+**What.** `ci/audits/audit_file_sizes.py` capped only `VEN/src` (500 production lines, 200 under `tasks/`). It is now
+one table of caps, the most specific directory winning: `VEN/src/tasks` 200; `VEN/src`, `VTN/bff/src`,
+`lab-core/src`, `lab-forecast/src` and `forecaster/src` 500. `openleadr-rs` stays unmeasured: it is the vendored
+upstream library, changed only through upstream PRs. The allowlist stays empty. New tests:
+`ci/audits/test_audit_file_sizes.py`.
+
+**The one file over.** `VTN/bff/src/fleet_store.rs` (637 production lines) wrote the fleet's telemetry and answered
+history queries. The query half (`source_for`, `power_series`, `asset_samples`, `group_and_resample`,
+`sum_over_grid` and their tests) is now `fleet_history.rs`; `fleet_store.rs` keeps the writer (schema, batched
+inserts, retention). No behaviour changed; the BFF's 100 unit tests pass unchanged.
+
+**Not split, against the decision's wording.** The user decided (2026-12-17) to split `fleet_store.rs` and
+`routes/fleet.rs`, on my figure of 508 lines for the latter. By the audit's own count (non-blank, tests excluded) it
+is 468, under the cap, so it stays whole; the 508 had counted lines the audit does not.
+
+**Deferred.** R-149 (BFF handlers cannot be unit-tested without a test `AppCtx`): touched only by a module
+declaration and three function paths here.
