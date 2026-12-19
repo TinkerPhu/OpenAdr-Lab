@@ -17123,12 +17123,22 @@ byte-identical, so the UI is untouched. Test: `create_user_request_params_reads_
 compile). Duplication cluster `controller/user_request.rs|routes/hems/sessions.rs`: 6 windows to 0.
 
 **R-158.** The default PV smoothing time constant was 2847.37 s in the sim inject (what the live tick runs with) and
-in `assets::pv`, but 0.1 s in `TickInputs::new`, which the opportunistic forecast ran with: after a released
-irradiance override the live tick faded the offset over ~47 min, the forecast in one step. `entities::sim_inject`
+in `assets::pv`, but 0.1 s in `TickInputs::new`, which the opportunistic forecast ran with. `entities::sim_inject`
 now holds the one `DEFAULT_PV_TAU_S` and a new `DEFAULT_BASE_LOAD_ALPHA` (the base-load EMA factor had four literal
 copies of 0.1); `TickInputs::new`, the forecast's preview settings (`PreviewSettings::without_injects` is gone; it
 reads `from_inject` of the default inject), the PV array's serde default and POST /sim/inject's reset read them.
-Test: `a_released_irradiance_offset_fades_in_the_forecast_as_it_does_live` (red first: 2.0 kW instead of 2.53). No
-existing test depended on the 0.1 s.
+
+*Issue: the 0.1 s was doing a job nobody had written down.* The first version of this branch read the 0.1 s as a bug
+("the forecast drops a live offset at once") and asserted the opposite in a unit test. CI went red on
+`ven_opportunistic_objective.feature` ("A PV surplus is absorbed by the ranked assets", twice): the battery
+discharged under a 5 kW PV surplus. The PV series the forecast is fed is the array's own forecast
+(`PvInverter::uncurtailed_power_kw_at`), which already carries a live offset fading with the live time constant; the
+forecast's sim clone, fed that series as a measured reading, added its own offset on top. With 0.1 s the clone's
+offset vanished in the first step, so it was counted once; with the real default it was counted twice, a negative
+offset left by an earlier "no PV" scenario put the plan's PV below its forecast, and the live tick read that as plan
+curtailment. The forecast now zeroes the clone's PV offset explicitly (`opportunistic_forecast`), and
+`a_live_irradiance_offset_is_not_counted_twice_in_the_forecast` pins it (red without the line: 1.20 kW of forecast PV
+from a 2.0 kW series). Not checked: whether the base load's smoothing offset has the same shape; its factor did not
+change here.
 
 **Correction.** The R-156 entry above says 33 default functions were deleted; it was 32.

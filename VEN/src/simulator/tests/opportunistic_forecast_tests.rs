@@ -178,22 +178,19 @@ fn a_scheduled_export_limit_curtails_pv_in_the_slots_it_covers() {
     );
 }
 
-/// R-158: an irradiance offset left by a released override fades in the forecast with the time
-/// constant the live tick uses (the sim inject's default), not almost at once.
+/// A live irradiance offset is already in the PV series the forecast is fed (the array's own
+/// forecast fades it with the live time constant), so the forecast's PV is that series and the
+/// offset is not added a second time. Counted twice, a negative offset left by an earlier "no PV"
+/// put the plan's PV below its forecast, which the live tick reads as plan curtailment.
 #[test]
-fn a_released_irradiance_offset_fades_in_the_forecast_as_it_does_live() {
+fn a_live_irradiance_offset_is_not_counted_twice_in_the_forecast() {
     let mut sim = sim_with(|p| matches!(p, AssetParams::Pv(_) | AssetParams::BaseLoad(_)));
-    sim.pv_smoothing.irradiance_offset = 0.2;
-    let grid = grid(2, |_| 2.0, 0.5);
+    sim.pv_smoothing.irradiance_offset = -0.3;
+    let series = [2.0, 2.5, 3.0];
+    let grid = grid(series.len(), |t| series[t], 0.5);
     let trace = opportunistic_forecast(sim, &grid, &site(&[], &no_requests));
-    let tau_s = crate::entities::sim_inject::SimInjectState::default().pv_tau_s;
-    let rated_kw = 5.0; // the test profile's "pv"
-    let expected_kw = 2.0 + rated_kw * 0.2 * (-1800.0 / tau_s).exp();
-    let pv_kw = -trace.net_kw_by_asset["pv"][0];
-    assert!(
-        (pv_kw - expected_kw).abs() < 1e-6,
-        "slot 0 PV {pv_kw}, expected {expected_kw}"
-    );
+    let pv: Vec<f64> = trace.net_kw_by_asset["pv"].iter().map(|kw| -kw).collect();
+    assert_eq!(pv, series.to_vec());
 }
 
 /// The forecast feeds PV as a measured reading, which the array takes over its own smoothing:
