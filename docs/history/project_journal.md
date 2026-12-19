@@ -17251,3 +17251,18 @@ lane stops the suite under its limit (red first: 6 failures before the change).
 the full tier, and the decision named the three suites.
 
 **Issues.** Fixed: R-127. Filed: none. Deferred: none.
+
+## The two EV-surplus answers agree (test/r146-ev-surplus-equivalence)
+
+**What.** R-146's first step: `controller/arbiter/tests/ev_surplus_equivalence_tests.rs` puts the planning mode's
+surplus overlay (`apply_ev_lever_opportunistic`) and the opportunistic pass (`opportunistic_pass`) on the same
+snapshots, built from real assets, and compares the EV's setpoint. Thirteen cases: plugged or unplugged, below or
+at target, a surplus under the 0.1 kW dead band, under the 1.4 kW minimum rate, at it, at 3 kW, at the 7.4 kW
+maximum and above it, with a battery or a heater beside the EV, and with the EV already charging at 2 kW.
+
+**Result.** They agree in every case. The user had decided (2026-12-19) that differences would be recorded for
+them to judge, not changed; there are none to record. The test now asserts agreement and pins the values. The two
+are still separate implementations, so R-146 stays open, re-scoped to FIX: the overlay takes each EV's share through
+the pass's `allocate`, with this test as the guard.
+
+**Issues.** Fixed: none (R-146's evidence step done, row re-scoped). Filed: none. Deferred: none.

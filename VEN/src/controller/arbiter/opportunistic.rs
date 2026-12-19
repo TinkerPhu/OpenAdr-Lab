@@ -303,3 +303,7 @@ fn allocate(snap: &AssetSnapshot, base_kw: f64, balance_kw: f64) -> (f64, f64) {
 #[cfg(test)]
 #[path = "tests/opportunistic_tests.rs"]
 mod opportunistic_tests;
+
+#[cfg(test)]
+#[path = "tests/ev_surplus_equivalence_tests.rs"]
+mod ev_surplus_equivalence_tests;
