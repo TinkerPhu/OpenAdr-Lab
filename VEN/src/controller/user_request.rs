@@ -3,10 +3,8 @@
 /// Validates the request, resolves target energy from asset state, and
 /// produces a UserRequest that links to an EvSession or HeaterTarget.
 ///
-/// R-25: the HTTP DTO for POST /user-requests (`CreateUserRequestBody` et al.,
-/// with `#[derive(Deserialize)]`) lives in `routes::hems::sessions` — this
-/// module only knows the domain-shaped params below, converted from the DTO
-/// at the routes boundary.
+/// Its params are POST /user-requests' body itself (R-154): the route deserializes the JSON
+/// straight into `CreateUserRequestParams`, so the request's fields are declared once.
 use crate::entities::asset::ComfortRate;
 use crate::entities::asset_params::AssetRequestSlice;
 use crate::entities::design_vocabulary::UserRequestMode;
@@ -15,11 +13,13 @@ use crate::entities::user_request::{RequestDeadline, UserRequest, UserRequestSta
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-/// Domain params for creating a UserRequest — the DTO-free counterpart of
-/// POST /user-requests's body.
-#[derive(Debug)]
+/// POST /user-requests' body, read straight from the JSON the UI sends (R-154: there is no
+/// separate HTTP DTO). The UI's TypeScript type keeps its name, `CreateUserRequestBody`.
+#[derive(Debug, serde::Deserialize, ts_rs::TS)]
+#[ts(rename = "CreateUserRequestBody", optional_fields = nullable)]
 pub struct CreateUserRequestParams {
     pub asset_id: String,
+    #[serde(rename = "target_soc")]
     pub target_soc_frac: Option<f64>,
     pub target_energy_kwh: Option<f64>,
     pub desired_power_kw: Option<f64>,
@@ -34,11 +34,12 @@ pub struct CreateUserRequestParams {
     pub power_kw: Option<f64>,
     pub duration_min: Option<u32>,
     pub earliest_start: Option<DateTime<Utc>>,
-    /// EV only: distance expected after this session's departure [km]. Absent means
-    /// the user did not say, and the EV's own default fills it visibly.
+    /// EV only: km expected after this session's departure. Absent = use the EV's
+    /// own default, and say so in the plan rather than substituting silently.
     pub expected_trip_distance_km: Option<f64>,
-    /// EV only: when the vehicle is expected back from that trip. Paired with the
-    /// distance above - both or neither.
+    /// EV only: when the car is expected back from that trip. Paired with the
+    /// distance above; a half-stated estimate is refused rather than completed by a
+    /// guess.
     pub expected_return_time: Option<DateTime<Utc>>,
     pub latest_end: Option<DateTime<Utc>>,
     // ── Per-device overrides (Plan D) ────────────────────────────────────────
@@ -46,12 +47,19 @@ pub struct CreateUserRequestParams {
     pub target_temp_c: Option<f64>,
     // ── Request mode (BL-28) — omitted = BY_DEADLINE (legacy behaviour) ─────
     pub mode: Option<UserRequestMode>,
-    /// EV only: the queued sessions this submission intends to displace. `None` =
-    /// displace nothing, so a clash is refused (`ev-session-conflict-resolution`).
+    /// EV only: the queued sessions this submission intends to displace.
+    ///
+    /// Absent means "displace nothing" — a clash is then refused, which is the
+    /// default and the safe answer. Present, it must name exactly the sessions the
+    /// candidate clashes with, so the confirmation refers to the plans the user was
+    /// actually shown rather than to whatever happens to clash when the server gets
+    /// around to it (`ev-session-conflict-resolution`).
+    #[serde(default)]
     pub replace_session_ids: Option<Vec<uuid::Uuid>>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, serde::Deserialize, ts_rs::TS)]
+#[ts(rename = "RequestDeadlineInput", optional_fields = nullable)]
 pub struct RequestDeadlineParams {
     pub latest_end: DateTime<Utc>,
     pub max_total_cost_eur: Option<f64>,
@@ -59,7 +67,8 @@ pub struct RequestDeadlineParams {
     pub min_completion: Option<f64>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, serde::Deserialize, ts_rs::TS)]
+#[ts(rename = "ComfortRateInput", optional_fields = nullable)]
 pub struct ComfortRateParams {
     pub fill: f64,
     pub bid: f64,
@@ -307,6 +316,38 @@ mod tests {
     use crate::entities::asset::CompletionPolicy;
     use crate::entities::asset_params::AssetRequestSlice;
     use chrono::TimeZone;
+
+    /// R-154: POST /user-requests' JSON reads straight into the params: the wire name
+    /// `target_soc` lands in `target_soc_frac`, nested deadlines and comfort rates read, and
+    /// every option the UI leaves out is `None`.
+    #[test]
+    fn create_user_request_params_reads_the_ui_body() {
+        let body: CreateUserRequestParams = serde_json::from_str(
+            r#"{
+                "asset_id": "ev",
+                "target_soc": 0.8,
+                "deadlines": [{"latest_end": "2026-08-15T18:00:00Z", "max_total_cost_eur": 4.5}],
+                "comfort_rates": [{"fill": 0.5, "bid": 0.3, "co2": null}]
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(body.asset_id, "ev");
+        assert_eq!(body.target_soc_frac, Some(0.8));
+        assert_eq!(
+            body.deadlines[0].latest_end,
+            Utc.with_ymd_and_hms(2026, 8, 15, 18, 0, 0).unwrap()
+        );
+        assert_eq!(body.deadlines[0].max_total_cost_eur, Some(4.5));
+        assert_eq!(body.deadlines[0].min_completion, None);
+        let rates = body.comfort_rates.as_ref().unwrap();
+        assert_eq!(
+            (rates[0].fill, rates[0].bid, rates[0].co2),
+            (0.5, 0.3, None)
+        );
+        assert_eq!(body.mode, None);
+        assert_eq!(body.replace_session_ids, None);
+        assert_eq!(body.expected_return_time, None);
+    }
 
     fn now() -> DateTime<Utc> {
         Utc.with_ymd_and_hms(2026, 8, 15, 12, 0, 0).unwrap()

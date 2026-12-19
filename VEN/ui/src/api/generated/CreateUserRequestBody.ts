@@ -4,9 +4,8 @@ import type { RequestDeadlineInput } from "./RequestDeadlineInput";
 import type { UserRequestMode } from "./UserRequestMode";
 
 /**
- * R-25: HTTP DTO for POST /user-requests — owned by the routes layer.
- * Converts into the domain-owned `CreateUserRequestParams` before crossing
- * into `controller::user_request`/`services::user_request`.
+ * POST /user-requests' body, read straight from the JSON the UI sends (R-154: there is no
+ * separate HTTP DTO). The UI's TypeScript type keeps its name, `CreateUserRequestBody`.
  */
 export type CreateUserRequestBody = { asset_id: string, target_soc?: number | null, target_energy_kwh?: number | null, desired_power_kw?: number | null, deadlines: Array<RequestDeadlineInput>, completion_policy?: string | null, comfort_rates?: Array<ComfortRateInput> | null, budget_eur?: number | null, interruptible?: boolean | null, tolerance_min?: number | null, power_kw?: number | null, duration_min?: number | null, earliest_start?: string | null, 
 /**

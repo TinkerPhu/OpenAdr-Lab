@@ -17110,3 +17110,25 @@ two `{:#?}` dumps compared: identical (one-off check, not committed). New tests:
 `planner_config_reads_a_setting_into_the_params`, `planner_config_reads_an_integer_into_a_float_setting` (an
 integer such as `pen_imp_eur_kwh: 5000` still reads through `flatten`). The duplicated cluster
 `entities/planner_params.rs|profile/planner.rs` fell from 27 windows to 0; baseline re-recorded.
+## R-154 and R-158: one request body, one smoothing default (refactor/r154-r158-one-declaration)
+
+**R-154.** POST /user-requests' body was declared twice, field for field: `CreateUserRequestBody`,
+`RequestDeadlineInput` and `ComfortRateInput` in `routes/hems/sessions.rs` (the R-25 HTTP DTO), and
+`CreateUserRequestParams`, `RequestDeadlineParams` and `ComfortRateParams` in `controller/user_request.rs`, joined
+by three `From` impls; the doc comments had already drifted (`expected_return_time`). The user decided (2026-12-17)
+on one struct: the controller's params now derive `Deserialize` and `TS`, keep the wire name `target_soc`
+(`serde(rename)`) and the UI type names (`ts(rename = "CreateUserRequestBody")` and the two nested ones), and the
+route deserializes straight into them. The regenerated UI types differ only in a doc comment; every TypeScript type is
+byte-identical, so the UI is untouched. Test: `create_user_request_params_reads_the_ui_body` (red first: did not
+compile). Duplication cluster `controller/user_request.rs|routes/hems/sessions.rs`: 6 windows to 0.
+
+**R-158.** The default PV smoothing time constant was 2847.37 s in the sim inject (what the live tick runs with) and
+in `assets::pv`, but 0.1 s in `TickInputs::new`, which the opportunistic forecast ran with: after a released
+irradiance override the live tick faded the offset over ~47 min, the forecast in one step. `entities::sim_inject`
+now holds the one `DEFAULT_PV_TAU_S` and a new `DEFAULT_BASE_LOAD_ALPHA` (the base-load EMA factor had four literal
+copies of 0.1); `TickInputs::new`, the forecast's preview settings (`PreviewSettings::without_injects` is gone; it
+reads `from_inject` of the default inject), the PV array's serde default and POST /sim/inject's reset read them.
+Test: `a_released_irradiance_offset_fades_in_the_forecast_as_it_does_live` (red first: 2.0 kW instead of 2.53). No
+existing test depended on the 0.1 s.
+
+**Correction.** The R-156 entry above says 33 default functions were deleted; it was 32.

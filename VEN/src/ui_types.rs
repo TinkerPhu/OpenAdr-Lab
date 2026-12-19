@@ -75,7 +75,7 @@ ui_types![
     crate::entities::history::EventReceived,
     crate::entities::history::ReportSent,
     // Request bodies the UI sends (increment 5)
-    crate::routes::hems::CreateUserRequestBody,
+    crate::controller::user_request::CreateUserRequestParams,
     crate::routes::hems::UpdateEvSettingsBody,
     crate::routes::hems::UpdateArbiterSettingsBody,
     crate::routes::hems::CreateBaselineOverrideBody,
