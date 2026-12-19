@@ -11,11 +11,11 @@
 //! is plugged, as it does live). One evaluation per slot. Reads only
 //! what it is given: it never touches live state, and owns no rule of its own.
 //!
-//! The clone starts without a PV irradiance offset: the PV series it is fed is the array's own
-//! forecast (`PvInverter::uncurtailed_power_kw_at`), which already carries a live offset fading
-//! with the live time constant, and the array adds its offset to a measured reading. Keeping the
-//! clone's offset would count it twice, and the plan's PV below its forecast reads to the live
-//! tick as plan curtailment.
+//! The clone starts without override offsets: the PV and base-load series it is fed are those
+//! assets' own forecasts (`PvInverter::uncurtailed_power_kw_at`, `BaseLoad::forecast_kw_at`),
+//! which already carry a live offset fading as the live tick fades it, and each asset adds its
+//! offset to a measured reading. Keeping the clone's offsets would count them twice (and the
+//! plan's PV below its forecast reads to the live tick as plan curtailment).
 
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
@@ -61,6 +61,9 @@ pub fn opportunistic_forecast(
     site: &ForecastSite,
 ) -> ForecastTrace {
     sim.pv_smoothing.irradiance_offset = 0.0;
+    for smoothing in sim.base_load_smoothing.values_mut() {
+        smoothing.load_offset_kw = 0.0;
+    }
     let n = grid.slot_start.len();
     let mut trace = ForecastTrace::default();
     let mut limit_incumbent: Option<String> = None;

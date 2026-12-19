@@ -89,12 +89,20 @@ impl PvInverter {
             return self.uncurtailed_power_kw(&self.live_power_inputs());
         }
         let dc_potential_kw = match &self.weather_forecast {
+            // A released override's offset fades on top of the weather forecast exactly as the
+            // live tick adds it to a weather reading (`uncurtailed_power_kw`).
             Some(series) if !series.is_empty() => {
-                crate::entities::solar::weather_pv_kw_for_slots(series, &[ts])
+                let weather_kw = crate::entities::solar::weather_pv_kw_for_slots(series, &[ts])
                     .first()
                     .copied()
                     .unwrap_or(0.0)
-                    .max(0.0)
+                    .max(0.0);
+                let decayed = crate::simulator::pv_smoothing::decayed_offset(
+                    self.irradiance_offset,
+                    elapsed_s,
+                    self.tau_s,
+                );
+                (weather_kw + decayed * self.rated_kw).max(0.0)
             }
             _ => {
                 let natural = Self::natural_irradiance_at(ts);

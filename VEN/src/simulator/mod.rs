@@ -1,4 +1,5 @@
 mod base_load_preview;
+mod base_load_smoothing;
 pub mod capacity_headroom;
 pub mod energy;
 pub mod forecast;
@@ -28,75 +29,13 @@ use crate::assets::{
     ShiftableLoadAsset, TickOverrides,
 };
 use crate::entities::asset_params::AssetParams;
+pub use base_load_smoothing::BaseLoadSmoothingState;
 use energy::EnergyCounter;
 pub use handle::SimHandle;
 pub use live_preview::PreviewSettings;
 pub use pv_smoothing::PvSmoothingState;
 pub use tick_inputs::AssetTickFeeds;
 pub use tick_inputs::TickInputs;
-
-/// Tracks the user-induced base load perturbation between ticks.
-///
-/// While the user drags the base load slider, the offset is set to
-/// `slider_value − baseline_kw_profile`. After release the offset decays
-/// exponentially (EMA with factor `base_load_alpha`) until it reaches zero.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct BaseLoadSmoothingState {
-    /// Perturbation above (or below) the profile baseline (kW). Zero = no override.
-    pub load_offset_kw: f64,
-}
-
-impl BaseLoadSmoothingState {
-    /// Alpha decay factor shared by all Behaviour B controls. Converts per-plan-step
-    /// alpha (one step = 300 s) to a per-tick factor so the offset reaches
-    /// (1−alpha) × original after exactly one plan step, matching the forecast
-    /// formula exp(−t/tau_s).
-    const PLAN_STEP_S: f64 = 300.0;
-
-    /// Apply this tick's forced value (if any) or decay the offset, returning the
-    /// resulting baseline (kW, never negative). Mirrors `PvSmoothingState::update`.
-    pub fn update(
-        &mut self,
-        forced_kw: Option<f64>,
-        natural_base_kw: f64,
-        dt_s: f64,
-        base_load_alpha: f64,
-    ) -> f64 {
-        self.load_offset_kw =
-            self.next_offset_kw(forced_kw, natural_base_kw, dt_s, base_load_alpha);
-        Self::baseline_kw(natural_base_kw, self.load_offset_kw)
-    }
-
-    /// Combine the natural load with a resolved offset. Trivial, but shared with
-    /// `SimState::peek_base_load_kw` on purpose: a missing clamp in one of two
-    /// hand-copied implementations is exactly the bug this change was fixing on
-    /// the PV side (see `PvInverter::resolve_power_kw`).
-    pub fn baseline_kw(natural_base_kw: f64, offset_kw: f64) -> f64 {
-        (natural_base_kw + offset_kw).max(0.0)
-    }
-
-    /// Pure counterpart of `update` — see `PvSmoothingState::next_offset` for why
-    /// the pure/mutating split exists (`peek_base_load_kw` previews a tick without
-    /// advancing state).
-    pub fn next_offset_kw(
-        &self,
-        forced_kw: Option<f64>,
-        natural_base_kw: f64,
-        dt_s: f64,
-        base_load_alpha: f64,
-    ) -> f64 {
-        if let Some(forced_kw) = forced_kw {
-            return forced_kw - natural_base_kw;
-        }
-        let per_tick_factor = (1.0 - base_load_alpha).powf(dt_s / Self::PLAN_STEP_S);
-        let decayed = self.load_offset_kw * per_tick_factor;
-        if decayed.abs() < 0.005 {
-            0.0
-        } else {
-            decayed
-        }
-    }
-}
 
 impl AssetEntry {
     /// A roster entry as it is when first added: nothing drawn yet, an empty energy counter
@@ -396,6 +335,8 @@ impl SimState {
             base_load_baseline_kw: None,
             base_load_heuristic: None,
             base_load_received: None,
+            base_load_offset_kw: 0.0,
+            base_load_alpha,
             ev_plugged_override,
             ev_soc_target_override,
             ev_departure_time: None,
@@ -440,20 +381,17 @@ impl SimState {
             tick_overrides.base_load_measured_kw = measured_kw;
             tick_overrides.base_load_heuristic = feeds.heuristic.get(id).cloned();
             tick_overrides.base_load_received = feeds.base_load_received.get(id).cloned();
-            tick_overrides.base_load_baseline_kw =
-                cfg.as_any().downcast_ref::<BaseLoad>().map(|bl| {
-                    let natural_base_kw =
-                        bl.natural_base_kw(measured_kw, feeds.heuristic_kw(id, now), now);
-                    self.base_load_smoothing
-                        .entry(entry.id.clone())
-                        .or_default()
-                        .update(
-                            base_load_kw_override,
-                            natural_base_kw,
-                            dt_s,
-                            base_load_alpha,
-                        )
-                });
+            let base_load = cfg.as_any().downcast_ref::<BaseLoad>().map(|bl| {
+                let natural_kw = bl.natural_base_kw(measured_kw, feeds.heuristic_kw(id, now), now);
+                let smoothing = self
+                    .base_load_smoothing
+                    .entry(entry.id.clone())
+                    .or_default();
+                let kw = smoothing.update(base_load_kw_override, natural_kw, dt_s, base_load_alpha);
+                (kw, smoothing.load_offset_kw)
+            });
+            tick_overrides.base_load_baseline_kw = base_load.map(|(kw, _)| kw);
+            tick_overrides.base_load_offset_kw = base_load.map_or(0.0, |(_, offset_kw)| offset_kw);
             if let Some(overridable) = cfg.as_tick_overridable() {
                 overridable.apply_tick_overrides(&mut entry.state, &tick_overrides);
             }

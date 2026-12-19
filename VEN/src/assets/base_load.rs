@@ -116,6 +116,22 @@ pub struct BaseLoad {
     /// this asset's). `None` until a record exists. NOT from YAML, not persisted.
     #[serde(skip)]
     observed_window: Option<LoadWindowStats>,
+    /// A released slider override's offset from the natural load (kW), as the sim's smoothing
+    /// resolved it this tick, and the EMA factor it decays with (per 300 s plan step). Handed in
+    /// each tick (`TickOverrides`) so `forecast_kw_at` fades it as the live tick will. NOT from
+    /// YAML, not persisted.
+    #[serde(skip)]
+    pub load_offset_kw: f64,
+    #[serde(skip, default = "default_load_alpha")]
+    pub load_alpha: f64,
+    /// When `load_offset_kw` was handed in (the tick's `now`), the instant its fade is measured
+    /// from, like `PvInverter.live_inputs_at`. `None` before the first tick. NOT persisted.
+    #[serde(skip)]
+    pub offset_at: Option<DateTime<Utc>>,
+}
+
+fn default_load_alpha() -> f64 {
+    crate::entities::sim_inject::DEFAULT_BASE_LOAD_ALPHA
 }
 
 /// BaseLoad mutable state.
@@ -140,6 +156,9 @@ impl BaseLoad {
             heuristic: None,
             received_series: None,
             observed_window: None,
+            load_offset_kw: 0.0,
+            load_alpha: default_load_alpha(),
+            offset_at: None,
         }
     }
 
@@ -262,17 +281,25 @@ impl BaseLoad {
 
     pub fn reset(&self, _state: &mut BaseLoadState, _values: HashMap<String, f64>) {}
 
-    /// `base-load-competence-consolidation`: the learned heuristic when
-    /// present, else the static configured baseline (`baseline_kw_profile`,
-    /// NOT the live-mutated `baseline_kw` — using the live field would hold
-    /// whatever the current tick resolved to flat forever, the exact bug
-    /// this method exists to fix).
+    /// `base-load-competence-consolidation`: the received series, else the learned heuristic,
+    /// else the static configured baseline (`baseline_kw_profile`, NOT the live-mutated
+    /// `baseline_kw` — using the live field would hold whatever the current tick resolved to flat
+    /// forever, the exact bug this method exists to fix), plus a released slider override's
+    /// offset faded from `offset_at` to `ts` exactly as the live tick fades it, never below zero.
     pub(crate) fn forecast_kw_at(&self, ts: DateTime<Utc>) -> f64 {
-        self.received_series
+        use crate::simulator::BaseLoadSmoothingState as Smoothing;
+        let natural_kw = self
+            .received_series
             .as_ref()
             .and_then(|series| series.at(ts))
             .or_else(|| self.heuristic.as_ref().map(|h| h.sample_kw(ts)))
-            .unwrap_or(self.baseline_kw_profile)
+            .unwrap_or(self.baseline_kw_profile);
+        let elapsed_s = self
+            .offset_at
+            .map_or(0.0, |at| (ts - at).num_seconds().max(0) as f64);
+        let offset_kw =
+            Smoothing::decayed_offset_kw(self.load_offset_kw, elapsed_s, self.load_alpha);
+        Smoothing::baseline_kw(natural_kw, offset_kw)
     }
 }
 
@@ -435,6 +462,9 @@ impl TickOverridable for BaseLoad {
         }
         self.heuristic = overrides.base_load_heuristic.clone();
         self.received_series = overrides.base_load_received.clone();
+        self.load_offset_kw = overrides.base_load_offset_kw;
+        self.load_alpha = overrides.base_load_alpha;
+        self.offset_at = Some(overrides.now);
     }
 }
 
@@ -491,6 +521,22 @@ mod tests {
             spikes,
             ..BaseLoadParams::default()
         })
+    }
+
+    /// A released slider override's offset fades into the forecast as it does live (EMA factor
+    /// per 300 s plan step), and the forecast never goes below zero, like the live baseline.
+    #[test]
+    fn forecast_kw_at_adds_the_fading_override_offset() {
+        let mut bl = base_load_with_spikes(vec![]);
+        let ts = Utc.with_ymd_and_hms(2026, 7, 20, 12, 0, 0).unwrap();
+        bl.load_offset_kw = 1.0;
+        bl.load_alpha = 0.1;
+        bl.offset_at = Some(ts);
+        assert!((bl.forecast_kw_at(ts) - 1.3).abs() < 1e-9);
+        let five_min_later = ts + chrono::Duration::seconds(300);
+        assert!((bl.forecast_kw_at(five_min_later) - (0.3 + 0.9)).abs() < 1e-9);
+        bl.load_offset_kw = -5.0;
+        assert_eq!(bl.forecast_kw_at(ts), 0.0);
     }
 
     #[test]

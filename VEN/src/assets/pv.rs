@@ -889,6 +889,28 @@ mod tests {
         );
     }
 
+    /// A released override's offset fades into the weather forecast exactly as the live tick adds
+    /// it to a weather reading (weather + offset × rated), so the planner sees what live will do.
+    #[test]
+    fn uncurtailed_power_kw_at_adds_the_fading_offset_to_a_weather_forecast() {
+        let (mut pv, _) = make_pv(10.0);
+        let ts = Utc.with_ymd_and_hms(2026, 7, 20, 12, 30, 0).unwrap();
+        pv.weather_forecast = Some(vec![crate::entities::solar::WeatherPvForecastSlot {
+            valid_at: ts,
+            forecast_ac_kw: 3.0,
+            snow_covered: false,
+            snow_free_ac_kw: 3.0,
+            snow_possible: false,
+        }]);
+        pv.irradiance_offset = -0.2;
+        let expected_kw = 3.0 + 10.0 * -0.2 * (-1800.0 / pv.tau_s).exp();
+        let power_kw = pv.uncurtailed_power_kw_at(ts, 1800.0);
+        assert!(
+            (power_kw + expected_kw).abs() < 1e-9,
+            "expected -{expected_kw} kW, got {power_kw}"
+        );
+    }
+
     // ── simulate_forward (5b) ─────────────────────────────────────────────
 
     #[test]
@@ -1083,6 +1105,8 @@ mod tests {
             base_load_baseline_kw: None,
             base_load_heuristic: None,
             base_load_received: None,
+            base_load_offset_kw: 0.0,
+            base_load_alpha: 0.1,
             ev_plugged_override: None,
             ev_soc_target_override: None,
             ev_departure_time: None,

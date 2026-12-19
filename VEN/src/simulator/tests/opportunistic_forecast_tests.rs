@@ -193,6 +193,22 @@ fn a_live_irradiance_offset_is_not_counted_twice_in_the_forecast() {
     assert_eq!(pv, series.to_vec());
 }
 
+/// The base load's series carries a live slider offset already (`BaseLoad::forecast_kw_at`), so
+/// the forecast's base load is that series and the offset is not added a second time.
+#[test]
+fn a_live_base_load_offset_is_not_counted_twice_in_the_forecast() {
+    let mut sim = sim_with(|p| matches!(p, AssetParams::Pv(_) | AssetParams::BaseLoad(_)));
+    sim.base_load_smoothing.insert(
+        "base_load".to_string(),
+        crate::simulator::BaseLoadSmoothingState {
+            load_offset_kw: 1.5,
+        },
+    );
+    let grid = grid(3, |_| 0.0, 0.5);
+    let trace = opportunistic_forecast(sim, &grid, &site(&[], &no_requests));
+    assert_eq!(trace.net_kw_by_asset["base_load"], vec![0.5, 0.5, 0.5]);
+}
+
 /// The forecast feeds PV as a measured reading, which the array takes over its own smoothing:
 /// what the forecast says it generates is exactly the plan's series.
 #[test]

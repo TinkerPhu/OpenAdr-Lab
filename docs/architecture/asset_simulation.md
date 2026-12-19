@@ -360,6 +360,18 @@ after release — a single time constant rather than a separate rate/reference-s
 there is no second knob that can silently drift out of sync with it (see
 `asset-competence-assurance`).
 
+**Forecasts carry the fading offset.** Each tick hands every asset its own offset and decay
+constant (`TickOverrides`: `pv_irradiance_offset`/`pv_tau_s`, `base_load_offset_kw`/`base_load_alpha`),
+and the asset's forecast fades it with the same formula the live tick uses: PV on top of its
+weather forecast or its sin model (`PvInverter::uncurtailed_power_kw_at`), the base load on top of
+its received series, heuristic or profile (`BaseLoad::forecast_kw_at`, decay in
+`simulator/base_load_smoothing.rs`). So the planner sees the next minutes of a released override
+as live will play them. The opportunistic forecast feeds those series to a clone of the site, so
+the clone starts with zero offsets (`simulator/opportunistic_forecast.rs`); otherwise it would add
+the offset a second time. Tests: `uncurtailed_power_kw_at_adds_the_fading_offset_to_a_weather_forecast`,
+`forecast_kw_at_adds_the_fading_override_offset`, `tick_hands_the_base_load_its_override_offset_and_decay_factor`,
+`a_live_*_offset_is_not_counted_twice_in_the_forecast`.
+
 ### Profile Parameters (YAML)
 
 | Parameter | Default | Unit | Description |

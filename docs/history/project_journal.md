@@ -17162,3 +17162,23 @@ is 468, under the cap, so it stays whole; the 508 had counted lines the audit do
 
 **Deferred.** R-149 (BFF handlers cannot be unit-tested without a test `AppCtx`): touched only by a module
 declaration and three function paths here.
+
+## The planner sees a released sim override as live plays it (fix/planner-sees-sim-overrides)
+
+**What.** A tester's `/sim/inject` override (sun strength, base-load slider) fades out after release; the live tick
+adds the fading offset to whatever reading it has. The planner's forecast series saw that fade in only one of four
+cases: PV without a weather feed. PV with a weather feed ignored the offset (`uncurtailed_power_kw_at`'s weather
+branch), and the base load never saw it, because its offset lived only in the simulator's smoothing state and
+`BaseLoad::forecast_kw_at` returned series, heuristic or profile. So for 30 to 60 minutes after a release the plan
+balanced a different site from the live one. Found while checking the R-158 follow-up for the base load; the user
+chose to fix it outright rather than file it.
+
+**How.** The asset answers (asset-competence): each tick now hands the base load its offset, decay factor and the
+instant (`TickOverrides.base_load_offset_kw`/`base_load_alpha`, `BaseLoad.offset_at`), as PV already got
+`pv_irradiance_offset`/`pv_tau_s`/`live_inputs_at`. `forecast_kw_at` adds the offset faded from `offset_at` with
+`BaseLoadSmoothingState::decayed_offset_kw`, the one decay formula the live tick's `next_offset_kw` now also uses;
+PV's weather branch adds `decayed × rated_kw` like the live formula. Because both series now carry the offset, the
+opportunistic forecast's clone starts with zero base-load offsets too, not only PV (the same double count R-158's
+follow-up fixed for PV). `BaseLoadSmoothingState` moved to `simulator/base_load_smoothing.rs` (the file-size cap);
+`SimState::tick` shrank 157 to 153 lines. Tests (red first): the four named in `docs/architecture/asset_simulation.md`
+under "Forecasts carry the fading offset".

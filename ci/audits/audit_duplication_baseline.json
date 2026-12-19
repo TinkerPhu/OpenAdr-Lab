@@ -39,7 +39,7 @@
   "VEN/src/profile/validate.rs::validate": 355,
   "VEN/src/routes/mod.rs::build_router": 116,
   "VEN/src/services/obligation.rs::check_and_report": 105,
-  "VEN/src/simulator/mod.rs::tick": 157,
+  "VEN/src/simulator/mod.rs::tick": 156,
   "VEN/src/tasks/planning/cycle.rs::run_plan_cycle": 113,
   "VEN/src/tasks/poll_events/mod.rs::spawn_event_poll": 157,
   "VEN/src/tasks/sim_tick/tick.rs::tick_once": 147,

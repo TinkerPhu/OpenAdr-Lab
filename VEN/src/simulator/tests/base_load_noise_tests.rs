@@ -82,6 +82,32 @@ fn tick_base_load_kw_override_lands_exactly_regardless_of_appliance_noise() {
     );
 }
 
+/// The tick hands the base load the offset it resolved and the decay factor, so the asset's own
+/// forecast can fade the offset as the live tick will (asset-competence: the asset answers).
+#[test]
+fn tick_hands_the_base_load_its_override_offset_and_decay_factor() {
+    let mut sim = base_load_state(0.3);
+    let quiet_time = Utc.with_ymd_and_hms(2026, 7, 13, 3, 0, 0).unwrap();
+    sim.tick(TickInputs {
+        base_load_kw_override: Some(2.0),
+        base_load_alpha: 0.2,
+        ..TickInputs::new(30.0, quiet_time, HashMap::new())
+    });
+    let offset_kw = sim.base_load_smoothing[crate::ids::ASSET_BASE_LOAD].load_offset_kw;
+    assert!(
+        offset_kw > 1.0,
+        "the override set an offset, got {offset_kw}"
+    );
+    let (_, cfg) = sim.find_asset(crate::ids::ASSET_BASE_LOAD).unwrap();
+    let bl = cfg
+        .as_any()
+        .downcast_ref::<crate::assets::BaseLoad>()
+        .unwrap();
+    assert_eq!(bl.load_offset_kw, offset_kw);
+    assert_eq!(bl.load_alpha, 0.2);
+    assert_eq!(bl.offset_at, Some(quiet_time));
+}
+
 #[test]
 fn tick_at_quiet_hour_stays_close_to_static_baseline() {
     let mut sim = base_load_state(0.3);

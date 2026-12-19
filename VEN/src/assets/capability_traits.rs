@@ -177,6 +177,10 @@ pub struct TickOverrides {
     pub base_load_heuristic: Option<crate::entities::design_vocabulary::AssetHeuristics>,
     /// See `BaseLoad.received_series`'s doc comment.
     pub base_load_received: Option<lab_forecast::received_pv::ReceivedSeries>,
+    /// The offset the sim's smoothing resolved this tick and its EMA factor (see
+    /// `BaseLoad.load_offset_kw`), the base load's counterpart of `pv_irradiance_offset`/`pv_tau_s`.
+    pub base_load_offset_kw: f64,
+    pub base_load_alpha: f64,
 
     // EV
     pub ev_plugged_override: Option<bool>,
