@@ -9,6 +9,8 @@ use crate::entities::plan::{
     AssetAllocation, CostBreakdown, Plan, PlanSummary, PlanTimeSlot, PlanWarning, PlanningHorizon,
     SolveStatus, WarningKind, WarningSeverity,
 };
+
+use super::plan_economics::{cost_breakdown, plan_summary};
 use crate::entities::planner_params::{PlannerObjective, PlannerParams};
 
 use super::forecast_readback::{forecast_by_asset, generation_used_kw};
@@ -37,14 +39,7 @@ pub(crate) fn fallback_plan(
         .sum();
     let horizon_end = now + Duration::seconds(total_horizon_s);
 
-    let horizon = PlanningHorizon {
-        start_time: now,
-        end_time: horizon_end,
-        step_size_s: planner.plan_step_s,
-        num_steps: total_steps,
-        far_horizon: horizon_end,
-        zones: planner.plan_zones.clone(),
-    };
+    let horizon = plan_horizon(planner, now, horizon_end, total_steps);
     let warning = PlanWarning {
         severity: WarningSeverity::Critical,
         kind: WarningKind::SolverInfeasible,
@@ -234,66 +229,47 @@ fn allocation(
     })
 }
 
-/// Every storage asset's throughput per slot, charge plus discharge [kW], summed over the assets:
-/// what the cost breakdown prices as wear. Zeros when there is no storage asset.
-fn storage_throughput_kw(sol: &SolveOutput, n: usize) -> Vec<f64> {
-    let mut throughput_kw = vec![0.0; n];
-    for legs in sol.assets.iter().filter_map(|a| a.storage.as_ref()) {
-        for (t, kw) in throughput_kw.iter_mut().enumerate() {
-            *kw += legs.charge_kw[t] + legs.discharge_kw[t];
-        }
+/// The horizon a plan covers: `num_steps` slots of the planner's zones from `now` to `end`.
+fn plan_horizon(
+    planner: &PlannerParams,
+    now: DateTime<Utc>,
+    end: DateTime<Utc>,
+    num_steps: usize,
+) -> PlanningHorizon {
+    PlanningHorizon {
+        start_time: now,
+        end_time: end,
+        step_size_s: planner.plan_step_s,
+        num_steps,
+        far_horizon: end,
+        zones: planner.plan_zones.clone(),
     }
-    throughput_kw
 }
 
-/// Translate a MILP solution into a `Plan` with per-slot allocations. Every per-asset fact
-/// comes from what the asset declared about its own solution; nothing here knows its kind.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn translate_to_plan(
+/// The solution's slots: each slot's inputs (`slot_skeleton`), the dispatched assets'
+/// allocations in surplus-claim order, the grid flows, the marginal cost and every asset's own
+/// planned state and forecast. Also the number of slots in which the solver used capacity slack.
+fn plan_slots(
     sol: &SolveOutput,
     inputs: &MilpInputs,
     asset_contexts: &[Box<dyn AssetMilpContext>],
-    weights: &Phase1Weights,
-    planner: &PlannerParams,
     now: DateTime<Utc>,
-    trigger: PlanTrigger,
-    objective: PlannerObjective,
-    phase1_cost_eur: f64,
-    friction_eur: f64,
     marginal_cost_eur_per_kwh: &[f64],
-    phase_report: Option<crate::entities::plan::PlanPhaseReport>,
-) -> Plan {
-    let step_s = planner.plan_step_s;
+) -> (Vec<PlanTimeSlot>, usize) {
     let n = inputs.n;
-    let cum_s = &inputs.cum_s;
-    let horizon_end = now + Duration::seconds(cum_s[n]);
-
-    let horizon = PlanningHorizon {
-        start_time: now,
-        end_time: horizon_end,
-        step_size_s: step_s,
-        num_steps: n,
-        far_horizon: horizon_end,
-        zones: planner.plan_zones.clone(),
-    };
-
-    let claim_order = surplus_claim_order(sol, asset_contexts);
-    let storage_throughput_kw = storage_throughput_kw(sol, n);
-
-    let forecast_surplus_kw = inputs.forecast_surplus_kw();
-    let mut slots = Vec::with_capacity(n);
-    let mut violation_count: usize = 0;
-
     debug_assert_eq!(
         marginal_cost_eur_per_kwh.len(),
         n,
         "one marginal cost per slot"
     );
+    let claim_order = surplus_claim_order(sol, asset_contexts);
+    let forecast_surplus_kw = inputs.forecast_surplus_kw();
+    let mut violation_count: usize = 0;
+    let mut slots = Vec::with_capacity(n);
     for (t, &marginal_cost) in marginal_cost_eur_per_kwh.iter().enumerate().take(n) {
         let skeleton = slot_skeleton(inputs, &forecast_surplus_kw, now, t);
         let mut surplus_remaining_kw = skeleton.surplus_available_kw;
         let forecasts = forecast_by_asset(asset_contexts, Some(sol), t);
-
         let allocations: Vec<AssetAllocation> = claim_order
             .iter()
             .filter_map(|&i| {
@@ -306,13 +282,9 @@ pub(crate) fn translate_to_plan(
                 )
             })
             .collect();
-
-        // ── Track violations ────────────────────────────────────────────
         if sol.s_imp_viol_kw[t] > 0.01 || sol.s_exp_viol_kw[t] > 0.01 {
             violation_count += 1;
         }
-
-        // ── Assemble slot ───────────────────────────────────────────────
         slots.push(PlanTimeSlot {
             marginal_cost_import_eur_per_kwh: marginal_cost,
             marginal_cost_export_eur_per_kwh: marginal_cost,
@@ -334,87 +306,72 @@ pub(crate) fn translate_to_plan(
             ..skeleton
         });
     }
+    (slots, violation_count)
+}
 
-    // ── Summary (raw energy economics, no weights) ──────────────────────
-    let summary = PlanSummary {
-        total_cost_eur: (0..n)
-            .map(|t| {
-                (inputs.c_imp_eur_kwh[t] * sol.p_imp_kw[t]
-                    - inputs.c_exp_eur_kwh[t] * sol.p_exp_kw[t])
-                    * inputs.dt_h[t]
-            })
-            .sum(),
-        total_co2_g: (0..n)
-            .map(|t| inputs.g_imp_kgco2_kwh[t] * 1000.0 * sol.p_imp_kw[t] * inputs.dt_h[t])
-            .sum(),
-        total_import_kwh: sol
-            .p_imp_kw
-            .iter()
-            .zip(inputs.dt_h.iter())
-            .map(|(p, &d)| p * d)
-            .sum(),
-        total_export_kwh: sol
-            .p_exp_kw
-            .iter()
-            .zip(inputs.dt_h.iter())
-            .map(|(p, &d)| p * d)
-            .sum(),
-    };
-
-    // ── Cost breakdown (post-hoc from solution × weights) ───────────────
-    let cost_breakdown = CostBreakdown {
-        c_energy_eur: (0..n)
-            .map(|t| {
-                weights.w_energy
-                    * (inputs.c_imp_eur_kwh[t] * sol.p_imp_kw[t]
-                        - inputs.c_exp_eur_kwh[t] * sol.p_exp_kw[t])
-                    * inputs.dt_h[t]
-            })
-            .sum(),
-        c_ghg_eur: (0..n)
-            .map(|t| weights.w_ghg * inputs.g_imp_kgco2_kwh[t] * sol.p_imp_kw[t] * inputs.dt_h[t])
-            .sum(),
-        c_grid_eur: (0..n)
-            .map(|t| weights.w_grid * (sol.p_imp_kw[t] + sol.p_exp_kw[t]) * inputs.dt_h[t])
-            .sum(),
-        c_wear_eur: (0..n)
-            .map(|t| weights.c_storage_wear_eur_kwh * storage_throughput_kw[t] * inputs.dt_h[t])
-            .sum(),
-        c_violations_eur: (0..n)
-            .map(|t| {
-                weights.w_viol
-                    * (inputs.pen_imp_eur_kwh * sol.s_imp_viol_kw[t]
-                        + inputs.pen_exp_eur_kwh * sol.s_exp_viol_kw[t])
-                    * inputs.dt_h[t]
-            })
-            .sum(),
-        v_services_eur: 0.0,
-        c_peak_penalty_eur: inputs
-            .penalty_rules
-            .iter()
-            .zip(sol.s_penalty_kw.iter())
-            .map(|(rule, windows)| rule.penalty_eur_per_kw * windows.iter().sum::<f64>())
-            .sum(),
-    };
-
-    // ── Warnings ────────────────────────────────────────────────────────
+/// A warning for each penalty window the solution still exceeds: the penalty was accepted as
+/// cheaper than reallocating (WP6.3, BL-09).
+fn accepted_penalty_warnings(
+    sol: &SolveOutput,
+    inputs: &MilpInputs,
+    now: DateTime<Utc>,
+) -> Vec<PlanWarning> {
     let mut warnings = Vec::new();
+    for (rule, windows) in inputs.penalty_rules.iter().zip(sol.s_penalty_kw.iter()) {
+        for (w, &slack_kw) in windows.iter().enumerate() {
+            if slack_kw <= 0.01 {
+                continue;
+            }
+            let window_s = rule.measurement_window_s as i64;
+            let window_start = now + Duration::seconds(w as i64 * window_s);
+            let window_end = now + Duration::seconds((w as i64 + 1) * window_s);
+            let peak_kw = rule.threshold_kw + slack_kw;
+            warnings.push(PlanWarning {
+                severity: WarningSeverity::Warning,
+                kind: WarningKind::PeakPenaltyExceeded,
+                message: format!(
+                    "Penalty rule '{}' exceeded in window {}–{}: peak {:.1} kW > threshold {:.1} kW (€{:.2} accepted)",
+                    rule.rule_id,
+                    window_start.format("%H:%M"),
+                    window_end.format("%H:%M"),
+                    peak_kw,
+                    rule.threshold_kw,
+                    rule.penalty_eur_per_kw * slack_kw
+                ),
+                suggested_action: Some(
+                    "Increase available flexible capacity or raise the threshold if this recurs"
+                        .to_string(),
+                ),
+            });
+        }
+    }
+    warnings
+}
+
+/// The plan's warnings, in this order: stale import tariff and CO2 rates, what each asset can
+/// tell before the solve, capacity slack used, accepted penalties, what each asset reports about
+/// its own solution (assets in planner input order).
+fn plan_warnings(
+    sol: &SolveOutput,
+    inputs: &MilpInputs,
+    asset_contexts: &[Box<dyn AssetMilpContext>],
+    now: DateTime<Utc>,
+    violation_count: usize,
+) -> Vec<PlanWarning> {
     // WP4.4 (BL-07) import tariff + BL-17 CO2: independent stale-rate warnings
     // (coverage can end at different times), same stable-text contract —
     // WP4.3's notification dedup keys on the message text.
-    for msg in [&inputs.stale_rate_warning, &inputs.co2_stale_rate_warning]
-        .into_iter()
-        .flatten()
-    {
-        warnings.push(PlanWarning {
-            severity: WarningSeverity::Warning,
-            kind: WarningKind::StaleRateEstimate,
-            message: msg.clone(),
-            suggested_action: None,
-        });
-    }
-    // What each asset can tell before the solve (e.g. a MAX_COST budget shortfall), in planner
-    // input order.
+    let mut warnings: Vec<PlanWarning> =
+        [&inputs.stale_rate_warning, &inputs.co2_stale_rate_warning]
+            .into_iter()
+            .flatten()
+            .map(|msg| PlanWarning {
+                severity: WarningSeverity::Warning,
+                kind: WarningKind::StaleRateEstimate,
+                message: msg.clone(),
+                suggested_action: None,
+            })
+            .collect();
     for ctx in asset_contexts {
         warnings.extend(ctx.input_warnings(&inputs.c_imp_eur_kwh));
     }
@@ -428,62 +385,54 @@ pub(crate) fn translate_to_plan(
             suggested_action: None,
         });
     }
-    // WP6.3 (BL-09): a window still exceeding its penalty threshold after
-    // solving means the penalty was accepted (cheaper than reallocating).
-    for (rule, windows) in inputs.penalty_rules.iter().zip(sol.s_penalty_kw.iter()) {
-        for (w, &slack_kw) in windows.iter().enumerate() {
-            if slack_kw > 0.01 {
-                let window_start =
-                    now + Duration::seconds(w as i64 * rule.measurement_window_s as i64);
-                let window_end =
-                    now + Duration::seconds((w as i64 + 1) * rule.measurement_window_s as i64);
-                let peak_kw = rule.threshold_kw + slack_kw;
-                warnings.push(PlanWarning {
-                    severity: WarningSeverity::Warning,
-                    kind: WarningKind::PeakPenaltyExceeded,
-                    message: format!(
-                        "Penalty rule '{}' exceeded in window {}–{}: peak {:.1} kW > threshold {:.1} kW (€{:.2} accepted)",
-                        rule.rule_id,
-                        window_start.format("%H:%M"),
-                        window_end.format("%H:%M"),
-                        peak_kw,
-                        rule.threshold_kw,
-                        rule.penalty_eur_per_kw * slack_kw
-                    ),
-                    suggested_action: Some(
-                        "Increase available flexible capacity or raise the threshold if this recurs"
-                            .to_string(),
-                    ),
-                });
-            }
-        }
-    }
-
-    // What each asset reports about its own solution, in planner input order.
+    warnings.extend(accepted_penalty_warnings(sol, inputs, now));
     for asset in &sol.assets {
         warnings.extend(asset.warnings.iter().cloned());
     }
-    // ── Assemble plan ───────────────────────────────────────────────────
+    warnings
+}
+
+/// Translate a MILP solution into a `Plan` with per-slot allocations. Every per-asset fact
+/// comes from what the asset declared about its own solution; nothing here knows its kind.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn translate_to_plan(
+    sol: &SolveOutput,
+    inputs: &MilpInputs,
+    asset_contexts: &[Box<dyn AssetMilpContext>],
+    weights: &Phase1Weights,
+    planner: &PlannerParams,
+    now: DateTime<Utc>,
+    trigger: PlanTrigger,
+    objective: PlannerObjective,
+    phase1_cost_eur: f64,
+    friction_eur: f64,
+    marginal_cost_eur_per_kwh: &[f64],
+    phase_report: Option<crate::entities::plan::PlanPhaseReport>,
+) -> Plan {
+    let n = inputs.n;
+    let horizon_end = now + Duration::seconds(inputs.cum_s[n]);
+    let (slots, violation_count) =
+        plan_slots(sol, inputs, asset_contexts, now, marginal_cost_eur_per_kwh);
+    let warnings = plan_warnings(sol, inputs, asset_contexts, now, violation_count);
     let session_flexibility =
         build_session_flexibility(asset_contexts, inputs, planner, now, Some(&slots));
-    let penalty_rules_active = active_penalty_rules(&inputs.penalty_rules);
     Plan {
         id: Uuid::new_v4(),
         created_at: now,
         trigger,
-        horizon,
+        horizon: plan_horizon(planner, now, horizon_end, n),
         planned_asset_ids: planned_asset_ids(asset_contexts),
         slots,
-        summary,
+        summary: plan_summary(inputs, sol),
         session_flexibility,
         warnings,
         objective,
         objective_eur: phase1_cost_eur,
         friction_eur,
-        cost_breakdown,
+        cost_breakdown: cost_breakdown(inputs, sol, weights),
         solve_status: map_solve_status(sol.status),
         phase_report,
-        penalty_rules_active,
+        penalty_rules_active: active_penalty_rules(&inputs.penalty_rules),
         solver_ms: None,
         mip_gap_target: Some(planner.mip_gap_target),
     }

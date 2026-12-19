@@ -40,7 +40,8 @@ pub fn plan_from_forecast(
     let trace = forecast(&forecast_grid(&inputs, &asset_contexts, req.now));
     let sol = solve_output(&trace, &inputs, &asset_contexts);
     let marginal_eur_per_kwh = marginal_values_eur_per_kwh(&inputs, &sol);
-    let energy_cost_eur = energy_cost_eur(&inputs, &sol);
+    // What the forecast site pays for energy over the horizon: the plan's `objective_eur`.
+    let energy_cost_eur = super::plan_economics::energy_cost_eur(&inputs, &sol);
     let weights = super::build_phase1_weights(&req.planner, objective);
     let mut plan = translate_to_plan(
         &sol,
@@ -142,14 +143,4 @@ fn marginal_values_eur_per_kwh(inputs: &MilpInputs, sol: &SolveOutput) -> Vec<f6
             }
         })
         .collect()
-}
-
-/// What the forecast site pays for energy over the horizon [EUR]: the plan's `objective_eur`.
-fn energy_cost_eur(inputs: &MilpInputs, sol: &SolveOutput) -> f64 {
-    (0..inputs.n)
-        .map(|t| {
-            (inputs.c_imp_eur_kwh[t] * sol.p_imp_kw[t] - inputs.c_exp_eur_kwh[t] * sol.p_exp_kw[t])
-                * inputs.dt_h[t]
-        })
-        .sum()
 }

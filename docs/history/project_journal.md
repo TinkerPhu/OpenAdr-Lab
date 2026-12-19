@@ -17205,3 +17205,29 @@ and plan publishes still await, deliberately: they run on bridge tasks of their 
 Learning in KEY_LEARNINGS.md.
 
 **Issues.** Fixed: R-149, R-147. Filed: none. Deferred: none.
+
+## `translate_to_plan` split; one energy-cost formula (refactor/r118-translate-to-plan)
+
+**What.** R-118's first step: `translate_to_plan` (239 lines) is now an assembly of named parts, each one group
+of plan fields. In `milp_planner/results.rs`: `plan_slots` (the slots and the count of slots with capacity
+slack), `plan_warnings` with `accepted_penalty_warnings`, and `plan_horizon` (which `fallback_plan` now
+calls too, instead of its own copy). In the new `milp_planner/plan_economics.rs`: `plan_summary`,
+`cost_breakdown` (with `storage_throughput_kw`) and the per-slot formulas behind them.
+
+**One concept, three copies.** "What the grid flows cost" (import × import tariff − export × export tariff, over
+the slot) was written out in the summary, in the cost breakdown's energy term and in
+`forecast_plan::energy_cost_eur`. It is now `plan_economics::slot_energy_cost_eur`, summed by
+`energy_cost_eur`, which the forecast plan calls. The breakdown's term multiplies the weight in a different order
+than before; `plans_golden` compares floats to 1e-9 relative, so this is inside its tolerance, and every scenario
+passed unchanged.
+
+**Guard.** `tests/plans_golden.rs` (every recorded plan, field for field) and the full VEN suite (1972) pass.
+Duplication baseline: 18 to 17 long functions.
+
+**Decisions recorded (interview, 2026-12-19).** R-127: per-step CI timeouts at about three times the measured
+time (openleadr-rs 10 min, resilience 35 min, E2E 4 h), red with the step's last log lines, no retry. R-146:
+where the equivalence test shows the two EV-surplus answers differ, the cases are recorded for the user to
+decide, not changed in code.
+
+**Issues.** Fixed: none closed (R-118's first step done; row re-scoped to the next one). Filed: none. Deferred:
+none.
