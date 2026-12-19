@@ -157,14 +157,38 @@ lane_plan() {
 
 # ── One lane ─────────────────────────────────────────────────────────────────
 
-# lane_run_suite <host> <suite> <logfile> - run_all_tests.sh for one suite; its exit code
+# suite_timeout_s <suite> - how long a suite may run before it counts as hung [s]: about three times
+# its measured time on a loaded Node2 (rust-vtn 110 s, resilience 673 s, e2e 5189 s; R-127, decided
+# by the user 2026-12-19). A suite past it is stopped and fails its ticket, with no retry: a hang
+# held the single lane until the service limit before.
+suite_timeout_s() {
+    case "$1" in
+        rust-vtn)   echo 600 ;;
+        resilience) echo 2100 ;;
+        *)          echo 14400 ;;   # e2e, and any suite added without a limit of its own
+    esac
+}
+
+# run_with_limit <seconds> <command...> - the command under GNU timeout: TERM at the limit, KILL
+# LANE_KILL_AFTER_S later; exit 124 when it ran out of time. Started in the background and waited
+# for, so that stopping the lane stops it too: timeout puts the command in a process group of its
+# own, which the lane's group kill does not reach, but passes on the TERM it is sent (run_lane's trap).
+run_with_limit() {
+    local limit="$1"; shift
+    timeout -k "${LANE_KILL_AFTER_S:-60}" "$limit" "$@" &
+    LANE_SUITE_PID=$!
+    wait "$LANE_SUITE_PID"
+}
+
+# lane_run_suite <host> <suite> <logfile> - run_all_tests.sh for one suite, within the suite's time
+# limit; its exit code (124: timed out)
 lane_run_suite() {
-    local h="$1" flag; flag="$(suite_flags "$2")"
+    local h="$1" flag limit; flag="$(suite_flags "$2")"; limit="$(suite_timeout_s "$2")"
     cd "$CI_REPO" || return 1
     if [ "$(lane_target "$h")" = localhost ]; then
-        env -u DOCKER_HOST OPENADR_LAB_HOST=localhost LOCK_HELD_BY_CALLER=1 bash run_all_tests.sh $flag >>"$3" 2>&1
+        run_with_limit "$limit" env -u DOCKER_HOST OPENADR_LAB_HOST=localhost LOCK_HELD_BY_CALLER=1 bash run_all_tests.sh $flag >>"$3" 2>&1
     else
-        env DOCKER_HOST="$h" LOCK_HELD_BY_CALLER=1 TREE_PREPARED_BY_CALLER=1 bash run_all_tests.sh $flag >>"$3" 2>&1
+        run_with_limit "$limit" env DOCKER_HOST="$h" LOCK_HELD_BY_CALLER=1 TREE_PREPARED_BY_CALLER=1 bash run_all_tests.sh $flag >>"$3" 2>&1
     fi
 }
 
@@ -186,7 +210,7 @@ run_lane() {
     : > "$rows"
     log="$TICKET_DIR/full.$h.log"; [ "$h" != "$CI_HOME_NAME" ] || log="$TICKET_DIR/full.log"
     trap "lane_close '$h' '$rows'" EXIT
-    trap 'exit 143' TERM
+    trap 'kill -TERM "${LANE_SUITE_PID:-}" 2>/dev/null; exit 143' TERM   # the suite runs in its own group
     if [ "$h" != "$CI_HOME_NAME" ]; then
         ( trap 'kill "$nap" 2>/dev/null; exit 0' TERM   # no orphaned sleep when the lane ends
           while :; do sleep "$LANE_HEARTBEAT_S" & nap=$!; wait "$nap"; lane_lock refresh "$h" -l "$LANE_LEASE_MIN" >/dev/null 2>&1; done ) &
@@ -198,7 +222,8 @@ run_lane() {
         lane_run_suite "$h" "$s" "$log"; rc=$?
         kind=ok
         if [ "$rc" -ne 0 ]; then
-            case "$rc" in 3) kind=infra; why="pre-flight: capacity" ;; 4) kind=infra; why="pre-flight: checkout incomplete" ;;
+            case "$rc" in 124) kind=test; why="timed out after $(( $(suite_timeout_s "$s") / 60 )) min" ;;
+                          3) kind=infra; why="pre-flight: capacity" ;; 4) kind=infra; why="pre-flight: checkout incomplete" ;;
                           5) kind=infra; why="pre-flight: compose" ;; 255) kind=infra; why="ssh failed" ;; *) kind=test ;; esac
         elif [ "$(grep -cE "$LANE_PASS_RE" "$log" 2>/dev/null)" -le "$before" ]; then
             kind=infra; why="no result (skipped or unreachable)"
@@ -300,7 +325,7 @@ fold_lanes() {
             seen="$seen$s "; secs=$((secs + sec))
             case "$kind" in
                 ok)    STEPS+=("$(lane_step_name "$s" "$h")|$rc|$sec") ;;
-                test)  STEPS+=("$(lane_step_name "$s" "$h")|$rc|$sec"); [ -n "$FAILED_STEP" ] || FAILED_STEP="$(lane_step_name "$s" "$h")"; state=red ;;
+                test)  STEPS+=("$(lane_step_name "$s" "$h")|$rc|$sec"); [ -n "$FAILED_STEP" ] || FAILED_STEP="$(lane_step_name "$s" "$h")"; state=red; [ -z "$why" ] || note="$why" ;;
                 infra) if [ "$h" = "$CI_HOME_NAME" ]; then
                            STEPS+=("$(lane_step_name "$s" "$h")|$rc|$sec"); [ -n "$FAILED_STEP" ] || FAILED_STEP="$(lane_step_name "$s" "$h")"; state=red; note="$why"
                        else moved="$moved $s"; mwhy="$why"; state=moved; note="infrastructure ($why)"; fi ;;

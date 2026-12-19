@@ -17231,3 +17231,23 @@ decide, not changed in code.
 
 **Issues.** Fixed: none closed (R-118's first step done; row re-scoped to the next one). Filed: none. Deferred:
 none.
+
+## A hung CI suite fails its ticket instead of holding the lane (fix/r127-ci-step-timeouts)
+
+**What.** R-127: a hung test held the single Node3 lane until the service limit (5 h); observed 2026-10-17 with an
+openleadr-rs test blocked for 26 minutes. Each full-tier suite now runs under a limit, decided by the user
+(interview, 2026-12-19) at about three times its measured time on a loaded Node2: rust-vtn 10 min (110 s),
+resilience 35 min (673 s), e2e 4 h (5189 s), in `ci/lanes.sh` `suite_timeout_s`. A suite past its limit is a test
+failure: the ticket goes red with the lane row "timed out after N min" and the logs' last lines in result.md; no
+retry (the user's choice).
+
+**How.** `run_with_limit` runs `run_all_tests.sh` under GNU `timeout` (TERM at the limit, KILL a minute later).
+`timeout` moves the command into a process group of its own, so the lane's group kill (a red suite on another lane
+stops the rest) would no longer reach it; the lane's TERM trap passes the signal on to the `timeout` process, which
+forwards it. `ci/test_lanes.sh` pins the limits, the 124 exit, the red row naming the limit, and that stopping a
+lane stops the suite under its limit (red first: 6 failures before the change).
+
+**Not covered.** The quick tier's steps (audits, fmt, clippy, cargo test) have no limit; the observed hang was in
+the full tier, and the decision named the three suites.
+
+**Issues.** Fixed: R-127. Filed: none. Deferred: none.

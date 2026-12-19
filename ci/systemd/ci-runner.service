@@ -10,4 +10,5 @@ User=@USER@
 EnvironmentFile=-/srv/ci/runner.env
 ExecStart=/srv/ci/bin/ci/runner.sh
 # A full suite takes about an hour; leave room for a cold toolchain build and a retry.
+# A hung suite is stopped well before this by its own limit (lanes.sh suite_timeout_s: e2e 4 h, run first).
 TimeoutStartSec=5h
