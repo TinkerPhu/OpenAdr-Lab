@@ -17434,3 +17434,15 @@ about 2 minutes. The 3 h limit from the cold measurement stays until warm runs a
 full, so nothing to do now.
 
 **Issues.** Fixed: R-160. Filed: none. Deferred: none.
+
+## R-155, second step: one count tile for both Dashboards (refactor/r155-dashboard-cards)
+
+**What.** Both Dashboards drew the Programs, Events and Reports tiles (and the VTN a VENs tile) as copies: a title,
+a count and, for programs and VENs, the first three names. They are `lab-ui/src/CountCard.tsx`; the test ids
+(`dash-<title>-card`, `dash-<title>-count`) come from the title, so the existing ids are unchanged. The health tiles
+stay per UI: they show different things.
+
+**Checks.** eslint, `tsc --noEmit` and vitest in both UIs (VEN 69 files / 814 tests, VTN 38 / 385), new test
+`CountCard.test.tsx`. Duplication: Dashboard 11 -> 0 windows; baseline updated.
+
+**Issues.** Fixed: none closed (R-155 re-scoped; next first step is Metrics, 8 windows). Filed: none. Deferred: none.

@@ -9,6 +9,7 @@ import { DashboardStatusPanel } from "../components/dashboard/StatusRows";
 import { SimAssetTiles } from "../components/dashboard/SimAssetTiles";
 import { formatFixedOrDash, formatKwOrDash } from "@lab/ui/unitFormat";
 import { OBJECTIVE_LABELS, OBJECTIVE_SOURCE_LABELS } from "../components/planner/objectiveLabels";
+import { CountCard } from "@lab/ui/CountCard";
 
 function ModeBadge({ mode }: { mode?: string }) {
   if (!mode || mode === "IDLE") return <Chip label="IDLE" size="small" />;
@@ -263,43 +264,11 @@ export function DashboardPage() {
         </Paper>
       </Grid>
 
-      <Grid item xs={12} md={3}>
-        <Paper sx={{ p: 2 }} data-testid="dash-programs-card">
-          <Typography variant="h6">
-            Programs
-          </Typography>
-          <Typography variant="h4" data-testid="dash-programs-count">
-            {programs.data?.length ?? 0}
-          </Typography>
-          <Stack spacing={0.5} mt={1}>
-            {programs.data?.slice(0, 3).map((p) => (
-              <Typography key={p.id} variant="body2">
-                {p.programName ?? p.id}
-              </Typography>
-            ))}
-          </Stack>
-        </Paper>
-      </Grid>
+      <CountCard title="Programs" items={programs.data} nameOf={(p) => p.programName ?? p.id} />
 
-      <Grid item xs={12} md={3}>
-        <Paper sx={{ p: 2 }} data-testid="dash-events-card">
-          <Typography variant="h6">
-            Events
-          </Typography>
-          <Typography variant="h4" data-testid="dash-events-count">
-            {events.data?.length ?? 0}
-          </Typography>
-        </Paper>
-      </Grid>
+      <CountCard title="Events" items={events.data} />
 
-      <Grid item xs={12} md={3}>
-        <Paper sx={{ p: 2 }} data-testid="dash-reports-card">
-          <Typography variant="h6">Reports</Typography>
-          <Typography variant="h4" data-testid="dash-reports-count">
-            {reports.data?.length ?? 0}
-          </Typography>
-        </Paper>
-      </Grid>
+      <CountCard title="Reports" items={reports.data} />
 
       {/* Session progress strip + active planner objective (BL-36) */}
       <Grid item xs={12}>

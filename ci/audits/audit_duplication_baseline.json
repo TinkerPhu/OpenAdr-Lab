@@ -10,7 +10,6 @@
   "VEN/ui/src/components/controller/GridRatesCell.tsx|VEN/ui/src/components/controller/GridTariffCell.tsx": 3,
   "VEN/ui/src/components/devices/BaselineOverrideCard.tsx|VEN/ui/src/components/devices/ShiftableLoadsCard.tsx": 1,
   "VEN/ui/src/main.tsx|VTN/ui/src/main.tsx": 7,
-  "VEN/ui/src/pages/Dashboard.tsx|VTN/ui/src/pages/Dashboard.tsx": 11,
   "VEN/ui/src/pages/Events.tsx|VTN/ui/src/pages/Events.tsx": 3,
   "VEN/ui/src/pages/Metrics.tsx|VTN/ui/src/pages/Metrics.tsx": 8,
   "VEN/ui/src/pages/Reports.tsx|VTN/ui/src/pages/Reports.tsx": 1,

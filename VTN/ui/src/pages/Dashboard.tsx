@@ -1,6 +1,7 @@
 import { Grid, Paper, Stack, Typography } from "@mui/material";
 import { useHealth, usePrograms, useEvents, useVens, useReports } from "../api/hooks";
 import { formatAge } from "../utils/relativeTime";
+import { CountCard } from "@lab/ui/CountCard";
 
 export function DashboardPage() {
   const health = useHealth();
@@ -47,55 +48,13 @@ export function DashboardPage() {
         </Paper>
       </Grid>
 
-      <Grid item xs={12} md={3}>
-        <Paper sx={{ p: 2 }} data-testid="dash-programs-card">
-          <Typography variant="h6">Programs</Typography>
-          <Typography variant="h4" data-testid="dash-programs-count">
-            {programs.data?.length ?? 0}
-          </Typography>
-          <Stack spacing={0.5} mt={1}>
-            {programs.data?.slice(0, 3).map((p) => (
-              <Typography key={p.id} variant="body2">
-                {p.programName ?? p.id}
-              </Typography>
-            ))}
-          </Stack>
-        </Paper>
-      </Grid>
+      <CountCard title="Programs" items={programs.data} nameOf={(p) => p.programName ?? p.id} />
 
-      <Grid item xs={12} md={3}>
-        <Paper sx={{ p: 2 }} data-testid="dash-vens-card">
-          <Typography variant="h6">VENs</Typography>
-          <Typography variant="h4" data-testid="dash-vens-count">
-            {vens.data?.length ?? 0}
-          </Typography>
-          <Stack spacing={0.5} mt={1}>
-            {vens.data?.slice(0, 3).map((v) => (
-              <Typography key={v.id} variant="body2">
-                {v.venName ?? v.id}
-              </Typography>
-            ))}
-          </Stack>
-        </Paper>
-      </Grid>
+      <CountCard title="VENs" items={vens.data} nameOf={(v) => v.venName ?? v.id} />
 
-      <Grid item xs={12} md={3}>
-        <Paper sx={{ p: 2 }} data-testid="dash-events-card">
-          <Typography variant="h6">Events</Typography>
-          <Typography variant="h4" data-testid="dash-events-count">
-            {events.data?.length ?? 0}
-          </Typography>
-        </Paper>
-      </Grid>
+      <CountCard title="Events" items={events.data} />
 
-      <Grid item xs={12} md={3}>
-        <Paper sx={{ p: 2 }} data-testid="dash-reports-card">
-          <Typography variant="h6">Reports</Typography>
-          <Typography variant="h4" data-testid="dash-reports-count">
-            {reports.data?.length ?? 0}
-          </Typography>
-        </Paper>
-      </Grid>
+      <CountCard title="Reports" items={reports.data} />
     </Grid>
   );
 }
