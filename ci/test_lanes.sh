@@ -186,8 +186,8 @@ check "three suites one after the other, longest first" \
 LANE_HOSTS_CONF="$CI_LANE_HOSTS_SAVE"
 
 echo "suite time limits (R-127)"
-check "rust-vtn: 10 min"     600   "$(suite_timeout_s rust-vtn)"
-check "resilience: 35 min"   2100  "$(suite_timeout_s resilience)"
+check "rust-vtn: 3 h"        10800 "$(suite_timeout_s rust-vtn)"
+check "resilience: 1 h"      3600  "$(suite_timeout_s resilience)"
 check "e2e: 4 h"             14400 "$(suite_timeout_s e2e)"
 LANE_KILL_AFTER_S=1
 run_with_limit 1 sleep 30; check "a command past its limit is stopped with 124" 124 "$?"
@@ -195,7 +195,7 @@ run_with_limit 5 true;     check "a command within its limit keeps its exit code
 lane_run_suite() { return 124; }
 TICKET_DIR="$TMP/to"; mkdir -p "$TICKET_DIR"; : > "$CALLS"
 ( run_lane Node3 "$TICKET_DIR/lane.Node3" resilience e2e )
-check "a timed-out suite is a test failure naming its limit, and the lane stops"     "resilience|124|test|timed out after 35 min"     "$(cut -d'|' -f1,2,4,5 "$TICKET_DIR/lane.Node3" | tr '
+check "a timed-out suite is a test failure naming its limit, and the lane stops"     "resilience|124|test|timed out after 60 min"     "$(cut -d'|' -f1,2,4,5 "$TICKET_DIR/lane.Node3" | tr '
 ' ';' | sed 's/;$//')"
 lane_run_suite() { run_with_limit 60 sleep 30; }
 ( run_lane Node3 "$TICKET_DIR/lane.stop" e2e ) & stop_pid=$!

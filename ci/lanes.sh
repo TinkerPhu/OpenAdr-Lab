@@ -158,13 +158,14 @@ lane_plan() {
 # ── One lane ─────────────────────────────────────────────────────────────────
 
 # suite_timeout_s <suite> - how long a suite may run before it counts as hung [s]: about three times
-# its measured time on a loaded Node2 (rust-vtn 110 s, resilience 673 s, e2e 5189 s; R-127, decided
-# by the user 2026-12-19). A suite past it is stopped and fails its ticket, with no retry: a hang
-# held the single lane until the service limit before.
+# its slowest measured time on a Node2 lane (R-127, rule decided by the user 2026-12-19). Measured
+# 2026-12-20 with cold builds: rust-vtn 3356 s (its test images compiled from scratch, R-160),
+# resilience 1232 s, e2e 5189 s. A suite past it is stopped and fails its ticket, with no retry: a
+# hang held the single lane until the service limit before.
 suite_timeout_s() {
     case "$1" in
-        rust-vtn)   echo 600 ;;
-        resilience) echo 2100 ;;
+        rust-vtn)   echo 10800 ;;
+        resilience) echo 3600 ;;
         *)          echo 14400 ;;   # e2e, and any suite added without a limit of its own
     esac
 }

@@ -17387,3 +17387,14 @@ takes that much longer.
 
 **Issues.** Fixed: R-126. Filed: none. Deferred: none.
 
+## Suite limits set for cold builds (fix/suite-limits-cold-builds)
+
+**What.** Installing the runner with R-127's limits (user OK, 2026-12-20) and then reading the day's results showed
+`rust-vtn` at 3356 s and 3330 s on the Node2 lane, against its new 600 s limit: the openleadr-rs test images were
+compiled from scratch each time (291 crates). R-127 had measured 110 s on a warm cache. Resilience reached 1232 s
+against 2100 s. The next `rust-vtn` ticket on Node2 would have been stopped as hung. Applying the user's rule
+(about three times the measured time) to the cold measurements: rust-vtn 3 h, resilience 1 h; e2e stays 4 h. The
+change is `ci/`-only, so its ticket runs no suite the limits could stop. Filed R-160 for the cold builds.
+
+**Issues.** Fixed: the limits (never filed). Filed: R-160. Deferred: none.
+
