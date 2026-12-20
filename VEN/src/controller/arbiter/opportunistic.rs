@@ -8,8 +8,8 @@
 //! command, e.g. a thermostat's forced heat). No asset moves beyond the balance, so storage
 //! never charges from the grid or discharges into export.
 //!
-//! An open-loop allocation, like `arbiter_levers::apply_ev_lever_opportunistic` (which it
-//! generalizes to every ranked asset): each asset is commanded what it should draw once its
+//! An open-loop allocation, shared with `arbiter_levers::apply_ev_lever_opportunistic` (which
+//! takes each EV's share through `allocate`): each asset is commanded what it should draw once its
 //! command lands, from this tick's balance, so a charger's response lag neither drops its
 //! command nor winds anything up. Not the closed-loop lever machinery (`apply_ranked_levers`),
 //! which corrects by what an asset already draws this tick. Reads only what every asset reports
@@ -276,8 +276,9 @@ pub fn opportunistic_pass(
 /// lower-ranked assets left (`balance_kw`, import positive). A surplus is taken up to what the
 /// asset can absorb without overshooting it (a stage that would import is not taken); an
 /// import is covered by storage down to its floor; otherwise the asset draws only what its
-/// base command makes it draw.
-fn allocate(snap: &AssetSnapshot, base_kw: f64, balance_kw: f64) -> (f64, f64) {
+/// base command makes it draw. The planning objective's surplus overlay takes each EV's share
+/// through this too (`arbiter_levers::apply_ev_lever_opportunistic`, base 0).
+pub(super) fn allocate(snap: &AssetSnapshot, base_kw: f64, balance_kw: f64) -> (f64, f64) {
     let base_draw_kw = snap.power_when_command_lands_kw(base_kw);
     if balance_kw <= -DEAD_BAND_KW && snap.available_charge_kwh.is_none_or(|kwh| kwh > 0.0) {
         let want_kw = (-balance_kw).min(snap.cap_max_import_kw);

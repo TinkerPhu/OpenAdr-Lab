@@ -4,8 +4,10 @@
 //! (`opportunistic::opportunistic_pass`, from the EV's declared response). This test puts both
 //! on the same snapshots: plugged or not, below or at target, a surplus under the dead band, under
 //! the minimum rate, at it, between, at and above the maximum, with a battery or a heater beside the
-//! EV, and with the EV already charging. Both answers agree in every case (2026-12-19); the test
-//! pins that and the values, so a change to either answer that makes them part shows up here.
+//! EV, and with the EV already charging. Both answers agreed in every case (2026-12-19), and the
+//! overlay now takes each EV's share through the pass's `allocate`; the test still guards what
+//! the two do not share (how each finds the surplus it offers), so a change that makes them part
+//! shows up here.
 //! Snapshots come from real assets via `SimState`.
 
 use std::collections::{BTreeSet, HashMap};

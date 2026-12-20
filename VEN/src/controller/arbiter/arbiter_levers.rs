@@ -414,8 +414,9 @@ pub(super) fn pv_curtailment_lever(
 }
 
 /// Opportunistic surplus EV charging: offer whatever generation exceeds every
-/// other active load to the EVs, in roster order, each up to what its charger says it can
-/// take and only under its own overlay (`ev_overlay`). The one implementation of that
+/// other active load to the EVs, in roster order, each taking what the opportunistic pass
+/// would give it (`opportunistic::allocate`, so both objectives share one answer, R-146) and
+/// only under its own overlay (`ev_overlay`). The one implementation of that
 /// decision — the deviation pass's no-plan-yet fallback and the pre-arbiter overlay path
 /// (`dispatcher::apply_surplus_ev_overlay`) both call this. Independent of any plan
 /// target, since none exists during the startup window before the first plan.
@@ -445,11 +446,12 @@ pub(crate) fn apply_ev_lever_opportunistic(
         if surplus_kw < DEAD_BAND_KW {
             return;
         }
-        // The charger's own answer: 0 while unplugged, at/above its target, or
-        // when the surplus is below the rate it can sustain (R-81).
-        let charge_kw = sim.assets[ev_id].power_when_command_lands_kw(surplus_kw);
+        // The opportunistic pass's own allocation, from nothing: 0 while unplugged, at/above
+        // its target, or when the surplus is below the rate it can sustain (R-81, R-146).
+        let (setpoint_kw, charge_kw) =
+            super::opportunistic::allocate(&sim.assets[ev_id], 0.0, -surplus_kw);
         if charge_kw > 0.0 {
-            setpoints.insert(ev_id.to_string(), charge_kw);
+            setpoints.insert(ev_id.to_string(), setpoint_kw);
             surplus_kw -= charge_kw;
         }
     }
