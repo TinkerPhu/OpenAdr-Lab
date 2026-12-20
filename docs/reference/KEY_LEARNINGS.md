@@ -487,11 +487,22 @@ outes/sim.rs causes a T1+T2 double-solve race:
 - **When adding a new config type to an existing profile file, check
   `ci/audits/audit_file_sizes.py` before, not after, deciding where it goes.**
   ~55 lines pushed `profile/schema.rs` over its 500-line cap; every other
-  asset in this codebase already keeps its config-struct-to-domain-struct
-  mapping (`BatteryConfig`→`BatteryParams` etc.) in one place, but nothing
+  asset in this codebase already keeps its profile-entry-to-domain-struct
+  mapping (`AssetProfile::to_params`) in one place, but nothing
   stops a new one from being the file that finally tips the cap. Run the
   audit script immediately after a green build, before calling any phase
   "done."
+
+- **A profile-to-params mirror goes away with `#[serde(flatten)]` plus `#[serde(skip)]` for what
+  is derived (R-156, R-159).** The domain struct derives `Deserialize` with a container-level
+  `#[serde(default)]` (its `Default` becomes the one default list); the profile struct keeps only
+  the keys the domain struct does not carry as such and flattens the rest. A domain field whose
+  value is derived from other keys (a heater's thermal mass from `volume_l`, PV's inverter rating
+  defaulting to `rated_kw`) is `#[serde(skip)]` there and set by the profile struct, so a YAML key
+  of the same name is read once, by the profile struct. To prove such a refactor, dump every real
+  profile's resulting params (`{:#?}`) on main and on the branch and diff them: identical output
+  over all `VEN/profiles/*.yaml` is stronger than any hand-picked test. Watch
+  `clippy::large_enum_variant` on the tagged enum afterwards; box the variant that grew.
 
 ## Heater Safety Envelope (see docs/architecture/VEN_ARCHITECTURE.md's Heater section)
 

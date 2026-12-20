@@ -17319,3 +17319,35 @@ duplication (updated), file sizes, VEN architecture, debt gate.
 
 **Issues.** Fixed: R-146. Filed: R-159. Deferred: none.
 
+## One declaration per asset kind's profile entry (refactor/r159-asset-params-one-declaration)
+
+**What.** Each asset kind's `assets:` entry was declared twice: a `*Config` in `profile/schema.rs` (every default a
+function in `profile/defaults.rs`) and a `*Params` in `entities/asset_params.rs` (every default again in its
+`Default`), copied field by field in `AssetProfile::to_params`. Now, as R-156 did for the planner, the params types
+read the YAML themselves (`Deserialize`, container `#[serde(default)]`), and a `*Config` keeps only what the profile
+states and the params do not carry as such, flattening the rest:
+- battery: the entry is `BatteryParams`; `BatteryConfig` is gone;
+- EV: `EvConfig` keeps `usage_sim` / `usage_forecast` and folds them into the mode-tagged `EvParams::usage_sim`;
+  `EvUsageDayParams` reads a usage day itself (`EvUsageDayConfig` gone);
+- heater: `HeaterConfig` keeps `temp_safety_max_c` (defaults to `temp_max_c`), `volume_l` and the optional
+  `thermal_mass_kwh_per_c`; `k_loss_kw_per_c`, `draw_kw` and `switching_penalty_eur` are plain params now, their
+  `Option` + `effective_*` fallbacks replaced by the params default;
+- PV: `PvConfig` keeps the optional inverter rating (defaults to `rated_kw`), the weather block and the measurement
+  switch;
+- base load: `BaseLoadConfig` keeps the measurement switch; `ApplianceSpikeParams` reads a spike itself
+  (`SpikeConfig` gone).
+
+36 default functions are gone. `AssetProfile::Ev` is boxed (clippy `large_enum_variant`: 488 against 192 bytes).
+
+**Proof.** `profile/tests/asset_profile_tests.rs` pins, per kind, the defaults of a bare entry and where every key
+lands; it passed on main before the change and on the branch after. Beyond that, a throwaway test dumped every real
+profile (`VEN/profiles/*.yaml`, 26 files; 14 EVs with a usage pattern) as resolved params, PV weather params,
+measured assets and validation result, on main and on the branch: byte-identical.
+
+**Also.** `Profile::validate` would have grown 3 lines from the longer field paths, so each kind's checks moved into
+its own function beside `validate_heater` (`validate_ev`, `validate_battery`, `validate_base_load`, `validate_pv`):
+355 -> 230 lines. Two heater tests of `effective_switching_penalty` (an `Option` fallback that no longer exists)
+became YAML tests of the same default and override.
+
+**Issues.** Fixed: R-159. Filed: none. Deferred: none.
+

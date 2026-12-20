@@ -21,7 +21,7 @@ use crate::entities::asset_params::{ApplianceSpikeParams, BaseLoadParams};
 /// with a short linear ramp on each edge — plus day-to-day jitter in
 /// both timing and magnitude, an optional weekday restriction, and a
 /// `probability` that it fires at all on a given day. Sourced from a
-/// profile's `base_load.spikes` list (see `profile::schema::SpikeConfig`);
+/// profile's `base_load.spikes` list (see `entities::asset_params::ApplianceSpikeParams`);
 /// empty by default (no configured noise).
 ///
 /// A trapezoid (not a Gaussian) is used deliberately: a Gaussian's tails

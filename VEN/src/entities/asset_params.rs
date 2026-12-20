@@ -3,14 +3,19 @@ use ts_rs::TS;
 
 // ── Battery ─────────────────────────────────────────────────────────────────
 
-#[derive(Debug, Clone)]
+/// Read straight from the profile's `assets:` entry (R-159): every key a profile omits takes
+/// `Default` below, the one place the defaults are written.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
 pub struct BatteryParams {
     pub id: String,
     pub capacity_kwh: f64,
     pub max_charge_kw: f64,
     pub max_discharge_kw: f64,
+    #[serde(rename = "initial_soc")]
     pub initial_soc_frac: f64,
     pub round_trip_efficiency: f64,
+    #[serde(rename = "min_soc")]
     pub min_soc_frac: f64,
     /// Override for auto-computed terminal energy reward [EUR/kWh].
     /// None → auto-compute from avg import tariff × round_trip_efficiency.
@@ -35,15 +40,23 @@ impl Default for BatteryParams {
 
 // ── EV ───────────────────────────────────────────────────────────────────────
 
-#[derive(Debug, Clone)]
+/// Read straight from the profile's `assets:` entry (R-159, through `profile::schema::EvConfig`): every key a profile omits takes
+/// `Default` below, the one place the defaults are written.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
 pub struct EvParams {
     pub id: String,
     pub max_charge_kw: f64,
     pub max_discharge_kw: f64,
+    #[serde(rename = "initial_soc")]
     pub initial_soc_frac: f64,
     pub battery_kwh: f64,
+    #[serde(rename = "soc_target")]
     pub soc_target_frac: f64,
     pub default_charge_kw: f64,
+    /// Minimum charge power when plugged in (kW). EVSE semi-continuous lower bound: if charging
+    /// at all, power must be at least this value (no trickle charging). Typical EVSE minimum:
+    /// 6 A × 230 V ≈ 1.4 kW.
     pub min_charge_kw: f64,
     /// BL-12: expected controller response delay (s), simulated as a single-tick lag.
     pub response_delay_s: f64,
@@ -59,7 +72,9 @@ pub struct EvParams {
     /// to happen; a UI may still present it per 100 km.
     pub consumption_kwh_per_km: f64,
     /// Simulated daily leave/return usage pattern (`ev-usage-simulation`).
-    /// `None` means this EV never leaves — today's behavior, unchanged.
+    /// `None` means this EV never leaves — today's behavior, unchanged. Resolved by
+    /// `EvConfig` from the profile's `usage_sim` / `usage_forecast` keys, not read here.
+    #[serde(skip)]
     pub usage_sim: Option<EvUsageSimParams>,
 }
 
@@ -117,28 +132,59 @@ pub struct EvUsageSimParams {
     pub min_soc_after_drop_pct: f64,
 }
 
-/// One day-type's (weekday or weekend) leave/return schedule.
-#[derive(Debug, Clone)]
+/// One day-type's (weekday or weekend) leave/return schedule, read straight from the profile's
+/// `usage_sim` / `usage_forecast` block (R-159).
+#[derive(Debug, Clone, Deserialize)]
 pub struct EvUsageDayParams {
+    /// Nominal instant the EV leaves, local-clock time of day.
     pub leave_time: chrono::NaiveTime,
+    /// Uniform jitter applied to `leave_time`, in minutes (± this amount).
+    #[serde(default = "usage_day_default::jitter_min")]
     pub leave_jitter_min: f64,
+    /// Nominal instant the EV returns, local-clock time of day. Earlier than the jittered leave
+    /// time means the return happens the following calendar day.
     pub return_time: chrono::NaiveTime,
+    /// Uniform jitter applied to `return_time`, in minutes (± this amount).
+    #[serde(default = "usage_day_default::jitter_min")]
     pub return_jitter_min: f64,
+    /// Probability \[0.0, 1.0\] the EV leaves at all on a day of this type.
+    #[serde(default = "usage_day_default::leave_probability")]
     pub leave_probability: f64,
+    /// Mean state-of-charge drop while away (%, 0-100).
     pub soc_drop_pct_mean: f64,
+    /// Gaussian jitter (standard deviation) on the SoC drop (%, 0-100).
+    #[serde(default = "usage_day_default::soc_drop_pct_stddev")]
     pub soc_drop_pct_stddev: f64,
+}
+
+/// The defaults of a usage day's optional keys.
+mod usage_day_default {
+    pub(super) fn jitter_min() -> f64 {
+        15.0
+    }
+    pub(super) fn leave_probability() -> f64 {
+        1.0
+    }
+    pub(super) fn soc_drop_pct_stddev() -> f64 {
+        2.0
+    }
 }
 
 // ── Heater ───────────────────────────────────────────────────────────────────
 
-#[derive(Debug, Clone)]
+/// Read straight from the profile's `assets:` entry (R-159, through `profile::schema::HeaterConfig`): every key a profile omits takes
+/// `Default` below, the one place the defaults are written.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
 pub struct HeaterParams {
     pub id: String,
     pub max_kw: f64,
     pub temp_initial_c: f64,
     pub temp_min_c: f64,
     pub temp_max_c: f64,
-    /// True hard safety ceiling, above `temp_max_c`. Only reachable in `Absorb` mode.
+    /// True hard safety ceiling, above `temp_max_c`. Only reachable in `Absorb` mode. Resolved by
+    /// `HeaterConfig` (defaults to `temp_max_c`), not read here.
+    #[serde(skip)]
     pub temp_safety_max_c: f64,
     /// The target (°C) a request aims for when it states none; `None` = the heater declares none.
     pub default_target_temp_c: Option<f64>,
@@ -151,9 +197,16 @@ pub struct HeaterParams {
     /// is what lets the MILP encode the tier as one integer instead of a binary
     /// per level (see `heater_milp.rs`).
     pub power_stages: u8,
+    /// Thermal mass (kWh/°C). Resolved by `HeaterConfig` (a tank's `volume_l` wins over a stated
+    /// mass), not read here.
+    #[serde(skip)]
     pub thermal_mass_kwh_per_c: f64,
+    /// Newton cooling coefficient (kW/°C): `loss_kw = k_loss_kw_per_c × (temp_c − ambient_temp_c)`.
+    /// A well-insulated 200 L hot-water tank is about 0.003-0.005 kW/°C.
     pub k_loss_kw_per_c: f64,
+    /// Constant simulated hot-water draw (kW thermal), modelling daily usage.
     pub draw_kw: f64,
+    /// Relay switching penalty [EUR/switch event] in the MILP objective, against relay wear.
     pub switching_penalty_eur: f64,
     /// Override for auto-computed terminal energy reward [EUR/kWh].
     /// None → auto-compute from avg import tariff + c_ctrl_imp_malus.
@@ -227,12 +280,16 @@ pub fn ev_soc_clamped(soc_frac: f64) -> f64 {
 
 // ── PV ───────────────────────────────────────────────────────────────────────
 
-#[derive(Debug, Clone)]
+/// Read straight from the profile's `assets:` entry (R-159, through `profile::schema::PvConfig`): every key a profile omits takes
+/// `Default` below, the one place the defaults are written.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
 pub struct PvParams {
     pub id: String,
     pub rated_kw: f64,
     /// Inverter's true AC output capability (kW); distinct from `rated_kw` (DC panel peak).
-    /// Resolved from profile `inverter_max_kw` at conversion time, defaulting to `rated_kw`.
+    /// Resolved by `PvConfig` from the profile's `inverter_max_kw`, defaulting to `rated_kw`.
+    #[serde(skip)]
     pub inverter_max_kw: f64,
     /// Lifecycle/embodied carbon intensity of self-generated PV energy, gCO2eq/kWh —
     /// reporting-only (ledger `co2_kg`, BL-16), distinct from the grid-carbon signal
@@ -346,10 +403,14 @@ pub struct AssetFeedConfig {
 
 // ── BaseLoad ─────────────────────────────────────────────────────────────────
 
-#[derive(Debug, Clone)]
+/// Read straight from the profile's `assets:` entry (R-159, through `profile::schema::BaseLoadConfig`): every key a profile omits takes
+/// `Default` below, the one place the defaults are written.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
 pub struct BaseLoadParams {
     pub id: String,
     pub baseline_kw: f64,
+    /// Simulated appliance draw bumps (coffee/cooking/TV etc.); none by default.
     pub spikes: Vec<ApplianceSpikeParams>,
 }
 
@@ -363,20 +424,43 @@ impl Default for BaseLoadParams {
     }
 }
 
-/// One simulated appliance draw bump (a trapezoidal pulse) — see
-/// `profile::schema::SpikeConfig` for the YAML shape this is parsed from.
-#[derive(Debug, Clone)]
+/// One simulated appliance draw (a trapezoidal pulse) centred on `center_hour`, with day-to-day
+/// jitter in timing and a `probability` (0.0-1.0) that it fires at all on a given simulated day.
+/// Read straight from a base-load entry's `spikes:` list; `center_hour` and `amplitude_kw` must
+/// be stated, the rest default as below.
+#[derive(Debug, Clone, Deserialize)]
 pub struct ApplianceSpikeParams {
     pub center_hour: f64,
+    #[serde(default = "spike_default::jitter_h")]
     pub jitter_h: f64,
     pub amplitude_kw: f64,
     /// Total on-period width in hours (ramp-up + plateau + ramp-down).
+    #[serde(default = "spike_default::duration_h")]
     pub duration_h: f64,
     /// Linear transition width at each edge, in hours.
+    #[serde(default = "spike_default::ramp_h")]
     pub ramp_h: f64,
+    #[serde(default = "spike_default::probability")]
     pub probability: f64,
-    /// `0`=Monday..`6`=Sunday; empty means every day.
+    /// `0`=Monday..`6`=Sunday; empty (the default) means every day.
+    #[serde(default)]
     pub weekdays: Vec<u8>,
+}
+
+/// The defaults of a spike's optional keys.
+mod spike_default {
+    pub(super) fn jitter_h() -> f64 {
+        0.25
+    }
+    pub(super) fn duration_h() -> f64 {
+        0.5
+    }
+    pub(super) fn ramp_h() -> f64 {
+        0.05
+    }
+    pub(super) fn probability() -> f64 {
+        1.0
+    }
 }
 
 // ── Dispatch enum ─────────────────────────────────────────────────────────────

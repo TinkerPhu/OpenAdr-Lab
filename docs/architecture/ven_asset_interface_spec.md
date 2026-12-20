@@ -36,8 +36,8 @@ Each name means one type; tests use the same names, never an alias for another t
 
 | Type | Location | Role |
 |---|---|---|
-| `AssetProfile` (and `BatteryConfig`, `HeaterConfig`, …) | `profile/schema.rs` | YAML-loaded profile entry; carries `id` + profile fields |
-| `AssetParams` (and `BatteryParams`, `HeaterParams`, …) | `entities/asset_params.rs` | Typed parameters the profile layer builds and injects into assets and the planner (profile rule: no `use crate::profile` in the inner rings) |
+| `AssetProfile` (and `EvConfig`, `HeaterConfig`, `PvConfig`, `BaseLoadConfig`) | `profile/schema.rs` | One YAML `assets:` entry. Each `*Config` holds only what the profile states and the params do not carry as such (the EV's `usage_sim`/`usage_forecast`, a heater's `volume_l`, PV's optional inverter rating, weather and measurement blocks, a base load's measurement switch) and reads every other key through its flattened `*Params`; a battery entry is `BatteryParams` itself. `AssetProfile::to_params` resolves the rest |
+| `AssetParams` (and `BatteryParams`, `HeaterParams`, …) | `entities/asset_params.rs` | Typed parameters injected into assets and the planner (profile rule: no `use crate::profile` in the inner rings). They read the YAML keys themselves (`Deserialize`), with every default written once, in their `Default` (R-159); the test `profile/tests/asset_profile_tests.rs` pins what each kind of entry reads |
 
 ---
 

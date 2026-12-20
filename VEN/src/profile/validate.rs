@@ -1,4 +1,5 @@
-use super::schema::{AssetProfile, HeaterConfig, Profile};
+use super::schema::{AssetProfile, EvConfig, Profile, PvConfig};
+use crate::entities::asset_params::{BaseLoadParams, BatteryParams, HeaterParams};
 use std::path::Path;
 
 impl Profile {
@@ -31,7 +32,7 @@ impl Profile {
         // declare a mid level that was not half of max.
         for a in &self.assets {
             if let AssetProfile::Heater(h) = a {
-                validate_heater(h, &mut errors);
+                validate_heater(&h.params, &mut errors);
             }
         }
         // A zero budget would leave phase 2 no time to even read its warm start,
@@ -130,139 +131,14 @@ impl Profile {
             ));
         }
 
-        // Per-asset numeric bounds.
+        // Per-asset numeric bounds; a heater's are checked above.
         for asset in &self.assets {
             match asset {
-                AssetProfile::Ev(c) => {
-                    if !(0.0..=1.0).contains(&c.soc_target_frac) {
-                        errors.push(format!(
-                            "ev.soc_target must be in [0.0, 1.0], got {}",
-                            c.soc_target_frac
-                        ));
-                    }
-                    // A negative consumption would turn driving into charging, and a
-                    // negative default distance into a negative drop - both silently
-                    // wrong in a plan rather than loudly wrong at startup.
-                    if c.consumption_kwh_per_km < 0.0 {
-                        errors.push(format!(
-                            "ev.consumption_kwh_per_km must be ≥ 0.0, got {}",
-                            c.consumption_kwh_per_km
-                        ));
-                    }
-                    if c.max_discharge_kw < 0.0 {
-                        errors.push(format!(
-                            "ev.max_discharge_kw must be ≥ 0.0, got {}",
-                            c.max_discharge_kw
-                        ));
-                    }
-                    // ev-usage-forecast: the two usage classes are alternatives.
-                    if c.usage_sim.is_some() && c.usage_forecast.is_some() {
-                        errors.push(
-                            "ev declares both usage_sim and usage_forecast — they are \
-                             alternatives (same schedule, different planner disclosure); \
-                             declare exactly one"
-                                .into(),
-                        );
-                    }
-                    // Same bounds for whichever is present — one copy, keyed by
-                    // the section name so the error still names the real field.
-                    let usage = c
-                        .usage_sim
-                        .as_ref()
-                        .map(|u| ("usage_sim", u))
-                        .or_else(|| c.usage_forecast.as_ref().map(|u| ("usage_forecast", u)));
-                    if let Some((section, usage)) = usage {
-                        if !(0.0..=100.0).contains(&usage.min_soc_after_drop_pct) {
-                            errors.push(format!(
-                                "ev.{section}.min_soc_after_drop_pct must be in [0.0, 100.0], got {}",
-                                usage.min_soc_after_drop_pct
-                            ));
-                        }
-                        for (label, day) in
-                            [("weekday", &usage.weekday), ("weekend", &usage.weekend)]
-                        {
-                            if !(0.0..=1.0).contains(&day.leave_probability) {
-                                errors.push(format!(
-                                    "ev.{section}.{label}.leave_probability must be in [0.0, 1.0], got {}",
-                                    day.leave_probability
-                                ));
-                            }
-                            if day.soc_drop_pct_mean < 0.0 {
-                                errors.push(format!(
-                                    "ev.{section}.{label}.soc_drop_pct_mean must be ≥ 0.0, got {}",
-                                    day.soc_drop_pct_mean
-                                ));
-                            }
-                            if day.leave_jitter_min < 0.0 || day.return_jitter_min < 0.0 {
-                                errors.push(format!(
-                                    "ev.{section}.{label} jitter minutes must be ≥ 0.0"
-                                ));
-                            }
-                        }
-                    }
-                }
-                AssetProfile::Battery(c) => {
-                    if !(0.0..1.0).contains(&c.min_soc_frac) {
-                        errors.push(format!(
-                            "battery.min_soc must be in [0.0, 1.0), got {}",
-                            c.min_soc_frac
-                        ));
-                    }
-                    if c.round_trip_efficiency <= 0.0 || c.round_trip_efficiency > 1.0 {
-                        errors.push(format!(
-                            "battery.round_trip_efficiency must be in (0.0, 1.0], got {}",
-                            c.round_trip_efficiency
-                        ));
-                    }
-                }
-                AssetProfile::BaseLoad(c) => {
-                    for (i, spike) in c.spikes.iter().enumerate() {
-                        if !(0.0..=1.0).contains(&spike.probability) {
-                            errors.push(format!(
-                                "base_load.spikes[{i}].probability must be in [0.0, 1.0], got {}",
-                                spike.probability
-                            ));
-                        }
-                        if spike.duration_h <= 0.0 {
-                            errors.push(format!(
-                                "base_load.spikes[{i}].duration_h must be > 0.0, got {}",
-                                spike.duration_h
-                            ));
-                        }
-                        if spike.ramp_h < 0.0 || spike.ramp_h > spike.duration_h / 2.0 {
-                            errors.push(format!(
-                                "base_load.spikes[{i}].ramp_h must be in [0.0, duration_h/2], \
-                                 got ramp_h={} duration_h={}",
-                                spike.ramp_h, spike.duration_h
-                            ));
-                        }
-                        if spike.amplitude_kw < 0.0 {
-                            errors.push(format!(
-                                "base_load.spikes[{i}].amplitude_kw must be ≥ 0.0, got {}",
-                                spike.amplitude_kw
-                            ));
-                        }
-                        if spike.weekdays.iter().any(|&d| d > 6) {
-                            errors.push(format!(
-                                "base_load.spikes[{i}].weekdays entries must be 0-6 (Mon-Sun), got {:?}",
-                                spike.weekdays
-                            ));
-                        }
-                    }
-                }
-                AssetProfile::Pv(c) => {
-                    if let Some(inverter_max_kw) = c.inverter_max_kw {
-                        if inverter_max_kw <= 0.0 {
-                            errors.push(format!(
-                                "pv.inverter_max_kw must be > 0.0, got {inverter_max_kw}"
-                            ));
-                        }
-                    }
-                    if c.co2_g_kwh < 0.0 {
-                        errors.push(format!("pv.co2_g_kwh must be >= 0.0, got {}", c.co2_g_kwh));
-                    }
-                }
-                _ => {}
+                AssetProfile::Ev(c) => validate_ev(c, &mut errors),
+                AssetProfile::Battery(p) => validate_battery(p, &mut errors),
+                AssetProfile::BaseLoad(c) => validate_base_load(&c.params, &mut errors),
+                AssetProfile::Pv(c) => validate_pv(c, &mut errors),
+                AssetProfile::Heater(_) => {}
             }
         }
 
@@ -347,7 +223,7 @@ impl Profile {
                         .and_then(|z| z.iter().map(|z| z.step_s).max())
                         .unwrap_or(self.planner.params.plan_step_s) as f64;
                 let effective_switch_cost =
-                    h.effective_switching_penalty() * (longest_step_s / 3600.0);
+                    h.params.switching_penalty_eur * (longest_step_s / 3600.0);
                 let sanity_bound = effective_switch_cost * 6.0;
                 if sanity_bound > 0.0 && self.planner.params.phase2_epsilon_eur > sanity_bound {
                     let ratio = self.planner.params.phase2_epsilon_eur / effective_switch_cost;
@@ -430,9 +306,147 @@ fn validate_asset_roster(profile: &Profile, errors: &mut Vec<String>) {
     }
 }
 
+/// The checks one EV entry must pass: its target, consumption and discharge bounds, and its usage
+/// pattern (at most one of `usage_sim` / `usage_forecast`, each bounded the same way).
+fn validate_ev(c: &EvConfig, errors: &mut Vec<String>) {
+    if !(0.0..=1.0).contains(&c.params.soc_target_frac) {
+        errors.push(format!(
+            "ev.soc_target must be in [0.0, 1.0], got {}",
+            c.params.soc_target_frac
+        ));
+    }
+    // A negative consumption would turn driving into charging, and a
+    // negative default distance into a negative drop - both silently
+    // wrong in a plan rather than loudly wrong at startup.
+    if c.params.consumption_kwh_per_km < 0.0 {
+        errors.push(format!(
+            "ev.consumption_kwh_per_km must be ≥ 0.0, got {}",
+            c.params.consumption_kwh_per_km
+        ));
+    }
+    if c.params.max_discharge_kw < 0.0 {
+        errors.push(format!(
+            "ev.max_discharge_kw must be ≥ 0.0, got {}",
+            c.params.max_discharge_kw
+        ));
+    }
+    // ev-usage-forecast: the two usage classes are alternatives.
+    if c.usage_sim.is_some() && c.usage_forecast.is_some() {
+        errors.push(
+            "ev declares both usage_sim and usage_forecast — they are \
+             alternatives (same schedule, different planner disclosure); \
+             declare exactly one"
+                .into(),
+        );
+    }
+    // Same bounds for whichever is present — one copy, keyed by
+    // the section name so the error still names the real field.
+    let usage = c
+        .usage_sim
+        .as_ref()
+        .map(|u| ("usage_sim", u))
+        .or_else(|| c.usage_forecast.as_ref().map(|u| ("usage_forecast", u)));
+    if let Some((section, usage)) = usage {
+        if !(0.0..=100.0).contains(&usage.min_soc_after_drop_pct) {
+            errors.push(format!(
+                "ev.{section}.min_soc_after_drop_pct must be in [0.0, 100.0], got {}",
+                usage.min_soc_after_drop_pct
+            ));
+        }
+        for (label, day) in [("weekday", &usage.weekday), ("weekend", &usage.weekend)] {
+            if !(0.0..=1.0).contains(&day.leave_probability) {
+                errors.push(format!(
+                    "ev.{section}.{label}.leave_probability must be in [0.0, 1.0], got {}",
+                    day.leave_probability
+                ));
+            }
+            if day.soc_drop_pct_mean < 0.0 {
+                errors.push(format!(
+                    "ev.{section}.{label}.soc_drop_pct_mean must be ≥ 0.0, got {}",
+                    day.soc_drop_pct_mean
+                ));
+            }
+            if day.leave_jitter_min < 0.0 || day.return_jitter_min < 0.0 {
+                errors.push(format!("ev.{section}.{label} jitter minutes must be ≥ 0.0"));
+            }
+        }
+    }
+}
+
+/// The checks one battery entry must pass: its SoC floor and its round-trip efficiency.
+fn validate_battery(c: &BatteryParams, errors: &mut Vec<String>) {
+    if !(0.0..1.0).contains(&c.min_soc_frac) {
+        errors.push(format!(
+            "battery.min_soc must be in [0.0, 1.0), got {}",
+            c.min_soc_frac
+        ));
+    }
+    if c.round_trip_efficiency <= 0.0 || c.round_trip_efficiency > 1.0 {
+        errors.push(format!(
+            "battery.round_trip_efficiency must be in (0.0, 1.0], got {}",
+            c.round_trip_efficiency
+        ));
+    }
+}
+
+/// The checks each appliance spike of a base-load entry must pass.
+fn validate_base_load(c: &BaseLoadParams, errors: &mut Vec<String>) {
+    for (i, spike) in c.spikes.iter().enumerate() {
+        if !(0.0..=1.0).contains(&spike.probability) {
+            errors.push(format!(
+                "base_load.spikes[{i}].probability must be in [0.0, 1.0], got {}",
+                spike.probability
+            ));
+        }
+        if spike.duration_h <= 0.0 {
+            errors.push(format!(
+                "base_load.spikes[{i}].duration_h must be > 0.0, got {}",
+                spike.duration_h
+            ));
+        }
+        if spike.ramp_h < 0.0 || spike.ramp_h > spike.duration_h / 2.0 {
+            errors.push(format!(
+                "base_load.spikes[{i}].ramp_h must be in [0.0, duration_h/2], \
+                 got ramp_h={} duration_h={}",
+                spike.ramp_h, spike.duration_h
+            ));
+        }
+        if spike.amplitude_kw < 0.0 {
+            errors.push(format!(
+                "base_load.spikes[{i}].amplitude_kw must be ≥ 0.0, got {}",
+                spike.amplitude_kw
+            ));
+        }
+        if spike.weekdays.iter().any(|&d| d > 6) {
+            errors.push(format!(
+                "base_load.spikes[{i}].weekdays entries must be 0-6 (Mon-Sun), got {:?}",
+                spike.weekdays
+            ));
+        }
+    }
+}
+
+/// The checks one PV entry must pass: a stated inverter rating is positive, its carbon figure not
+/// negative.
+fn validate_pv(c: &PvConfig, errors: &mut Vec<String>) {
+    if let Some(inverter_max_kw) = c.inverter_max_kw {
+        if inverter_max_kw <= 0.0 {
+            errors.push(format!(
+                "pv.inverter_max_kw must be > 0.0, got {inverter_max_kw}"
+            ));
+        }
+    }
+    if c.params.co2_g_kwh < 0.0 {
+        errors.push(format!(
+            "pv.co2_g_kwh must be >= 0.0, got {}",
+            c.params.co2_g_kwh
+        ));
+    }
+}
+
 /// The checks one heater block must pass: its power stages, its thermostat deadband and its
 /// declared request default (R-112).
-fn validate_heater(h: &HeaterConfig, errors: &mut Vec<String>) {
+fn validate_heater(h: &HeaterParams, errors: &mut Vec<String>) {
     if !(1..=2).contains(&h.power_stages) {
         errors.push(format!(
             "heater '{}': power_stages must be 1 or 2, got {}",
@@ -465,52 +479,9 @@ fn validate_heater(h: &HeaterConfig, errors: &mut Vec<String>) {
 mod tests {
     use super::*;
     use crate::entities::plan::PlanZone;
-    use crate::profile::schema::{HeaterConfig, PlannerConfig};
+    use crate::profile::schema::PlannerConfig;
 
-    #[test]
-    fn heater_config_switching_penalty_default() {
-        let cfg = HeaterConfig {
-            default_target_temp_c: None,
-            id: "heater".into(),
-            max_kw: 3.0,
-            temp_initial_c: 20.0,
-            temp_min_c: 18.0,
-            temp_max_c: 23.0,
-            temp_safety_max_c: None,
-            thermostat_delta_c: 3.0,
-            power_stages: 2,
-            volume_l: None,
-            thermal_mass_kwh_per_c: None,
-            k_loss_kw_per_c: None,
-            draw_kw: None,
-            switching_penalty_eur: None,
-            c_terminal_eur_kwh: None,
-        };
-        assert!((cfg.effective_switching_penalty() - 0.01).abs() < 1e-9);
-    }
-
-    #[test]
-    fn heater_config_switching_penalty_explicit() {
-        let cfg = HeaterConfig {
-            default_target_temp_c: None,
-            id: "heater".into(),
-            max_kw: 3.0,
-            temp_initial_c: 20.0,
-            temp_min_c: 18.0,
-            temp_max_c: 23.0,
-            temp_safety_max_c: None,
-            thermostat_delta_c: 3.0,
-            power_stages: 2,
-            volume_l: None,
-            thermal_mass_kwh_per_c: None,
-            k_loss_kw_per_c: None,
-            draw_kw: None,
-            switching_penalty_eur: Some(0.05),
-            c_terminal_eur_kwh: None,
-        };
-        assert!((cfg.effective_switching_penalty() - 0.05).abs() < 1e-9);
-    }
-
+    /// A heater entry without `switching_penalty_eur` takes the params default (0.01 EUR/switch).
     #[test]
     fn heater_config_yaml_without_penalty_field() {
         let yaml = r#"
@@ -522,15 +493,23 @@ temp_min_c: 18.0
 temp_max_c: 23.0
 "#;
         let asset: AssetProfile = serde_yaml::from_str(yaml).expect("should parse heater yaml");
-        if let AssetProfile::Heater(cfg) = asset {
-            assert!(
-                cfg.switching_penalty_eur.is_none(),
-                "penalty should default to None"
-            );
-            assert!((cfg.effective_switching_penalty() - 0.01).abs() < 1e-9);
-        } else {
+        let AssetProfile::Heater(cfg) = asset else {
             panic!("expected AssetProfile::Heater");
-        }
+        };
+        assert!((cfg.params.switching_penalty_eur - 0.01).abs() < 1e-9);
+    }
+
+    #[test]
+    fn heater_config_switching_penalty_explicit() {
+        let asset: AssetProfile = serde_yaml::from_str(
+            "type: heater
+switching_penalty_eur: 0.05",
+        )
+        .unwrap();
+        let AssetProfile::Heater(cfg) = asset else {
+            panic!("expected AssetProfile::Heater");
+        };
+        assert!((cfg.params.switching_penalty_eur - 0.05).abs() < 1e-9);
     }
 
     #[test]
@@ -555,27 +534,27 @@ spikes:
         let AssetProfile::BaseLoad(cfg) = asset else {
             panic!("expected AssetProfile::BaseLoad");
         };
-        assert_eq!(cfg.spikes.len(), 2);
-        assert!((cfg.spikes[0].center_hour - 8.0).abs() < 1e-9);
-        assert!((cfg.spikes[0].amplitude_kw - 1.2).abs() < 1e-9);
-        assert!((cfg.spikes[0].probability - 1.0).abs() < 1e-9);
-        assert_eq!(cfg.spikes[0].weekdays, vec![0, 1, 2, 3, 4]);
+        assert_eq!(cfg.params.spikes.len(), 2);
+        assert!((cfg.params.spikes[0].center_hour - 8.0).abs() < 1e-9);
+        assert!((cfg.params.spikes[0].amplitude_kw - 1.2).abs() < 1e-9);
+        assert!((cfg.params.spikes[0].probability - 1.0).abs() < 1e-9);
+        assert_eq!(cfg.params.spikes[0].weekdays, vec![0, 1, 2, 3, 4]);
         // Second spike sets jitter_h explicitly, omits duration_h/ramp_h/probability/weekdays.
-        assert!((cfg.spikes[1].jitter_h - 0.3).abs() < 1e-9);
+        assert!((cfg.params.spikes[1].jitter_h - 0.3).abs() < 1e-9);
         assert!(
-            (cfg.spikes[1].duration_h - 0.5).abs() < 1e-9,
+            (cfg.params.spikes[1].duration_h - 0.5).abs() < 1e-9,
             "duration_h should default to 0.5 when omitted"
         );
         assert!(
-            (cfg.spikes[1].ramp_h - 0.05).abs() < 1e-9,
+            (cfg.params.spikes[1].ramp_h - 0.05).abs() < 1e-9,
             "ramp_h should default to 0.05 when omitted"
         );
         assert!(
-            (cfg.spikes[1].probability - 1.0).abs() < 1e-9,
+            (cfg.params.spikes[1].probability - 1.0).abs() < 1e-9,
             "probability should default to 1.0 when omitted"
         );
         assert!(
-            cfg.spikes[1].weekdays.is_empty(),
+            cfg.params.spikes[1].weekdays.is_empty(),
             "weekdays should default to empty (every day) when omitted"
         );
     }
@@ -587,19 +566,21 @@ spikes:
         let AssetProfile::BaseLoad(cfg) = asset else {
             panic!("expected AssetProfile::BaseLoad");
         };
-        assert!(cfg.spikes.is_empty());
+        assert!(cfg.params.spikes.is_empty());
     }
 
     fn base_load_profile_with_spike(
-        spike_overrides: crate::profile::schema::SpikeConfig,
+        spike_overrides: crate::entities::asset_params::ApplianceSpikeParams,
     ) -> Profile {
         Profile {
             assets: vec![AssetProfile::BaseLoad(
                 crate::profile::schema::BaseLoadConfig {
-                    id: "base_load".into(),
-                    baseline_kw: 0.5,
-                    spikes: vec![spike_overrides],
                     measurement: Default::default(),
+                    params: crate::entities::asset_params::BaseLoadParams {
+                        id: "base_load".into(),
+                        baseline_kw: 0.5,
+                        spikes: vec![spike_overrides],
+                    },
                 },
             )],
             ..Profile::default()
@@ -661,8 +642,8 @@ spikes:
         );
     }
 
-    fn valid_spike() -> crate::profile::schema::SpikeConfig {
-        crate::profile::schema::SpikeConfig {
+    fn valid_spike() -> crate::entities::asset_params::ApplianceSpikeParams {
+        crate::entities::asset_params::ApplianceSpikeParams {
             center_hour: 8.0,
             jitter_h: 0.2,
             amplitude_kw: 1.2,
@@ -675,10 +656,11 @@ spikes:
 
     #[test]
     fn validate_rejects_spike_probability_out_of_range() {
-        let profile = base_load_profile_with_spike(crate::profile::schema::SpikeConfig {
-            probability: 1.5,
-            ..valid_spike()
-        });
+        let profile =
+            base_load_profile_with_spike(crate::entities::asset_params::ApplianceSpikeParams {
+                probability: 1.5,
+                ..valid_spike()
+            });
         let result = profile.validate();
         assert!(result.is_err());
         let errors = result.unwrap_err();
@@ -687,10 +669,11 @@ spikes:
 
     #[test]
     fn validate_rejects_spike_non_positive_duration_h() {
-        let profile = base_load_profile_with_spike(crate::profile::schema::SpikeConfig {
-            duration_h: 0.0,
-            ..valid_spike()
-        });
+        let profile =
+            base_load_profile_with_spike(crate::entities::asset_params::ApplianceSpikeParams {
+                duration_h: 0.0,
+                ..valid_spike()
+            });
         let result = profile.validate();
         assert!(result.is_err());
         let errors = result.unwrap_err();
@@ -699,11 +682,12 @@ spikes:
 
     #[test]
     fn validate_rejects_ramp_h_exceeding_half_duration() {
-        let profile = base_load_profile_with_spike(crate::profile::schema::SpikeConfig {
-            duration_h: 0.5,
-            ramp_h: 0.4, // > duration_h/2 = 0.25
-            ..valid_spike()
-        });
+        let profile =
+            base_load_profile_with_spike(crate::entities::asset_params::ApplianceSpikeParams {
+                duration_h: 0.5,
+                ramp_h: 0.4, // > duration_h/2 = 0.25
+                ..valid_spike()
+            });
         let result = profile.validate();
         assert!(result.is_err());
         let errors = result.unwrap_err();
@@ -712,10 +696,11 @@ spikes:
 
     #[test]
     fn validate_rejects_negative_spike_amplitude() {
-        let profile = base_load_profile_with_spike(crate::profile::schema::SpikeConfig {
-            amplitude_kw: -1.0,
-            ..valid_spike()
-        });
+        let profile =
+            base_load_profile_with_spike(crate::entities::asset_params::ApplianceSpikeParams {
+                amplitude_kw: -1.0,
+                ..valid_spike()
+            });
         let result = profile.validate();
         assert!(result.is_err());
         let errors = result.unwrap_err();
@@ -724,10 +709,11 @@ spikes:
 
     #[test]
     fn validate_rejects_invalid_weekday_entry() {
-        let profile = base_load_profile_with_spike(crate::profile::schema::SpikeConfig {
-            weekdays: vec![0, 7], // 7 is out of range (0-6)
-            ..valid_spike()
-        });
+        let profile =
+            base_load_profile_with_spike(crate::entities::asset_params::ApplianceSpikeParams {
+                weekdays: vec![0, 7], // 7 is out of range (0-6)
+                ..valid_spike()
+            });
         let result = profile.validate();
         assert!(result.is_err());
         let errors = result.unwrap_err();
@@ -736,11 +722,12 @@ spikes:
 
     #[test]
     fn validate_accepts_valid_spike_list() {
-        let profile = base_load_profile_with_spike(crate::profile::schema::SpikeConfig {
-            probability: 0.8,
-            weekdays: vec![5, 6],
-            ..valid_spike()
-        });
+        let profile =
+            base_load_profile_with_spike(crate::entities::asset_params::ApplianceSpikeParams {
+                probability: 0.8,
+                weekdays: vec![5, 6],
+                ..valid_spike()
+            });
         assert!(profile.validate().is_ok());
     }
 
@@ -1726,10 +1713,12 @@ polling:
         let mut p = Profile {
             assets: vec![AssetProfile::BaseLoad(
                 crate::profile::schema::BaseLoadConfig {
-                    id: "base_load".into(),
-                    baseline_kw: 0.5,
-                    spikes: vec![],
                     measurement: Default::default(),
+                    params: crate::entities::asset_params::BaseLoadParams {
+                        id: "base_load".into(),
+                        baseline_kw: 0.5,
+                        spikes: vec![],
+                    },
                 },
             )],
             ..Profile::default()
@@ -1744,10 +1733,12 @@ polling:
         let mut p = Profile {
             assets: vec![AssetProfile::BaseLoad(
                 crate::profile::schema::BaseLoadConfig {
-                    id: "base_load".into(),
-                    baseline_kw: 0.5,
-                    spikes: vec![],
                     measurement: Default::default(),
+                    params: crate::entities::asset_params::BaseLoadParams {
+                        id: "base_load".into(),
+                        baseline_kw: 0.5,
+                        spikes: vec![],
+                    },
                 },
             )],
             ..Profile::default()
