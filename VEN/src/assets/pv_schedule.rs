@@ -6,6 +6,7 @@
 
 use chrono::{DateTime, Duration, Utc};
 
+use super::asset_trait::minute_schedule;
 use super::own_state::own;
 use super::pv::{PvInverter, PvPowerInputs, PvState};
 use super::{Asset, AssetState, Trajectory, TrajectoryPoint};
@@ -132,10 +133,11 @@ impl PvInverter {
     /// the manual-override offset decays); `Contractual`/`UserSet` describe
     /// a *currently* active curtailment limit, projecting that forward is a
     /// separate question this phase's own non-goals leave alone — those
-    /// tiers keep the trait default's flat-hold shape, inlined here since
-    /// overriding `Asset::max_effort_schedule` (the thin delegate in
-    /// `pv.rs`) forfeits the default. `pub(super)`: called only from that
-    /// one trait-method delegate.
+    /// tiers keep the trait default's flat-hold shape (both sample through
+    /// `asset_trait::minute_schedule`), since overriding
+    /// `Asset::max_effort_schedule` (the thin delegate in `pv.rs`) forfeits
+    /// the default. `pub(super)`: called only from that one trait-method
+    /// delegate.
     pub(super) fn max_effort_schedule_inner(
         &self,
         state: &AssetState,
@@ -146,37 +148,16 @@ impl PvInverter {
     ) -> Vec<(DateTime<Utc>, f64)> {
         if direction != CommitmentDirection::Export || tier != LimitTier::Physical {
             let setpoint = self.max_effort_setpoint(state, direction, tier);
-            if t_end <= t1 {
-                return vec![(t1, setpoint), (t1, setpoint)];
-            }
-            let mut schedule = Vec::new();
-            let mut t = t1;
-            while t < t_end {
-                schedule.push((t, setpoint));
-                t += Duration::seconds(60);
-            }
-            schedule.push((t_end, setpoint));
-            return schedule;
+            return minute_schedule(t1, t_end, |_| setpoint);
         }
         // `elapsed_s` counts from when the live inputs were captured, not
         // from `t1`: at the capture instant (a commitment starting now) a
         // live measurement wins, matching max_effort_setpoint's answer (see
         // uncurtailed_power_kw_at); a commitment starting at a future `t1`
         // reads the weather forecast there instead.
-        if t_end <= t1 {
-            let v = self.uncurtailed_power_kw_at(t1, self.elapsed_since_live_inputs_s(t1, t1));
-            return vec![(t1, v), (t1, v)];
-        }
-        let mut schedule = Vec::new();
-        let mut t = t1;
-        while t < t_end {
-            let elapsed_s = self.elapsed_since_live_inputs_s(t, t1);
-            schedule.push((t, self.uncurtailed_power_kw_at(t, elapsed_s)));
-            t += Duration::seconds(60);
-        }
-        let elapsed_s = self.elapsed_since_live_inputs_s(t_end, t1);
-        schedule.push((t_end, self.uncurtailed_power_kw_at(t_end, elapsed_s)));
-        schedule
+        minute_schedule(t1, t_end, |t| {
+            self.uncurtailed_power_kw_at(t, self.elapsed_since_live_inputs_s(t, t1))
+        })
     }
 
     /// `pv-competence-consolidation` section 5b: one `TrajectoryPoint` per

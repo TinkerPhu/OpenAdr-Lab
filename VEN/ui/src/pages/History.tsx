@@ -63,6 +63,53 @@ function HistoryTablePager({
   );
 }
 
+/** One paginated "time, type, event" table: "Events received" and "Reports sent" are the same
+ * shape, so one definition keeps their columns, test ids and pager from drifting apart. */
+function HistoryLogTable({
+  title, kind, rowTestIdPrefix, rows, total, offset, onOffsetChange,
+}: {
+  title: string;
+  kind: "events" | "reports";
+  rowTestIdPrefix: string;
+  rows: { at: number; type: string; eventId: string }[];
+  total: number;
+  offset: number;
+  onOffsetChange: (next: number) => void;
+}) {
+  return (
+    <>
+      <Typography variant="h6" sx={{ mt: 3 }}>{title}</Typography>
+      <TableContainer component={Paper}>
+        <Table size="small" data-testid={`history-${kind}-table`}>
+          <TableHead>
+            <TableRow>
+              <TableCell>Time</TableCell>
+              <TableCell>Type</TableCell>
+              <TableCell>Event ID</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {rows.map((row) => (
+              <TableRow key={`${row.eventId}-${row.at}`} data-testid={`${rowTestIdPrefix}-${row.eventId}`}>
+                <TableCell>{new Date(row.at).toLocaleString()}</TableCell>
+                <TableCell>{row.type}</TableCell>
+                <TableCell>{row.eventId}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
+      <HistoryTablePager
+        testIdPrefix={`history-${kind}-pager`}
+        total={total}
+        limit={HISTORY_TABLE_PAGE_SIZE}
+        offset={offset}
+        onOffsetChange={onOffsetChange}
+      />
+    </>
+  );
+}
+
 export function HistoryPage() {
   // null = default rolling last-24h window; a "YYYY-MM-DD" string once the user picks a
   // specific UTC calendar day to inspect instead.
@@ -280,60 +327,21 @@ export function HistoryPage() {
         );
       })}
 
-      <Typography variant="h6" sx={{ mt: 3 }}>Events received</Typography>
-      <TableContainer component={Paper}>
-        <Table size="small" data-testid="history-events-table">
-          <TableHead>
-            <TableRow>
-              <TableCell>Time</TableCell>
-              <TableCell>Type</TableCell>
-              <TableCell>Event ID</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {events.map((e) => (
-              <TableRow key={`${e.event_id}-${e.received_at}`} data-testid={`history-event-row-${e.event_id}`}>
-                <TableCell>{new Date(e.received_at).toLocaleString()}</TableCell>
-                <TableCell>{e.event_type}</TableCell>
-                <TableCell>{e.event_id}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </TableContainer>
-      <HistoryTablePager
-        testIdPrefix="history-events-pager"
+      <HistoryLogTable
+        title="Events received"
+        kind="events"
+        rowTestIdPrefix="history-event-row"
+        rows={events.map((e) => ({ at: e.received_at, type: e.event_type, eventId: e.event_id }))}
         total={eventsPage.total}
-        limit={HISTORY_TABLE_PAGE_SIZE}
         offset={eventsOffset}
         onOffsetChange={setEventsOffset}
       />
-
-      <Typography variant="h6" sx={{ mt: 3 }}>Reports sent</Typography>
-      <TableContainer component={Paper}>
-        <Table size="small" data-testid="history-reports-table">
-          <TableHead>
-            <TableRow>
-              <TableCell>Time</TableCell>
-              <TableCell>Type</TableCell>
-              <TableCell>Event ID</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {reports.map((r) => (
-              <TableRow key={`${r.event_id}-${r.sent_at}`} data-testid={`history-report-row-${r.event_id}`}>
-                <TableCell>{new Date(r.sent_at).toLocaleString()}</TableCell>
-                <TableCell>{r.report_type}</TableCell>
-                <TableCell>{r.event_id}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </TableContainer>
-      <HistoryTablePager
-        testIdPrefix="history-reports-pager"
+      <HistoryLogTable
+        title="Reports sent"
+        kind="reports"
+        rowTestIdPrefix="history-report-row"
+        rows={reports.map((r) => ({ at: r.sent_at, type: r.report_type, eventId: r.event_id }))}
         total={reportsPage.total}
-        limit={HISTORY_TABLE_PAGE_SIZE}
         offset={reportsOffset}
         onOffsetChange={setReportsOffset}
       />

@@ -319,26 +319,14 @@ impl Asset for ShiftableLoadAsset {
                 }
             }
         };
-        if t_end <= t1 {
-            // Zero-length commitment (the `t2 = 0` headroom point): the same
-            // placement decided at `t1` itself — drawing if the run is placed
-            // at or before `t1`, the same first value a longer commitment
-            // from `t1` reports.
-            let power_kw = if start <= t1 { self.power_kw } else { 0.0 };
-            return vec![(t1, power_kw), (t1, power_kw)];
-        }
-        if start >= t_end {
+        let power_at = |t: DateTime<Utc>| if t < start { 0.0 } else { self.power_kw };
+        if t_end > t1 && start >= t_end {
             // Can't even begin within the queried window.
             return vec![(t1, 0.0), (t_end, 0.0)];
         }
-        let mut schedule = Vec::new();
-        let mut t = t1;
-        while t < t_end {
-            schedule.push((t, if t < start { 0.0 } else { self.power_kw }));
-            t += Duration::seconds(60);
-        }
-        schedule.push((t_end, self.power_kw));
-        schedule
+        // A zero-length commitment (the `t2 = 0` headroom point) is the same placement decided
+        // at `t1` itself: drawing if the run is placed at or before `t1`.
+        super::asset_trait::minute_schedule(t1, t_end, power_at)
     }
 }
 

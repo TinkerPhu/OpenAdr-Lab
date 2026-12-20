@@ -23,6 +23,7 @@ import { FleetReactions } from "../components/FleetReactions";
 import { formatAge } from "../utils/relativeTime";
 import { formatKwOrDash } from "@lab/ui/unitFormat";
 import { byVenName } from "../utils/venOrder";
+import { WindowSelect } from "../components/WindowSelect";
 
 /**
  * Windows an operator actually asks for, each with a bucket width that keeps
@@ -199,20 +200,7 @@ export function FleetPage() {
       <Paper sx={{ p: 2 }} data-testid="fleet-history-card">
         <Stack direction="row" spacing={2} alignItems="center" mb={1}>
           <Typography variant="h6">Fleet response</Typography>
-          <TextField
-            select
-            size="small"
-            value={windowIndex}
-            onChange={(e) => setWindowIndex(Number(e.target.value))}
-            inputProps={{ "data-testid": "fleet-window-select" }}
-            sx={{ minWidth: 120 }}
-          >
-            {WINDOWS.map((w, i) => (
-              <MenuItem key={w.minutes} value={i}>
-                {w.label}
-              </MenuItem>
-            ))}
-          </TextField>
+          <WindowSelect windows={WINDOWS} index={windowIndex} onChange={setWindowIndex} testId="fleet-window-select" />
         </Stack>
 
         {signals.data && signals.data.rejectedEvents > 0 && (

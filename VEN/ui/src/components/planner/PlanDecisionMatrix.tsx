@@ -33,6 +33,47 @@ function allocationColor(power_kw: number, maxPower: number): string {
   return `rgb(${r},${g},${b})`;
 }
 
+const CELL_W = 22;
+const CELL_H = 22;
+
+// ─── Forecast row: grey → `fullRgb` heatmap of one forecast kW per slot ───────
+
+function ForecastHeatmapRow({ slots, rowId, tooltipLabel, kwOf, fullRgb }: {
+  slots: PlanTimeSlot[];
+  rowId: string;
+  tooltipLabel: string;
+  kwOf: (slot: PlanTimeSlot) => number;
+  fullRgb: [number, number, number];
+}) {
+  const maxKw = Math.max(...slots.map(kwOf), 0.01);
+  return (
+    <Box data-testid={`matrix-row-${rowId}-cells`} sx={{ display: "flex" }}>
+      {slots.map((slot, ci) => {
+        const kw = kwOf(slot);
+        // grey (#9e9e9e) at 0 → fullRgb at the row's maximum
+        const [r, g, b] = fullRgb.map((c) => Math.round(158 + (c - 158) * (kw / maxKw)));
+        return (
+          <Tooltip
+            key={ci}
+            title={`${tooltipLabel} @ ${new Date(slot.start).toLocaleTimeString()}: ${kw.toFixed(2)} kW forecast`}
+          >
+            <Box
+              data-testid={`matrix-cell-${rowId}-${ci}`}
+              sx={{
+                width: CELL_W,
+                height: CELL_H,
+                bgcolor: `rgb(${r},${g},${b})`,
+                flexShrink: 0,
+                border: "1px solid rgba(0,0,0,0.08)",
+              }}
+            />
+          </Tooltip>
+        );
+      })}
+    </Box>
+  );
+}
+
 // ─── Legend ───────────────────────────────────────────────────────────────────
 
 function MatrixLegend() {
@@ -143,8 +184,6 @@ export function PlanDecisionMatrix({ plan, selectedSlotStart = null, onSlotSelec
     );
   }
 
-  const CELL_W = 22;
-  const CELL_H = 22;
 
   return (
     <Box>
@@ -365,70 +404,20 @@ export function PlanDecisionMatrix({ plan, selectedSlotStart = null, onSlotSelec
                 </Box>
               ))}
 
-              {/* PV forecast row — grey→yellow heatmap from pv_forecast_kw in slot */}
-              {(() => {
-                const pvMax = Math.max(...allSlots.map((s) => s.pv_forecast_kw), 0.01);
-                return (
-                  <Box data-testid="matrix-row-pv-cells" sx={{ display: "flex" }}>
-                    {allSlots.map((slot, ci) => {
-                      const frac = slot.pv_forecast_kw / pvMax;
-                      const r = Math.round(158 + (255 - 158) * frac);
-                      const g = Math.round(158 + (235 - 158) * frac);
-                      const b = Math.round(158 + ( 59 - 158) * frac);
-                      return (
-                        <Tooltip
-                          key={ci}
-                          title={`pv @ ${new Date(slot.start).toLocaleTimeString()}: ${slot.pv_forecast_kw.toFixed(2)} kW forecast`}
-                        >
-                          <Box
-                            data-testid={`matrix-cell-pv-${ci}`}
-                            sx={{
-                              width: CELL_W,
-                              height: CELL_H,
-                              bgcolor: `rgb(${r},${g},${b})`,
-                              flexShrink: 0,
-                              border: "1px solid rgba(0,0,0,0.08)",
-                            }}
-                          />
-                        </Tooltip>
-                      );
-                    })}
-                  </Box>
-                );
-              })()}
-
-              {/* Baseline load row — grey→orange heatmap from baseline_kw in slot */}
-              {(() => {
-                const blMax = Math.max(...allSlots.map((s) => s.baseline_kw), 0.01);
-                return (
-                  <Box data-testid="matrix-row-baseline-cells" sx={{ display: "flex" }}>
-                    {allSlots.map((slot, ci) => {
-                      const frac = slot.baseline_kw / blMax;
-                      // grey (#9e9e9e) → orange (#ff9800)
-                      const r = Math.round(158 + (255 - 158) * frac);
-                      const g = Math.round(158 + (152 - 158) * frac);
-                      const b = Math.round(158 + (  0 - 158) * frac);
-                      return (
-                        <Tooltip
-                          key={ci}
-                          title={`base @ ${new Date(slot.start).toLocaleTimeString()}: ${slot.baseline_kw.toFixed(2)} kW forecast`}
-                        >
-                          <Box
-                            data-testid={`matrix-cell-baseline-${ci}`}
-                            sx={{
-                              width: CELL_W,
-                              height: CELL_H,
-                              bgcolor: `rgb(${r},${g},${b})`,
-                              flexShrink: 0,
-                              border: "1px solid rgba(0,0,0,0.08)",
-                            }}
-                          />
-                        </Tooltip>
-                      );
-                    })}
-                  </Box>
-                );
-              })()}
+              <ForecastHeatmapRow
+                slots={allSlots}
+                rowId="pv"
+                tooltipLabel="pv"
+                kwOf={(slot) => slot.pv_forecast_kw}
+                fullRgb={[255, 235, 59]}
+              />
+              <ForecastHeatmapRow
+                slots={allSlots}
+                rowId="baseline"
+                tooltipLabel="base"
+                kwOf={(slot) => slot.baseline_kw}
+                fullRgb={[255, 152, 0]}
+              />
             </Box>
           </Box>
 

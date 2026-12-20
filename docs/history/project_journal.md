@@ -17280,3 +17280,42 @@ fallback for a scenario the hook did not recognise. The other user, `ven_request
 shortfall), raises its notification in a `Given`, so it had the same exposure.
 
 **Issues.** Fixed: the flake (never filed). Filed: none. Deferred: none.
+
+## One EV-surplus answer, and a triage of the small duplication clusters (refactor/r146-one-ev-surplus)
+
+**R-146.** The planning objective's surplus overlay (`arbiter_levers::apply_ev_lever_opportunistic`) asked the
+charger directly (`power_when_command_lands_kw(surplus)`) how much of a surplus each EV takes; the opportunistic pass
+answered the same question in `opportunistic::allocate`. The overlay now takes each EV's share through `allocate`
+(base 0, balance = minus the surplus), so the question has one implementation. The equivalence test
+(`ev_surplus_equivalence_tests.rs`, 13 cases) passed unchanged before and after, and still guards what the two do
+not share: how each finds the surplus it offers. Row deleted.
+
+**Triage of the clusters the debt register did not cover** (the audit's 25 clusters less the VEN/VTN page copies of
+R-155). Merged, five clusters gone (baseline 25 -> 20):
+- The 60 s commitment sampling loop of `simulate_forward` schedules was written four times (the trait default
+  `Asset::max_effort_schedule`, PV's flat and weather-aware branches in `pv_schedule.rs`, the shiftable load). Now
+  one `assets::asset_trait::minute_schedule(t1, t_end, value_at)`; each caller passes only its value.
+- VEN UI: the plan matrix's PV and base-load heatmap rows are one `ForecastHeatmapRow`; History's "Events received"
+  and "Reports sent" tables are one `HistoryLogTable`; the stacked chart's import and export `Area` loops are one
+  loop over `STACK_SIDES`.
+- VTN UI: the Fleet and Signals window pickers are one `components/WindowSelect.tsx` (each page keeps its own window
+  list; Fleet's carries step and tick sizes, Signals' does not).
+
+Filed: R-159, each asset kind's profile entry declared twice (`profile/schema.rs` `*Config` and
+`entities/asset_params.rs` `*Params`, defaults written twice), the shape R-156 removed for the planner. The defaults
+agree today.
+
+Judged lookalikes and left as they are (same text, not the same decision): PV's one-line delegate restating the
+`max_effort_schedule` signature (`pv.rs`); the history store's tuple destructure next to the struct it fills
+(`history_store/mod.rs`); the `AssetMilpContext::asset_id`/`declare` heads of the three `*_declared.rs` files and the
+`as_any`/`clone_box` trait boilerplate of `ev.rs`/`heater.rs`; the BFF's `update_event`/`update_program` handler
+heads; `GridRatesCell`/`GridTariffCell` (the same cell frame around different charts); `AssetLeftSection`'s
+destructure of the summary `dataBuilders.ts` builds; the close button and actions row shared by
+`BaselineOverrideCard` and `ShiftableLoadsCard`.
+
+**Checks.** Rust: fmt, clippy `-D warnings`, `controller::`, `assets::`, `tasks::` and `simulator::` tests. UI:
+tsc, eslint and vitest in VEN/ui (805) and VTN/ui (385); CI does not run the UI tests yet (R-126). Audits:
+duplication (updated), file sizes, VEN architecture, debt gate.
+
+**Issues.** Fixed: R-146. Filed: R-159. Deferred: none.
+

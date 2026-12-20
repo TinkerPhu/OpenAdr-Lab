@@ -1,11 +1,12 @@
 import { useMemo, useState } from "react";
 import {
-  Alert, MenuItem, Paper, Stack, TextField, Tooltip, Typography,
+  Alert, Paper, Stack, Tooltip, Typography,
 } from "@mui/material";
 import { useFleetSignals } from "../api/hooks";
 import { venColor } from "../utils/venColor";
 import { byVenName } from "../utils/venOrder";
 import { bandGeometry } from "../utils/signalBandGeometry";
+import { WindowSelect } from "../components/WindowSelect";
 
 const WINDOWS = [
   { minutes: 60, label: "1 hour" },
@@ -59,20 +60,7 @@ export function SignalsPage() {
           <Typography variant="h6" data-testid="signals-heading">
             Signals sent to the fleet
           </Typography>
-          <TextField
-            select
-            size="small"
-            value={windowIndex}
-            onChange={(e) => setWindowIndex(Number(e.target.value))}
-            inputProps={{ "data-testid": "signals-window-select" }}
-            sx={{ minWidth: 120 }}
-          >
-            {WINDOWS.map((w, i) => (
-              <MenuItem key={w.minutes} value={i}>
-                {w.label}
-              </MenuItem>
-            ))}
-          </TextField>
+          <WindowSelect windows={WINDOWS} index={windowIndex} onChange={setWindowIndex} testId="signals-window-select" />
         </Stack>
 
         {signals.isError && (

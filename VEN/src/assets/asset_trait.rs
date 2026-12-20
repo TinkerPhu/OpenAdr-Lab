@@ -136,17 +136,7 @@ pub trait Asset: Send + Sync {
         t_end: DateTime<Utc>,
     ) -> Vec<(DateTime<Utc>, f64)> {
         let setpoint = self.max_effort_setpoint(state, direction, tier);
-        if t_end <= t1 {
-            return vec![(t1, setpoint), (t1, setpoint)];
-        }
-        let mut schedule = Vec::new();
-        let mut t = t1;
-        while t < t_end {
-            schedule.push((t, setpoint));
-            t += Duration::seconds(60);
-        }
-        schedule.push((t_end, setpoint));
-        schedule
+        minute_schedule(t1, t_end, |_| setpoint)
     }
 
     /// The power this asset will draw/produce regardless of its commanded
@@ -491,6 +481,28 @@ impl Clone for Box<dyn Asset> {
     fn clone(&self) -> Self {
         self.clone_box()
     }
+}
+
+/// The one sampling of a commitment window for `Asset::simulate_forward`: `value_at` at `t1` and
+/// every 60 s after it, then at `t_end` (the trait default `Asset::max_effort_schedule` says why
+/// the steps are this fine). A zero-length window (`t_end <= t1`) is two points at `t1`.
+pub(crate) fn minute_schedule(
+    t1: DateTime<Utc>,
+    t_end: DateTime<Utc>,
+    value_at: impl Fn(DateTime<Utc>) -> f64,
+) -> Vec<(DateTime<Utc>, f64)> {
+    if t_end <= t1 {
+        let v = value_at(t1);
+        return vec![(t1, v), (t1, v)];
+    }
+    let mut schedule = Vec::new();
+    let mut t = t1;
+    while t < t_end {
+        schedule.push((t, value_at(t)));
+        t += Duration::seconds(60);
+    }
+    schedule.push((t_end, value_at(t_end)));
+    schedule
 }
 
 #[cfg(test)]

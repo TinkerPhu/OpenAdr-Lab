@@ -46,6 +46,13 @@ interface StackedTimeSeriesChartProps {
   interactiveLegend?: boolean;
 }
 
+
+/** The two stacks every asset draws into: import above the x-axis, export below it. */
+const STACK_SIDES = [
+  { suffix: "pos", stackId: "positive", sign: "+" },
+  { suffix: "neg", stackId: "negative", sign: "-" },
+] as const;
+
 function formatTs(ts: number) {
   return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
@@ -218,43 +225,27 @@ export function StackedTimeSeriesChart({
             }
           />
 
-          {/* For each asset: positive series (import, stacked above x-axis) */}
-          {assetSeries.map(({ id, color }) => (
-            <Area
-              key={`${id}_pos`}
-              yAxisId="power"
-              type="stepAfter"
-              dataKey={`${id}_pos`}
-              name={`${id} +`}
-              stackId="positive"
-              fill={color}
-              stroke="none"
-              fillOpacity={0.6}
-              dot={false}
-              connectNulls={false}
-              isAnimationActive={false}
-              hide={interactiveLegend && isHidden(id)}
-            />
-          ))}
-
-          {/* For each asset: negative series (export/generation, stacked below x-axis) */}
-          {assetSeries.map(({ id, color }) => (
-            <Area
-              key={`${id}_neg`}
-              yAxisId="power"
-              type="stepAfter"
-              dataKey={`${id}_neg`}
-              name={`${id} -`}
-              stackId="negative"
-              fill={color}
-              stroke="none"
-              fillOpacity={0.6}
-              dot={false}
-              connectNulls={false}
-              isAnimationActive={false}
-              hide={interactiveLegend && isHidden(id)}
-            />
-          ))}
+          {/* For each asset: a positive series (import, stacked above the x-axis), then a negative
+              one (export/generation, stacked below it) */}
+          {STACK_SIDES.flatMap(({ suffix, stackId, sign }) =>
+            assetSeries.map(({ id, color }) => (
+              <Area
+                key={`${id}_${suffix}`}
+                yAxisId="power"
+                type="stepAfter"
+                dataKey={`${id}_${suffix}`}
+                name={`${id} ${sign}`}
+                stackId={stackId}
+                fill={color}
+                stroke="none"
+                fillOpacity={0.6}
+                dot={false}
+                connectNulls={false}
+                isAnimationActive={false}
+                hide={interactiveLegend && isHidden(id)}
+              />
+            )),
+          )}
 
           {/* Grid power — shares the left kW axis so scale matches the stacked areas */}
           <Line

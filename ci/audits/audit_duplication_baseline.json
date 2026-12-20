@@ -1,30 +1,25 @@
 {
  "clusters": {
   "VEN/src/assets/asset_trait.rs|VEN/src/assets/pv.rs": 1,
-  "VEN/src/assets/asset_trait.rs|VEN/src/assets/pv_schedule.rs": 2,
   "VEN/src/assets/battery_declared.rs|VEN/src/assets/ev_declared.rs": 1,
   "VEN/src/assets/battery_declared.rs|VEN/src/assets/ev_declared.rs|VEN/src/assets/heater_declared.rs": 1,
   "VEN/src/assets/ev.rs|VEN/src/assets/heater.rs": 1,
   "VEN/src/entities/asset_params.rs|VEN/src/profile/schema.rs": 1,
   "VEN/src/history_store/mod.rs": 2,
   "VEN/ui/src/App.tsx|VTN/ui/src/App.tsx": 5,
-  "VEN/ui/src/components/charts/StackedTimeSeriesChart.tsx": 1,
   "VEN/ui/src/components/controller/AssetLeftSection.tsx|VEN/ui/src/components/controller/dataBuilders.ts": 1,
   "VEN/ui/src/components/controller/GridRatesCell.tsx|VEN/ui/src/components/controller/GridTariffCell.tsx": 3,
   "VEN/ui/src/components/devices/BaselineOverrideCard.tsx|VEN/ui/src/components/devices/ShiftableLoadsCard.tsx": 1,
-  "VEN/ui/src/components/planner/PlanDecisionMatrix.tsx": 2,
   "VEN/ui/src/main.tsx|VTN/ui/src/main.tsx": 7,
   "VEN/ui/src/pages/Dashboard.tsx|VTN/ui/src/pages/Dashboard.tsx": 11,
   "VEN/ui/src/pages/Events.tsx|VEN/ui/src/pages/Reports.tsx|VTN/ui/src/pages/Reports.tsx": 1,
   "VEN/ui/src/pages/Events.tsx|VTN/ui/src/pages/Events.tsx": 6,
-  "VEN/ui/src/pages/History.tsx": 1,
   "VEN/ui/src/pages/Metrics.tsx|VTN/ui/src/pages/Metrics.tsx": 8,
   "VEN/ui/src/pages/Programs.tsx|VTN/ui/src/pages/Programs.tsx": 7,
   "VEN/ui/src/pages/Programs.tsx|VTN/ui/src/pages/Programs.tsx|VTN/ui/src/pages/Vens.tsx": 1,
   "VEN/ui/src/pages/Programs.tsx|VTN/ui/src/pages/Vens.tsx": 3,
   "VEN/ui/src/pages/Reports.tsx|VTN/ui/src/pages/Reports.tsx": 17,
-  "VTN/bff/src/routes/events.rs|VTN/bff/src/routes/programs.rs": 1,
-  "VTN/ui/src/pages/Fleet.tsx|VTN/ui/src/pages/Signals.tsx": 1
+  "VTN/bff/src/routes/events.rs|VTN/bff/src/routes/programs.rs": 1
  },
  "long_functions": {
   "VEN/src/assets/ev_comfort.rs::ev_energy_segments": 107,
