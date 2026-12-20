@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import {
   Chip, IconButton, List, ListItem, ListItemButton, ListItemText,
-  Paper, Stack, TextField, Typography,
+  Paper, Stack, Typography,
 } from "@mui/material";
 import DeleteIcon from "@mui/icons-material/Delete";
 import type { Program, Ven } from "../api/types";
@@ -9,6 +9,7 @@ import { useVens, useDeleteVen, usePrograms } from "../api/hooks";
 import { JsonDialog } from "@lab/ui/JsonDialog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { targets } from "../api/targets";
+import { SearchField } from "@lab/ui/SearchField";
 
 function enrolledProgramNames(ven: Ven, programs: Program[]): string[] {
   const venName = ven.venName ?? ven.id;
@@ -55,17 +56,7 @@ export function VensPage() {
       </div>
 
       <Paper sx={{ p: 2 }}>
-        <TextField
-          label="Search"
-          size="small"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          fullWidth
-          inputProps={{
-            "data-testid": "vens-search",
-            "aria-label": "Search VENs",
-          }}
-        />
+        <SearchField value={query} onChange={setQuery} noun="VENs" />
       </Paper>
 
       <Paper>

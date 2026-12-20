@@ -17398,3 +17398,21 @@ change is `ci/`-only, so its ticket runs no suite the limits could stop. Filed R
 
 **Issues.** Fixed: the limits (never filed). Filed: R-160. Deferred: none.
 
+## R-155, first step: one reports list and one search box for both UIs (refactor/r155-reports-table)
+
+**What.** The VEN and VTN Reports pages each drew the same list: a search box, the report columns, a JSON view on
+row click. It is now `lab-ui/src/ReportsTable.tsx`; each page passes what it does differently as extra columns
+(VEN: the VTN's accept/reject status and an edit button; VTN: a delete button). The search filter is one function,
+`reportMatches`. The duplication audit then found the search box itself copied on six list pages (events, programs,
+reports, VENs in both UIs); it is `lab-ui/src/SearchField.tsx`, whose test id and accessible name both come from one
+noun, so every existing `*-search` test id is unchanged.
+
+**Visible change.** The VEN's third reports column was headed "Program" but has shown the client ID since OpenADR
+3.1 dropped `programID` from reports; it is now "Client ID", as on the VTN.
+
+**Checks.** eslint, `tsc --noEmit` and vitest in both UIs (VEN 68 files / 811 tests, VTN 38 / 385), with new tests
+`ReportsTable.test.tsx` and `SearchField.test.tsx`. Duplication: Reports 17 -> 1 window, Programs 7 -> 0, the
+Programs/VENs search clusters 4 -> 0, Events 6 -> 3; baseline updated.
+
+**Issues.** Fixed: none closed (R-155 re-scoped; next first step is the Dashboard, 11 windows). Filed: none.
+Deferred: none.

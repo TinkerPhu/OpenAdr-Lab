@@ -13,7 +13,7 @@ import {
   useObligations,
 } from "../api/hooks";
 import { useVenContext } from "../api/venContext";
-import { JsonDialog } from "@lab/ui/JsonDialog";
+import { ReportsTable } from "@lab/ui/ReportsTable";
 
 /** WP-T5 (G-5): newest submission matching a report, by reportName AND
  * eventID when both are known (reportName alone is free-text and not
@@ -70,8 +70,6 @@ export function ReportsPage() {
   const updateMut = useUpdateReport();
   const { venName } = useVenContext();
 
-  const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<Report | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [editingReport, setEditingReport] = useState<Report | null>(null);
 
@@ -88,17 +86,10 @@ export function ReportsPage() {
     return map;
   }, [programs]);
 
-  const filtered = useMemo(() => {
-    return reports.filter((r) => {
-      const hay = `${r.id} ${r.clientName ?? ""} ${r.reportName ?? ""} ${r.clientID ?? ""} ${r.eventID ?? ""}`.toLowerCase();
-      return hay.includes(query.toLowerCase());
-    });
-  }, [reports, query]);
-
   // One scan per report when the data changes, not one per row per render (R-49).
   const latestSubmissionByReport = useMemo(
-    () => new Map(filtered.map((r) => [r.id, latestSubmissionFor(r, submissions)])),
-    [filtered, submissions],
+    () => new Map(reports.map((r) => [r.id, latestSubmissionFor(r, submissions)])),
+    [reports, submissions],
   );
 
   const lastUpdated = dataUpdatedAt ? new Date(dataUpdatedAt).toLocaleString() : "—";
@@ -255,74 +246,29 @@ export function ReportsPage() {
         </Table>
       </TableContainer>
 
-      <Paper sx={{ p: 2 }}>
-        <TextField
-          label="Search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          size="small"
-          fullWidth
-          inputProps={{
-            "data-testid": "reports-search",
-            "aria-label": "Search reports",
-          }}
-        />
-      </Paper>
-
-      <TableContainer component={Paper}>
-        <Table size="small" data-testid="reports-table">
-          <TableHead>
-            <TableRow>
-              <TableCell>Client Name</TableCell>
-              <TableCell>Report Name</TableCell>
-              <TableCell>Program</TableCell>
-              <TableCell>Event</TableCell>
-              <TableCell>Created</TableCell>
-              <TableCell>Status</TableCell>
-              <TableCell>Actions</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {filtered.map((r) => (
-              <TableRow
-                key={r.id}
-                hover
-                sx={{ cursor: "pointer" }}
-                onClick={() => setSelected(r)}
-                data-testid={`report-row-${r.id}`}
-              >
-                <TableCell>{r.clientName ?? "—"}</TableCell>
-                <TableCell>{r.reportName ?? "—"}</TableCell>
-                {/* 3.1 reports carry the submitting VEN's clientID; programID is gone. */}
-                <TableCell sx={{ fontFamily: "monospace" }}>{r.clientID ?? "—"}</TableCell>
-                <TableCell sx={{ fontFamily: "monospace" }}>{r.eventID ?? "—"}</TableCell>
-                <TableCell>{r.createdDateTime ?? "—"}</TableCell>
-                <TableCell>
-                  <ReportStatusChip submission={latestSubmissionByReport.get(r.id) ?? null} />
-                </TableCell>
-                <TableCell>
-                  <Tooltip title="Edit report">
-                    <IconButton
-                      size="small"
-                      onClick={(e) => { e.stopPropagation(); handleEdit(r); }}
-                      data-testid={`report-edit-${r.id}`}
-                    >
-                      <EditIcon fontSize="small" />
-                    </IconButton>
-                  </Tooltip>
-                </TableCell>
-              </TableRow>
-            ))}
-            {filtered.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={7} align="center" data-testid="reports-empty">
-                  No reports
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </TableContainer>
+      <ReportsTable
+        reports={reports}
+        extraColumns={[
+          {
+            header: "Status",
+            cell: (r) => <ReportStatusChip submission={latestSubmissionByReport.get(r.id) ?? null} />,
+          },
+          {
+            header: "Actions",
+            cell: (r) => (
+              <Tooltip title="Edit report">
+                <IconButton
+                  size="small"
+                  onClick={(e) => { e.stopPropagation(); handleEdit(r); }}
+                  data-testid={`report-edit-${r.id}`}
+                >
+                  <EditIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            ),
+          },
+        ]}
+      />
 
       {formOpen && (
         <Paper sx={{ p: 2 }} data-testid="report-form">
@@ -406,13 +352,6 @@ export function ReportsPage() {
           </Stack>
         </Paper>
       )}
-
-      <JsonDialog
-        open={!!selected}
-        title={selected ? `Report: ${selected.reportName ?? selected.id}` : "Report"}
-        json={selected ?? {}}
-        onClose={() => setSelected(null)}
-      />
     </Stack>
   );
 }

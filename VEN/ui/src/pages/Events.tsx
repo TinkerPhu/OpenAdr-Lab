@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
 import {
   Box, Chip, Paper, Stack, Table, TableBody, TableCell, TableContainer,
-  TableHead, TableRow, TextField, Typography,
+  TableHead, TableRow, Typography,
 } from "@mui/material";
 import type { VtnEvent } from "../api/types";
 import { useEvents, usePrograms } from "../api/hooks";
 import { EventDetailPanel } from "../components/EventDetailPanel";
 import { getEventStatus, statusColor } from "../utils/eventStatus";
+import { SearchField } from "@lab/ui/SearchField";
 
 function getPayloadType(event: VtnEvent): string {
   const intervals = event.intervals;
@@ -59,17 +60,7 @@ export function EventsPage() {
       </Box>
 
       <Paper sx={{ p: 2 }}>
-        <TextField
-          label="Search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          size="small"
-          fullWidth
-          inputProps={{
-            "data-testid": "events-search",
-            "aria-label": "Search events",
-          }}
-        />
+        <SearchField value={query} onChange={setQuery} noun="events" />
       </Paper>
 
       <TableContainer component={Paper}>

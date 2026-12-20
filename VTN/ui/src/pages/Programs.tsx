@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import {
   Button, Chip, IconButton, List, ListItem, ListItemButton, ListItemText,
-  Paper, Stack, TextField, Typography,
+  Paper, Stack, Typography,
 } from "@mui/material";
 import EditIcon from "@mui/icons-material/Edit";
 import DeleteIcon from "@mui/icons-material/Delete";
@@ -12,6 +12,7 @@ import { JsonDialog } from "@lab/ui/JsonDialog";
 import { ProgramFormDialog } from "../components/ProgramFormDialog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { audienceLabel } from "../api/targets";
+import { SearchField } from "@lab/ui/SearchField";
 
 export function ProgramsPage() {
   const { data: programs = [], dataUpdatedAt } = usePrograms();
@@ -81,17 +82,7 @@ export function ProgramsPage() {
       </Stack>
 
       <Paper sx={{ p: 2 }}>
-        <TextField
-          label="Search"
-          size="small"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          fullWidth
-          inputProps={{
-            "data-testid": "programs-search",
-            "aria-label": "Search programs",
-          }}
-        />
+        <SearchField value={query} onChange={setQuery} noun="programs" />
       </Paper>
 
       <Paper>

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import {
   Button, IconButton, Paper, Stack, Table, TableBody, TableCell, TableContainer,
-  TableHead, TableRow, TextField, ToggleButton, ToggleButtonGroup, Typography,
+  TableHead, TableRow, ToggleButton, ToggleButtonGroup, Typography,
 } from "@mui/material";
 import EditIcon from "@mui/icons-material/Edit";
 import DeleteIcon from "@mui/icons-material/Delete";
@@ -11,6 +11,7 @@ import { useEvents, usePrograms, useCreateEvent, useUpdateEvent, useDeleteEvent 
 import { JsonDialog } from "@lab/ui/JsonDialog";
 import { EventFormDialog } from "../components/EventFormDialog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { SearchField } from "@lab/ui/SearchField";
 
 type ActiveFilter = "all" | "active" | "past";
 
@@ -104,17 +105,7 @@ export function EventsPage() {
 
       <Paper sx={{ p: 2 }}>
         <Stack direction="row" spacing={2} alignItems="center">
-          <TextField
-            label="Search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            size="small"
-            fullWidth
-            inputProps={{
-              "data-testid": "events-search",
-              "aria-label": "Search events",
-            }}
-          />
+          <SearchField value={query} onChange={setQuery} noun="events" />
           <ToggleButtonGroup
             value={activeFilter}
             exclusive

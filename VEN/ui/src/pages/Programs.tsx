@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
 import {
-  List, ListItem, ListItemText, Paper, Stack, TextField, Typography,
+  List, ListItem, ListItemText, Paper, Stack, Typography,
 } from "@mui/material";
 import { usePrograms } from "../api/hooks";
+import { SearchField } from "@lab/ui/SearchField";
 
 export function ProgramsPage() {
   const { data: programs = [], dataUpdatedAt } = usePrograms();
@@ -36,17 +37,7 @@ export function ProgramsPage() {
       </div>
 
       <Paper sx={{ p: 2 }}>
-        <TextField
-          label="Search"
-          size="small"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          fullWidth
-          inputProps={{
-            "data-testid": "programs-search",
-            "aria-label": "Search programs",
-          }}
-        />
+        <SearchField value={query} onChange={setQuery} noun="programs" />
       </Paper>
 
       <Paper>
