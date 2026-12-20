@@ -68,6 +68,43 @@ fn uses_from_sessions(
         .collect()
 }
 
+/// The planner's prices for an EV's energy, as `from_state` receives them: what the comfort bands
+/// and the flat rewards of each request mode are priced with.
+struct EvValuation<'a> {
+    comfort_rates: &'a [crate::entities::asset::ComfortRate],
+    v_ev_extra_eur_kwh: f64,
+    v_ev_core_eur_kwh: f64,
+    asap_lateness_eur_kwh_h: f64,
+    v_ev_free_charge_eur_kwh: f64,
+    w_ghg_eur_kg: f64,
+}
+
+impl EvValuation<'_> {
+    /// The comfort bands from `init` to `target`, priced by `rates`; never past the vehicle's own
+    /// limit (`EvCharger::soc_target_frac`), so a request asking for more than the charger accepts
+    /// surfaces as a shortfall, not as energy to buy.
+    fn bands(
+        &self,
+        rates: &[crate::entities::asset::ComfortRate],
+        cfg: &EvCharger,
+        init: f64,
+        target: f64,
+    ) -> Vec<crate::controller::milp_planner::asset_port::EvEnergySegment> {
+        super::ev_comfort::ev_energy_segments(
+            rates,
+            super::ev_comfort::EvBandRange {
+                init,
+                target,
+                max: cfg.soc_target_frac,
+            },
+            cfg.battery_kwh,
+            self.v_ev_core_eur_kwh,
+            self.v_ev_extra_eur_kwh,
+            self.w_ghg_eur_kg,
+        )
+    }
+}
+
 impl EvMilpContext {
     /// Construct from a live `AssetState`, sim `EvCharger` config, and optional session data.
     #[allow(clippy::too_many_arguments)]
@@ -87,44 +124,29 @@ impl EvMilpContext {
         v_ev_free_charge_eur_kwh: f64,
         w_ghg_eur_kg: f64,
     ) -> Self {
-        use crate::entities::design_vocabulary::UserRequestMode;
+        let valuation = EvValuation {
+            comfort_rates,
+            v_ev_extra_eur_kwh,
+            v_ev_core_eur_kwh,
+            asap_lateness_eur_kwh_h,
+            v_ev_free_charge_eur_kwh,
+            w_ghg_eur_kg,
+        };
         let (plugged, current_soc) = if let super::AssetState::Ev(s) = state {
             (s.plugged, s.soc_frac)
         } else {
             (false, 0.0)
         };
-        // Idle/unplugged template — every branch below overrides only what differs.
-        let base = Self {
-            asset_id: asset_id.to_string(),
-            friction: Default::default(),
-            session_departure: crate::entities::device_session::upcoming_ev_session(
-                ev_sessions,
-                now,
-            )
-            .map(|s| s.departure_time),
-            mode: MilpRunMode::MustNotRun,
-            soc_init_frac: current_soc,
-            // One declared ceiling for the whole context, so no arm below can plan past
-            // what `capability_inner` will accept.
-            soc_max_frac: cfg.soc_target_frac,
-            a_ev: vec![false; n],
-            soc_drops: None,
-            obligations: Vec::new(),
-            battery_kwh: cfg.battery_kwh,
-            p_max_kw: cfg.max_charge_kw,
-            p_min_kw: min_charge_kw,
-            segments: Vec::new(),
-            e_extra_max_kwh: cfg.battery_kwh * (1.0 - cfg.soc_target_frac),
-            v_extra_eur_kwh: v_ev_extra_eur_kwh,
-            asap_lateness_eur_kwh_h: 0.0,
-            free_only: false,
-            p_free_cap_kw: None,
-            reward_per_slot: false,
-            free_early_bias: false,
-            budget_eur: None,
-            c_imp_eur_kwh: None,
-            v_extra_co2_eur_kwh: 0.0,
-        };
+        let base = Self::idle(
+            asset_id,
+            cfg,
+            n,
+            now,
+            ev_sessions,
+            current_soc,
+            min_charge_kw,
+            &valuation,
+        );
         // `ev-usage-forecast`: presence for future slots comes from the EV's own
         // schedule, not the live plug — blanking the horizon here left a mid-trip
         // VEN with no charging plan at all. `apply_usage_forecast` then ANDs the
@@ -141,71 +163,136 @@ impl EvMilpContext {
         // their bands would have to be priced from a starting SoC the solver has not
         // decided yet (design Decision 5).
         let Some(session) = ev_sessions.first() else {
-            // Plugged, no session: slots available but no charging obligation.
-            //
-            // The bands are still built, because they do not depend on a deadline
-            // — they are a function of the curve, the current SoC, the target and
-            // the pack size, all known here. `apply_usage_forecast` may then turn
-            // this into a real obligation from a *predicted* departure
-            // (`engage_charge_planning`), and when it does the energy must be
-            // priced by the user's curve exactly as a requested charge is. Leaving
-            // `segments` empty here is what made the fleet's own charge planning
-            // bypass the curve entirely and fall back to the flat `e_ev_extra`
-            // reward, i.e. the model `ev-comfort-piecewise-core` replaced.
-            //
-            // Under `MustNotRun` (nothing has made the EV runnable) `declare_vars`
-            // emits no band variables at all, so carrying them costs nothing.
-            return Self {
-                a_ev: vec![true; n],
-                soc_drops: None,
-                segments: super::ev_comfort::ev_energy_segments(
-                    comfort_rates,
-                    super::ev_comfort::EvBandRange {
-                        init: current_soc,
-                        target: cfg.soc_target_frac,
-                        max: cfg.soc_target_frac,
-                    },
-                    cfg.battery_kwh,
-                    v_ev_core_eur_kwh,
-                    v_ev_extra_eur_kwh,
-                    w_ghg_eur_kg,
-                ),
-                // Priced per band, so nothing may also be bought through the flat
-                // beyond-target reward — same reason as the `ByDeadline` arm.
-                e_extra_max_kwh: 0.0,
-                v_extra_eur_kwh: 0.0,
-                ..base
-            };
+            return Self::plugged_without_session(base, cfg, n, current_soc, &valuation);
         };
-        let core_kwh = cfg.energy_to_soc_kwh(current_soc, session.target_soc_frac);
         // Chargeable inside any queued session's window, nowhere else. For a single
         // session this is the old "every slot up to the deadline"; for a queue it
         // also closes the gaps when the car is away, without a second rule saying so.
         // The stated series, through the one derivation that serves both producers.
         // Availability, consumption and obligations all come from the same walk, so a
         // session cannot be chargeable by one rule and obliged by another — in any
-        // mode: every arm below takes this mask, none builds its own.
+        // mode: every arm takes this mask, none builds its own.
         let horizon_end =
             now + chrono::Duration::seconds(cum_s.get(n).or(cum_s.last()).copied().unwrap_or(0));
         let uses = uses_from_sessions(ev_sessions, cfg, horizon_end);
         let derived = ev_trip_series::plan_inputs(&uses, n, cum_s, now);
-        let available_per_slot = derived.available_per_slot;
-        let obligations = derived.obligations;
-        let stated_drops = derived
-            .drop_frac_per_slot
-            .iter()
-            .any(|d| *d > 0.0)
-            .then(|| ExogenousSocDrops {
-                drop_frac_per_slot: derived.drop_frac_per_slot,
-                // Stated sessions declare no floor of their own; the EV's usage config
-                // owns that number when it has one.
-                floor_frac: cfg
-                    .usage_sim
-                    .as_ref()
-                    .map_or(0.0, |u| u.min_soc_after_drop_pct / 100.0),
-            });
+        let stated_drops = stated_soc_drops(derived.drop_frac_per_slot, cfg);
+        let mut ctx = Self::for_session_mode(
+            base,
+            session,
+            cfg,
+            current_soc,
+            derived.available_per_slot,
+            &valuation,
+        );
+        // Set once, for every arm: the list is already filtered per session, so an
+        // opportunistic or budget-capped *head* contributes none of its own while a
+        // firm session queued behind it still does. Setting this per arm silently
+        // dropped exactly that case.
+        ctx.obligations = derived.obligations;
+        // Same reasoning as the obligations above: set once for every arm rather than
+        // per arm, so no mode can silently lose the drops.
+        if ctx.soc_drops.is_none() {
+            ctx.soc_drops = stated_drops;
+        }
+        ctx
+    }
 
-        let mut ctx = match session.mode {
+    /// The idle/unplugged template: nothing may run, no slot is available. Every other context
+    /// below overrides only what differs.
+    #[allow(clippy::too_many_arguments)] // the template's own inputs, each a different fact
+    fn idle(
+        asset_id: &str,
+        cfg: &EvCharger,
+        n: usize,
+        now: DateTime<Utc>,
+        ev_sessions: &[EvSession],
+        current_soc: f64,
+        min_charge_kw: f64,
+        valuation: &EvValuation<'_>,
+    ) -> Self {
+        Self {
+            asset_id: asset_id.to_string(),
+            friction: Default::default(),
+            session_departure: crate::entities::device_session::upcoming_ev_session(
+                ev_sessions,
+                now,
+            )
+            .map(|s| s.departure_time),
+            mode: MilpRunMode::MustNotRun,
+            soc_init_frac: current_soc,
+            // One declared ceiling for the whole context, so no arm can plan past
+            // what `capability_inner` will accept.
+            soc_max_frac: cfg.soc_target_frac,
+            a_ev: vec![false; n],
+            soc_drops: None,
+            obligations: Vec::new(),
+            battery_kwh: cfg.battery_kwh,
+            p_max_kw: cfg.max_charge_kw,
+            p_min_kw: min_charge_kw,
+            segments: Vec::new(),
+            e_extra_max_kwh: cfg.battery_kwh * (1.0 - cfg.soc_target_frac),
+            v_extra_eur_kwh: valuation.v_ev_extra_eur_kwh,
+            asap_lateness_eur_kwh_h: 0.0,
+            free_only: false,
+            p_free_cap_kw: None,
+            reward_per_slot: false,
+            free_early_bias: false,
+            budget_eur: None,
+            c_imp_eur_kwh: None,
+            v_extra_co2_eur_kwh: 0.0,
+        }
+    }
+
+    /// Plugged, no session: slots available but no charging obligation.
+    ///
+    /// The bands are still built, because they do not depend on a deadline — they are a
+    /// function of the curve, the current SoC, the target and the pack size, all known here.
+    /// `apply_usage_forecast` may then turn this into a real obligation from a *predicted*
+    /// departure (`engage_charge_planning`), and when it does the energy must be priced by the
+    /// user's curve exactly as a requested charge is. Leaving `segments` empty here is what made
+    /// the fleet's own charge planning bypass the curve entirely and fall back to the flat
+    /// `e_ev_extra` reward, i.e. the model `ev-comfort-piecewise-core` replaced.
+    ///
+    /// Under `MustNotRun` (nothing has made the EV runnable) `declare_vars` emits no band
+    /// variables at all, so carrying them costs nothing.
+    fn plugged_without_session(
+        base: Self,
+        cfg: &EvCharger,
+        n: usize,
+        current_soc: f64,
+        valuation: &EvValuation<'_>,
+    ) -> Self {
+        Self {
+            a_ev: vec![true; n],
+            soc_drops: None,
+            segments: valuation.bands(
+                valuation.comfort_rates,
+                cfg,
+                current_soc,
+                cfg.soc_target_frac,
+            ),
+            // Priced per band, so nothing may also be bought through the flat
+            // beyond-target reward — same reason as the `ByDeadline` arm.
+            e_extra_max_kwh: 0.0,
+            v_extra_eur_kwh: 0.0,
+            ..base
+        }
+    }
+
+    /// The head session's request mode decides how the EV may run and how its energy is valued,
+    /// one arm per `UserRequestMode`, each charging only in `available_per_slot`.
+    fn for_session_mode(
+        base: Self,
+        session: &EvSession,
+        cfg: &EvCharger,
+        current_soc: f64,
+        available_per_slot: Vec<bool>,
+        valuation: &EvValuation<'_>,
+    ) -> Self {
+        use crate::entities::design_vocabulary::UserRequestMode;
+        let core_kwh = cfg.energy_to_soc_kwh(current_soc, session.target_soc_frac);
+        match session.mode {
             // WP4.1 (BL-28) OPPORTUNISTIC / ASAP_FREE: no deadline, no core
             // obligation - all charging is optional "extra" up to the session
             // target, rewarded per charged kWh but gated to free energy via
@@ -216,7 +303,7 @@ impl EvMilpContext {
                 a_ev: available_per_slot,
                 soc_drops: None,
                 e_extra_max_kwh: core_kwh,
-                v_extra_eur_kwh: v_ev_free_charge_eur_kwh,
+                v_extra_eur_kwh: valuation.v_ev_free_charge_eur_kwh,
                 free_only: true,
                 reward_per_slot: true,
                 free_early_bias: session.mode == UserRequestMode::AsapFree,
@@ -246,7 +333,7 @@ impl EvMilpContext {
                 a_ev: available_per_slot,
                 soc_drops: None,
                 e_extra_max_kwh: core_kwh,
-                v_extra_eur_kwh: v_ev_free_charge_eur_kwh,
+                v_extra_eur_kwh: valuation.v_ev_free_charge_eur_kwh,
                 free_only: true,
                 reward_per_slot: true,
                 ..base
@@ -261,20 +348,12 @@ impl EvMilpContext {
                 // The only arm that reads the comfort curve: every kWh from here
                 // to full is priced by the user's own bid at that state of charge,
                 // so a bid covering part of the energy buys that part (GB-41).
-                let segments = super::ev_comfort::ev_energy_segments(
+                // The vehicle's limit, not the request's, caps the bands (`EvValuation::bands`).
+                let segments = valuation.bands(
                     &session.comfort_rates,
-                    super::ev_comfort::EvBandRange {
-                        init: current_soc,
-                        target: session.target_soc_frac,
-                        // The vehicle's limit, not the request's: a session asking for
-                        // more than the charger accepts does not make it accept it. The
-                        // gap surfaces as a reported shortfall, not as energy to buy.
-                        max: cfg.soc_target_frac,
-                    },
-                    cfg.battery_kwh,
-                    v_ev_core_eur_kwh,
-                    v_ev_extra_eur_kwh,
-                    w_ghg_eur_kg,
+                    cfg,
+                    current_soc,
+                    session.target_soc_frac,
                 );
                 Self {
                     mode: if session.soft_deadline {
@@ -291,26 +370,31 @@ impl EvMilpContext {
                     v_extra_eur_kwh: 0.0,
                     v_extra_co2_eur_kwh: 0.0,
                     asap_lateness_eur_kwh_h: if session.mode == UserRequestMode::Asap {
-                        asap_lateness_eur_kwh_h
+                        valuation.asap_lateness_eur_kwh_h
                     } else {
                         0.0
                     },
                     ..base
                 }
             }
-        };
-        // Set once, for every arm: the list is already filtered per session, so an
-        // opportunistic or budget-capped *head* contributes none of its own while a
-        // firm session queued behind it still does. Setting this per arm silently
-        // dropped exactly that case.
-        ctx.obligations = obligations;
-        // Same reasoning as the obligations above: set once for every arm rather than
-        // per arm, so no mode can silently lose the drops.
-        if ctx.soc_drops.is_none() {
-            ctx.soc_drops = stated_drops;
         }
-        ctx
     }
+}
+
+/// The SoC each slot loses to a stated trip, or `None` when no session states one. Stated
+/// sessions declare no floor of their own; the EV's usage config owns that number when it has
+/// one.
+fn stated_soc_drops(drop_frac_per_slot: Vec<f64>, cfg: &EvCharger) -> Option<ExogenousSocDrops> {
+    drop_frac_per_slot
+        .iter()
+        .any(|d| *d > 0.0)
+        .then(|| ExogenousSocDrops {
+            drop_frac_per_slot,
+            floor_frac: cfg
+                .usage_sim
+                .as_ref()
+                .map_or(0.0, |u| u.min_soc_after_drop_pct / 100.0),
+        })
 }
 
 #[cfg(test)]

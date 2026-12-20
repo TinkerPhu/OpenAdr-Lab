@@ -23,7 +23,6 @@
  "long_functions": {
   "VEN/src/assets/ev_comfort.rs::ev_energy_segments": 107,
   "VEN/src/assets/ev_milp.rs::declare_vars_with": 124,
-  "VEN/src/assets/ev_session_context.rs::from_state": 240,
   "VEN/src/assets/ev_trip_series.rs::plan_inputs": 104,
   "VEN/src/assets/heater_milp.rs::from_state": 110,
   "VEN/src/controller/milp_planner/solver_phase2.rs::solve_milp_two_phase": 105,

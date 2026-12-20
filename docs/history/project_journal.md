@@ -17351,3 +17351,19 @@ became YAML tests of the same default and override.
 
 **Issues.** Fixed: R-159. Filed: none. Deferred: none.
 
+## R-118: `ev_session_context::from_state` split by what it decides (refactor/r118-ev-session-context)
+
+**What.** `EvMilpContext::from_state` (240 lines) turned an EV's live state and its sessions into the planner's
+context in one body. Its parts are now named: `idle` (the unplugged template every other context overrides),
+`plugged_without_session` (available, no obligation, bands still built for a predicted departure),
+`for_session_mode` (one arm per `UserRequestMode`) and `stated_soc_drops`. The five prices it receives travel as one
+`EvValuation`, whose `bands` builds the comfort bands both band-priced contexts used to build each with its own
+`ev_energy_segments` call. The signature and every caller are unchanged; `from_state` keeps the order of decisions
+(plugged or forecast presence, head session, one derived series, obligations and drops set once for every arm).
+
+**Checks.** The full VEN suite, `tests/plans_golden.rs` included (every recorded plan unchanged), fmt, clippy. Long
+functions 17 -> 16.
+
+**Issues.** Fixed: none closed (R-118 re-scoped; its next first step is `profile::validate`, now 230 lines after
+R-159). Filed: none. Deferred: none.
+
