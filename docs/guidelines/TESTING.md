@@ -263,13 +263,14 @@ same class, chained through the queue). The same data is at `/api/summary` and `
 ### Suite selection
 
 The runner does not run every suite for every ticket. `ci/suites.map` names, per path pattern, the
-suites a change there can affect (`cargo` = the VEN cargo tier, `rust-vtn` = `--rust`, `e2e`,
+suites a change there can affect (`cargo` = the VEN cargo tier, `ui` = the UI unit tier: eslint,
+tsc and vitest for both UIs in `tests/ui-unit-test.Dockerfile`, `rust-vtn` = `--rust`, `e2e`,
 `resilience`, `all`, or `-` for none); the first matching rule wins and a ticket runs the union over
 its changed paths. A path no rule names runs everything (the map ends in `*  all`), so a new
 directory is tested in full until someone writes a rule for it. Rules say what a path *cannot*
 affect, so write one only when you can name that, e.g. a UI change cannot affect the VEN cargo tier
-or the openleadr-rs tests, but it does reach E2E (the stack builds both UIs and drives them in a
-browser). The audits and the CI mechanism's own tests (`ci/test_*.sh`) always run.
+or the openleadr-rs tests, but it does reach the UI unit tier and E2E (the stack builds both UIs and
+drives them in a browser). The audits and the CI mechanism's own tests (`ci/test_*.sh`) always run.
 
 `result.md` and the CI board show, per ticket, the suites run, the suites skipped and the paths that
 decided it. A `--tiers quick` ticket that selected `e2e`, `resilience` or `rust-vtn` is `green`, not

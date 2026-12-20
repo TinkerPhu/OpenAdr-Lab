@@ -1,6 +1,6 @@
 # Which suites a changed path can affect. Read by board_suites (ci/board.sh).
 #
-#   <pattern>   <suite>[,<suite>...]    suites: cargo e2e resilience rust-vtn | all | -  (none)
+#   <pattern>   <suite>[,<suite>...]    suites: cargo ui e2e resilience rust-vtn | all | -  (none)
 #
 # The first matching rule wins, so specific rules come first. A pattern with a '/' is a shell
 # glob on the repo-relative path ('*' also matches '/'); a pattern without one matches top-level
@@ -9,6 +9,7 @@
 # The audits and the CI mechanism's own tests (ci/test_*.sh) run for every ticket regardless.
 #
 #   cargo       the VEN cargo tier (fmt, clippy, test, audits) of the quick tier
+#   ui          the UI unit tier of the quick tier (eslint, tsc, vitest for both UIs; tests/ui-unit-test.Dockerfile)
 #   rust-vtn    run_all_tests.sh --rust      (the openleadr-rs submodule's own tests)
 #   e2e         run_all_tests.sh --e2e       (behave over the whole stack, UIs included)
 #   resilience  run_all_tests.sh --resilience
@@ -29,10 +30,14 @@ ci/locks/*                      all
 ci/*                            -
 *.md                            -
 
-# The UIs are built and driven only by the E2E stack (browser steps)
-VEN/ui/*                        e2e
-VTN/ui/*                        e2e
-lab-ui/*                        e2e
+# The UIs: their own unit tier, and the E2E stack that builds and drives them (browser steps).
+# The root package.json / package-lock.json are the npm workspace of the two UIs and nothing else.
+VEN/ui/*                        ui,e2e
+VTN/ui/*                        ui,e2e
+lab-ui/*                        ui,e2e
+package.json                    ui,e2e
+package-lock.json               ui,e2e
+tests/ui-unit-test.Dockerfile   ui
 
 # Test harness files, by the suite whose compose file or script they belong to
 tests/features/*                e2e

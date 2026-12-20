@@ -127,7 +127,7 @@ board_create() {
 # ── Which suites a change needs ──────────────────────────────────────────────
 
 BOARD_SUITES_MAP="${BOARD_SUITES_MAP:-$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)/suites.map}"
-BOARD_ALL_SUITES="cargo e2e resilience rust-vtn"
+BOARD_ALL_SUITES="cargo ui e2e resilience rust-vtn"
 
 # board_rule_for <path> - the suites the map names for one changed path (space separated, empty
 # for none). The one place that reads the map; the first matching rule wins.
@@ -169,7 +169,7 @@ board_suites_why() {
     done
 }
 
-# suite_flags <suites> - the run_all_tests.sh flags of the full-tier suites among them (cargo is the quick tier's)
+# suite_flags <suites> - the run_all_tests.sh flags of the full-tier suites among them (cargo and ui are the quick tier's)
 suite_flags() {
     local s
     for s in $1; do

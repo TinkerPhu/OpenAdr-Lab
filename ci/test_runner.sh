@@ -38,31 +38,36 @@ change_on() {
 echo "select_suites"
 TIERS=quick,full
 change_on VEN/ui/a.tsx; select_suites
-check "UI only runs e2e"                  "e2e" "$SUITES_RUN"
+check "UI only runs its unit tier and e2e" "e2e ui" "$SUITES_RUN"
 check "UI only skips the rest"            "cargo resilience rust-vtn" "$SUITES_SKIPPED"
 check "UI only leaves nothing unrun"      "" "$SUITES_UNRUN"
+change_on package-lock.json; select_suites
+check "the npm workspace runs the UI tiers" "e2e ui" "$SUITES_RUN"
 change_on docs/a.md; select_suites
 check "docs run no suite"                 "" "$SUITES_RUN"
-check "docs skip every suite"             "cargo e2e resilience rust-vtn" "$SUITES_SKIPPED"
+check "docs skip every suite"             "cargo ui e2e resilience rust-vtn" "$SUITES_SKIPPED"
 change_on VEN/src/a.rs; select_suites
-check "VEN source skips the openleadr-rs tests" "rust-vtn" "$SUITES_SKIPPED"
+check "VEN source skips the UI tier and the openleadr-rs tests" "ui rust-vtn" "$SUITES_SKIPPED"
 TIERS=quick
 change_on VEN/src/a.rs; select_suites
 check "tiers quick: e2e and resilience stay unrun" "e2e resilience" "$SUITES_UNRUN"
 check "the deciding path is listed"       "VEN/src/a.rs -> cargo e2e resilience" "$CHANGED_WHY"
+change_on VEN/ui/a.tsx; select_suites
+check "tiers quick: the UI unit tier runs, e2e stays unrun" "e2e" "$SUITES_UNRUN"
 
 echo "suite_flags"
 check "rust-vtn is --rust"                "--rust" "$(suite_flags 'rust-vtn')"
 check "e2e and resilience keep their name" "--e2e --resilience" "$(suite_flags 'cargo e2e resilience' | tr '\n' ' ' | sed 's/ $//')"
 check "cargo alone has no full-tier flag" "" "$(suite_flags 'cargo')"
+check "ui has no full-tier flag"          "" "$(suite_flags 'ui')"
 
 echo "result.md"
 TICKET_DIR="$BOARD_DIR/t"; mkdir -p "$TICKET_DIR"
 BRANCH=fix/x SHA=aaaa KIND=merge TIERS=quick,full VERDICT=merged NOTE="" TESTED_SHA=bbbb STEPS=("cargo test|0|5")
 TIERS=quick,full; change_on VEN/ui/a.tsx; select_suites
 write_result t
-check "result.md lists the suites run"    "1" "$(grep -c '^- run: e2e$' "$TICKET_DIR/result.md")"
+check "result.md lists the suites run"    "1" "$(grep -c '^- run: e2e ui$' "$TICKET_DIR/result.md")"
 check "result.md lists the suites skipped" "1" "$(grep -c '^- skipped: cargo resilience rust-vtn$' "$TICKET_DIR/result.md")"
-check "result.md names the deciding path" "1" "$(grep -c 'VEN/ui/a.tsx -> e2e' "$TICKET_DIR/result.md")"
+check "result.md names the deciding path" "1" "$(grep -c 'VEN/ui/a.tsx -> ui e2e' "$TICKET_DIR/result.md")"
 
 [ "$FAILS" -eq 0 ] && echo "all passed" || { echo "$FAILS failed"; exit 1; }

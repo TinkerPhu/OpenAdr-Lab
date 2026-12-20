@@ -504,6 +504,12 @@ outes/sim.rs causes a T1+T2 double-solve race:
   over all `VEN/profiles/*.yaml` is stronger than any hand-picked test. Watch
   `clippy::large_enum_variant` on the tagged enum afterwards; box the variant that grew.
 
+- **vitest's 5 s default test timeout is a laptop's budget.** The same VEN UI suite that passes in about a minute
+  on the laptop needed 10.5 minutes on a Raspberry Pi, and 15 render-heavy page tests hit the 5 s limit with no
+  assertion failing. On the CI hosts run vitest with `--testTimeout=30000` (`tests/ui-unit-test.Dockerfile`): long
+  enough for a slow host, short enough that a hung test still fails. Try a new CI step on a real lab host before
+  handing it off; the laptop's timing says nothing about a Pi's.
+
 ## Heater Safety Envelope (see docs/architecture/VEN_ARCHITECTURE.md's Heater section)
 
 - **A comfort/service band and a true physical safety limit are two

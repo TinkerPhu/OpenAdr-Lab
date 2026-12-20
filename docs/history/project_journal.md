@@ -17367,3 +17367,23 @@ functions 17 -> 16.
 **Issues.** Fixed: none closed (R-118 re-scoped; its next first step is `profile::validate`, now 230 lines after
 R-159). Filed: none. Deferred: none.
 
+## R-126: the CI runner runs the UI unit tests (refactor/r126-ui-unit-tier)
+
+**What.** The runner never ran the UIs' own checks; only the E2E browser steps reached them. A new quick-tier suite,
+`ui`, is selected by `VEN/ui/*`, `VTN/ui/*`, `lab-ui/*` and the root npm workspace (`package.json`,
+`package-lock.json`), each still with `e2e`. For it the runner builds `tests/ui-unit-test.Dockerfile`, whose last
+layer runs eslint, `tsc --noEmit` and vitest for both UIs; the build failing is the step failing, and
+`--progress=plain` puts every line into `quick.log`. Like `cargo` it is a quick-tier suite, so a `--tiers quick`
+ticket runs it. `ci/test_board.sh` now checks that every quick-tier suite in the map has a step in `runner.sh`.
+
+**Tried on Node2** (under its lock, the committed tree streamed with `git archive`, the host checkout untouched).
+With vitest's default 5 s per test, 15 VEN tests timed out (no assertion failed): the render-heavy page tests take
+longer on a Pi. With `--testTimeout=30000` both UIs pass: VEN 66 files / 805 tests, VTN 38 / 385. The npm install
+is a cached layer (45 s cold). The checks take about 21 minutes on Node2 (VEN vitest 10.5 min, VTN 6 min, eslint
+and tsc the rest), against about 1 minute on the laptop; the runner runs them before the full tier, so a UI ticket
+takes that much longer.
+
+**Takes effect** once `ci/install.sh` installs the new runner on Node3 (as for R-127).
+
+**Issues.** Fixed: R-126. Filed: none. Deferred: none.
+

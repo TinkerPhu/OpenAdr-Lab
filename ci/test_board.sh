@@ -60,7 +60,7 @@ check "second bump is 2"                    2        "$(board_bump_attempt "$T1"
 echo "suite selection"
 suites() { printf '%b' "$1" | board_suites | tr '
 ' ' ' | sed 's/ $//'; }
-ALL="cargo e2e resilience rust-vtn"
+ALL="cargo e2e resilience rust-vtn ui"
 check "docs and markdown select nothing"          ""  "$(suites 'docs/a.md
 wiki/b.md
 README.md
@@ -75,7 +75,7 @@ check "agent config selects nothing"              ""  "$(suites '.claude/CLAUDE.
 ')"
 check "VEN source: cargo, e2e, resilience"        "cargo e2e resilience" "$(suites 'VEN/src/main.rs
 ')"
-check "UI only: e2e"                              "e2e" "$(suites 'VEN/ui/src/a.tsx
+check "UI only: its unit tier and e2e"          "e2e ui" "$(suites 'VEN/ui/src/a.tsx
 VTN/ui/src/b.tsx
 lab-ui/src/c.ts
 ')"
@@ -93,7 +93,7 @@ check "the BFF: cargo, e2e, resilience"           "cargo e2e resilience" "$(suit
 ')"
 check "other VTN files: e2e, resilience"          "e2e resilience" "$(suites 'VTN/docker-compose.yml
 ')"
-check "mixed paths select the union"              "cargo e2e resilience" "$(suites 'docs/a.md
+check "mixed paths select the union"              "cargo e2e resilience ui" "$(suites 'docs/a.md
 VEN/ui/src/a.tsx
 VEN/src/main.rs
 ')"
@@ -117,16 +117,22 @@ scripts/jobs.py
 .specify/memory/constitution.md
 ')"
 check "no changed file selects nothing"           ""  "$(suites '')"
-check "the reason lists path and rule"            "VEN/ui/a.tsx -> e2e" "$(printf 'VEN/ui/a.tsx
+check "the reason lists path and rule"            "VEN/ui/a.tsx -> ui e2e" "$(printf 'VEN/ui/a.tsx
 ' | board_suites_why)"
 
 echo "suite map"
 map_suites() { grep -v '^#' "$SCRIPT_DIR/suites.map" | awk 'NF{print $2}' | tr ',' '\n' | sort -u; }
 flagless=""
-for s in $(map_suites | grep -v -x -e '-' -e all -e cargo); do
+QUICK_SUITES="cargo ui"   # run by the runner's quick tier, not by run_all_tests.sh
+for s in $(map_suites | grep -v -x -e '-' -e all $(printf -- '-e %s ' $QUICK_SUITES)); do
     grep -q -e "--${s/rust-vtn/rust})" "$SCRIPT_DIR/../run_all_tests.sh" || flagless="$flagless $s"
 done
-check "every suite in the map is a run_all_tests.sh flag" "" "$flagless"
+check "every full-tier suite in the map is a run_all_tests.sh flag" "" "$flagless"
+stepless=""
+for s in $QUICK_SUITES; do
+    grep -qF "*\" $s \"*" "$SCRIPT_DIR/runner.sh" || stepless="$stepless $s"
+done
+check "every quick-tier suite has a step in runner.sh" "" "$stepless"
 check "the last rule is the catch-all"            "* all" "$(grep -v '^#' "$SCRIPT_DIR/suites.map" | awk 'NF{print $1, $2}' | tail -1)"
 
 [ "$FAILS" -eq 0 ] && echo "all passed" || { echo "$FAILS failed"; exit 1; }

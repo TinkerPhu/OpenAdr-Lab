@@ -5,7 +5,8 @@
 # ticket (ci/board.sh), holds the host's lock, and for the ticket's commit:
 #   1. rebases it onto origin/main, so what is tested is exactly what would land;
 #   2. quick tier: the python audits and, for code, fmt / clippy / cargo test / cargo audit
-#      in the repo's unit-test harness (tests/docker-compose.ven-unit-test.yml);
+#      in the repo's unit-test harness (tests/docker-compose.ven-unit-test.yml), and for the UIs
+#      eslint / tsc / vitest (tests/ui-unit-test.Dockerfile);
 #   3. full tier (TIERS contains "full"): run_all_tests.sh --rust --e2e --resilience here;
 #   4. KIND=merge and everything green: fast-forwards origin/main to the tested commit.
 # The full tier runs its suites on lanes: this host plus the hosts in CI_LANE_HOSTS that no session holds
@@ -91,6 +92,11 @@ quick_tier() { # $1 = the selected suites (board_suites); the audits and self-te
     # The seeder's payload table is pinned to docs/reference/WIRE_PROFILE.md by this test alone, and
     # a profile-only change selects no suite, so it runs for every ticket.
     run_step "scripts/test_seed_payload_contract" "$PY" -m unittest scripts/test_seed_payload_contract.py >>"$TICKET_DIR/quick.log" 2>&1 || return 1
+    # The UI unit tier: building the image runs eslint, tsc and vitest for both UIs (R-126); the npm
+    # install is a cached layer, so a run re-installs only when a manifest changed.
+    if [[ " $1 " == *" ui "* ]]; then
+        run_step "UI unit tests" env DOCKER_BUILDKIT=1 docker build --progress=plain             -f tests/ui-unit-test.Dockerfile -t openadr-ui-unit-test . >>"$TICKET_DIR/quick.log" 2>&1 || return 1
+    fi
     [[ " $1 " == *" cargo "* ]] || return 0
     # The harness copies VEN/ and lab-core/ into its image, so the image is rebuilt from this commit;
     # the cargo registry and target are volumes, so a run compiles only what changed.
@@ -201,7 +207,7 @@ select_suites() {
     done
     if [[ ",$TIERS," != *,full,* ]]; then
         for s in $SUITES_RUN; do
-            case "$s" in cargo) ;; *) SUITES_UNRUN="${SUITES_UNRUN:+$SUITES_UNRUN }$s" ;; esac
+            case "$s" in cargo|ui) ;; *) SUITES_UNRUN="${SUITES_UNRUN:+$SUITES_UNRUN }$s" ;; esac
         done
     fi
 }
