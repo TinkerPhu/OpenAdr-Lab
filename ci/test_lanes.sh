@@ -215,4 +215,16 @@ check "a cancelled lane row" 1 "$(grep -c '^| Node3 | e2e | cancelled |' "$TICKE
 check "the skipped host and why" 1 "$(grep -c 'Node1.*load 3.1' "$TICKET_DIR/result.md")"
 check "flaky scenarios are read from every lane log" 1 "$(grep -c 'FLAKY_SCENARIO: features/x.feature:3' "$TICKET_DIR/result.md")"
 
+echo "lane_tidy_script"
+# The tidy runs on every lane host after every ticket. `down -v` on the cargo-test stack deleted
+# its named cargo volumes, so each rust-vtn run on a lane host compiled 291 crates cold (R-160).
+mkdir -p "$TMP/stub"; printf '#!/bin/sh
+echo "docker $*" >> "%s"
+' "$TMP/docker.calls" > "$TMP/stub/docker"
+chmod +x "$TMP/stub/docker"; : > "$TMP/docker.calls"
+PATH="$TMP/stub:$PATH" bash -c "$(lane_tidy_script)" >/dev/null 2>&1
+check "the E2E stack is torn down with its volumes" 1     "$(grep -c 'compose -f tests/docker-compose.test.yml down -v' "$TMP/docker.calls")"
+check "the cargo-test stack is torn down" 1     "$(grep -c 'compose -f tests/docker-compose.openleadr-test.yml down' "$TMP/docker.calls")"
+check "the cargo-test caches are kept" 0     "$(grep -c 'openleadr-test.yml down -v' "$TMP/docker.calls")"
+
 [ "$FAILS" -eq 0 ] && echo "all passed" || { echo "$FAILS failed"; exit 1; }

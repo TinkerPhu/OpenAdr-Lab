@@ -17416,3 +17416,21 @@ Programs/VENs search clusters 4 -> 0, Events 6 -> 3; baseline updated.
 
 **Issues.** Fixed: none closed (R-155 re-scoped; next first step is the Dashboard, 11 windows). Filed: none.
 Deferred: none.
+
+## R-160: the lane cleanup kept deleting the cargo caches (fix/r160-keep-cargo-caches)
+
+**Evidence.** The Node2 lane log of the R-155 ticket: both openleadr-rs test images built entirely from cache, then
+compose created `openadr-cargo-test_cargo-registry`, `_cargo-git` and `_cargo-target` afresh, and `cargo test`
+compiled 291 crates (3393 s). On Node2 after the run no `openadr-cargo-test` volume existed. The cause is the lane
+cleanup (`lane_tidy_script`, `ci/lanes.sh`), which ran `down -v` on the cargo-test stack after every ticket; the
+compose file itself warns that `down -v` turns every run into a cold build.
+
+**Fix.** The cleanup tears that stack down without `-v`; the E2E stack keeps its `down -v` (its volumes are state).
+Test in `ci/test_lanes.sh` (red first): the tidy script, run against a stub `docker`, keeps the cargo-test volumes.
+The first `rust-vtn` run on each lane host after this is still cold (the volumes are gone); later ones should take
+about 2 minutes. The 3 h limit from the cold measurement stays until warm runs are measured.
+
+**Seen on the way.** Node2 holds 364 unused volumes (23 GB) and 98 GB of reclaimable build cache; its disk is 17 %
+full, so nothing to do now.
+
+**Issues.** Fixed: R-160. Filed: none. Deferred: none.

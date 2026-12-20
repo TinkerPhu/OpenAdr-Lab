@@ -91,7 +91,10 @@ for p in openadr-test openadr-cargo-test; do
     docker ps -aq --filter "label=com.docker.compose.project=$p" | xargs -r docker rm -f >/dev/null 2>&1
 done
 docker compose -f tests/docker-compose.test.yml down -v >/dev/null 2>&1
-docker compose -f tests/docker-compose.openleadr-test.yml down -v >/dev/null 2>&1
+# No -v here: the cargo-test stack's named volumes are its cargo caches (registry, git, target).
+# Removing them made every rust-vtn run on a lane host a cold build, ~55 min instead of ~2 (R-160).
+# Its database starts fresh anyway (an anonymous volume) and the seed is idempotent.
+docker compose -f tests/docker-compose.openleadr-test.yml down >/dev/null 2>&1
 left=0
 for p in openadr-test openadr-cargo-test; do
     left=$((left + $(docker ps -aq --filter "label=com.docker.compose.project=$p" | wc -l)))

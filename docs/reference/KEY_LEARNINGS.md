@@ -3911,3 +3911,12 @@ into a broker outage. `try_publish` returns an error instead; a sample replaced 
 edge quickly (an inject that starts and clears a correction within seconds) then raised it into the baseline, and
 the wait timed out on a feed that held the very notification it waited for: a false failure that passes on retry,
 so it looks like load. The baseline belongs before the scenario's first step (`before_scenario`), not at the wait.
+
+## A cleanup's `down -v` deletes the named volumes, caches included (R-160, 2026-12-20)
+
+`docker compose down -v` removes every named volume of the project, not only the data a test must not reuse. The CI
+lane cleanup (`lane_tidy_script` in `ci/lanes.sh`) ran it on the openleadr cargo-test stack after every ticket,
+deleting its `cargo-registry`, `cargo-git` and `cargo-target` volumes, so each `rust-vtn` run on a lane host compiled
+291 crates cold (about 55 min instead of about 2). The build log showed it plainly: the images all `CACHED`, then
+`Volume openadr-cargo-test_cargo-target Created`. Tear a stack down with `-v` only when its volumes hold state; a
+stack whose volumes are caches is torn down without it. Test: `ci/test_lanes.sh`, section `lane_tidy_script`.
