@@ -1,8 +1,6 @@
 import { useMemo } from "react";
-import { BrowserRouter, Link, Route, Routes } from "react-router-dom";
-import {
-  AppBar, Box, Button, Chip, Container, Stack, Toolbar, Typography,
-} from "@mui/material";
+import { Link, Route, Routes } from "react-router-dom";
+import { Box, Button, Chip } from "@mui/material";
 import { BffApi } from "./api/client";
 import { useHealth } from "./api/hooks";
 import { DashboardPage } from "./pages/Dashboard";
@@ -16,7 +14,7 @@ import { ReportsPage } from "./pages/Reports";
 import { MetricsPage } from "./pages/Metrics";
 import { debugLog } from "@lab/ui/debugLog";
 import { BffContext } from "./api/bffContext";
-import { RefreshControls } from "@lab/ui/RefreshControls";
+import { AppShell } from "@lab/ui/AppShell";
 
 function HealthChip() {
   const { data, isError, isLoading, fetchStatus, error } = useHealth();
@@ -47,31 +45,17 @@ export default function App() {
 
   return (
     <BffContext.Provider value={ctx}>
-      <BrowserRouter>
-        <AppBar position="sticky">
-          <Toolbar>
-            <Typography variant="h6" sx={{ mr: 2 }}>
-              VTN Dashboard
-            </Typography>
-
+      <AppShell
+        title="VTN Dashboard"
+        toolbar={
+          <>
             <Box sx={{ mx: 1 }}>
               <HealthChip />
             </Box>
-
-            <Box sx={{ flex: 1 }} />
-
-            <RefreshControls />
-          </Toolbar>
-        </AppBar>
-
-        <Container sx={{ py: 3 }}>
-          <Stack
-            component="nav"
-            direction="row"
-            spacing={2}
-            sx={{ mb: 2 }}
-            aria-label="Main navigation"
-          >
+          </>
+        }
+        nav={
+          <>
             <Button component={Link} to="/" data-testid="nav-dashboard">
               Dashboard
             </Button>
@@ -99,21 +83,21 @@ export default function App() {
             <Button component={Link} to="/metrics" data-testid="nav-metrics">
               Metrics
             </Button>
-          </Stack>
-
-          <Routes>
-            <Route path="/" element={<DashboardPage />} />
-            <Route path="/programs" element={<ProgramsPage />} />
-            <Route path="/events" element={<EventsPage />} />
-            <Route path="/vens" element={<VensPage />} />
-            <Route path="/fleet" element={<FleetPage />} />
-            <Route path="/signals" element={<SignalsPage />} />
-            <Route path="/tariff" element={<TariffPage />} />
-            <Route path="/reports" element={<ReportsPage />} />
-            <Route path="/metrics" element={<MetricsPage />} />
-          </Routes>
-        </Container>
-      </BrowserRouter>
+          </>
+        }
+      >
+        <Routes>
+          <Route path="/" element={<DashboardPage />} />
+          <Route path="/programs" element={<ProgramsPage />} />
+          <Route path="/events" element={<EventsPage />} />
+          <Route path="/vens" element={<VensPage />} />
+          <Route path="/fleet" element={<FleetPage />} />
+          <Route path="/signals" element={<SignalsPage />} />
+          <Route path="/tariff" element={<TariffPage />} />
+          <Route path="/reports" element={<ReportsPage />} />
+          <Route path="/metrics" element={<MetricsPage />} />
+        </Routes>
+      </AppShell>
     </BffContext.Provider>
   );
 }

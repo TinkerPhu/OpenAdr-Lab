@@ -17475,3 +17475,16 @@ before R-160's fix).
 
 **Issues.** Fixed: none closed (R-155 re-scoped; next first step is `App.tsx`, 5 windows). Filed: none. Deferred:
 none.
+
+## R-155, fifth step: one app frame for both UIs (refactor/r155-app-shell)
+
+**What.** Both `App.tsx` files drew the same frame: router, sticky top bar (title, the UI's own controls, a spacer,
+the refresh controls), the "Main navigation" row and the page container. It is `lab-ui/src/AppShell.tsx`; each UI
+passes its title, its toolbar controls (VEN: VEN selector, health chip, notifications bell; VTN: health chip), its
+navigation and its routes. No visible change.
+
+**Checks.** eslint, `tsc --noEmit`, `vite build` and vitest in both UIs (VEN 72 files / 822 tests, VTN 38 / 385),
+new test `AppShell.test.tsx`. Duplication: `App.tsx` 5 -> 0 windows; baseline updated.
+
+**Issues.** Fixed: none closed (R-155 re-scoped to Events 3 windows and Reports 1, cost now Small). Filed: none.
+Deferred: none.

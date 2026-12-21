@@ -1,10 +1,7 @@
 import { useMemo, useState } from "react";
 import type { MouseEvent } from "react";
-import { BrowserRouter, Link, Route, Routes } from "react-router-dom";
-import {
-  AppBar, Box, Button, Chip, Container, FormControl, InputLabel,
-  Menu, MenuItem, Select, Stack, Toolbar, Typography,
-} from "@mui/material";
+import { Link, Route, Routes } from "react-router-dom";
+import { Box, Button, Chip, FormControl, InputLabel, Menu, MenuItem, Select } from "@mui/material";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { VenApi } from "./api/client";
 import { VenContext } from "./api/venContext";
@@ -29,7 +26,7 @@ import { DevicesPage } from "./pages/Devices";
 import { PlanHistoryPage } from "./pages/PlanHistory";
 import { CapacityForecastPage } from "./pages/CapacityForecast";
 import { debugLog } from "@lab/ui/debugLog";
-import { RefreshControls } from "@lab/ui/RefreshControls";
+import { AppShell } from "@lab/ui/AppShell";
 
 function HealthChip() {
   const { data, isError, isLoading, fetchStatus, error } = useHealth();
@@ -120,13 +117,10 @@ export default function App() {
 
   return (
     <VenContext.Provider value={ctx}>
-      <BrowserRouter>
-        <AppBar position="sticky">
-          <Toolbar>
-            <Typography variant="h6" sx={{ mr: 2 }}>
-              VEN Dashboard
-            </Typography>
-
+      <AppShell
+        title="VEN Dashboard"
+        toolbar={
+          <>
             <FormControl
               size="small"
               sx={{ minWidth: 220, bgcolor: "rgba(255,255,255,0.1)", borderRadius: 1 }}
@@ -153,21 +147,10 @@ export default function App() {
             </Box>
 
             <NotificationsBell />
-
-            <Box sx={{ flex: 1 }} />
-
-            <RefreshControls />
-          </Toolbar>
-        </AppBar>
-
-        <Container sx={{ py: 3 }}>
-          <Stack
-            component="nav"
-            direction="row"
-            spacing={2}
-            sx={{ mb: 2 }}
-            aria-label="Main navigation"
-          >
+          </>
+        }
+        nav={
+          <>
             {/* WP-T8 (docs/history/project_journal.md, search "WP-T" §3.2): primary bar
                 ordered by usage frequency; VTN Feed and Diagnostics are
                 grouped dropdowns, not flat tabs — Diagnostics stays
@@ -215,29 +198,29 @@ export default function App() {
             <Button component={Link} to="/notifications" data-testid="nav-notifications">
               Notifications
             </Button>
-          </Stack>
-
-          <Routes>
-            <Route path="/" element={<DashboardPage />} />
-            <Route path="/planner" element={<PlannerPage />} />
-            <Route path="/weather" element={<WeatherPage />} />
-            <Route path="/measurement" element={<MeasurementPage />} />
-            <Route path="/controller" element={<ControllerPage />} />
-            <Route path="/devices" element={<DevicesPage />} />
-            <Route path="/programs" element={<ProgramsPage />} />
-            <Route path="/events" element={<EventsPage />} />
-            <Route path="/reports" element={<ReportsPage />} />
-            <Route path="/metrics" element={<MetricsPage />} />
-            <Route path="/raw-diagnostics" element={<RawDiagnosticsPage />} />
-            <Route path="/tasks" element={<TasksPage />} />
-            <Route path="/event-log" element={<EventLogPage />} />
-            <Route path="/history" element={<HistoryPage />} />
-            <Route path="/plan-history" element={<PlanHistoryPage />} />
-            <Route path="/capacity-forecast" element={<CapacityForecastPage />} />
-            <Route path="/notifications" element={<NotificationsPage />} />
-          </Routes>
-        </Container>
-      </BrowserRouter>
+          </>
+        }
+      >
+        <Routes>
+          <Route path="/" element={<DashboardPage />} />
+          <Route path="/planner" element={<PlannerPage />} />
+          <Route path="/weather" element={<WeatherPage />} />
+          <Route path="/measurement" element={<MeasurementPage />} />
+          <Route path="/controller" element={<ControllerPage />} />
+          <Route path="/devices" element={<DevicesPage />} />
+          <Route path="/programs" element={<ProgramsPage />} />
+          <Route path="/events" element={<EventsPage />} />
+          <Route path="/reports" element={<ReportsPage />} />
+          <Route path="/metrics" element={<MetricsPage />} />
+          <Route path="/raw-diagnostics" element={<RawDiagnosticsPage />} />
+          <Route path="/tasks" element={<TasksPage />} />
+          <Route path="/event-log" element={<EventLogPage />} />
+          <Route path="/history" element={<HistoryPage />} />
+          <Route path="/plan-history" element={<PlanHistoryPage />} />
+          <Route path="/capacity-forecast" element={<CapacityForecastPage />} />
+          <Route path="/notifications" element={<NotificationsPage />} />
+        </Routes>
+      </AppShell>
     </VenContext.Provider>
   );
 }

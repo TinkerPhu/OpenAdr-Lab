@@ -5,7 +5,6 @@
   "VEN/src/assets/battery_declared.rs|VEN/src/assets/ev_declared.rs|VEN/src/assets/heater_declared.rs": 1,
   "VEN/src/assets/ev.rs|VEN/src/assets/heater.rs": 1,
   "VEN/src/history_store/mod.rs": 2,
-  "VEN/ui/src/App.tsx|VTN/ui/src/App.tsx": 5,
   "VEN/ui/src/components/controller/AssetLeftSection.tsx|VEN/ui/src/components/controller/dataBuilders.ts": 1,
   "VEN/ui/src/components/controller/GridRatesCell.tsx|VEN/ui/src/components/controller/GridTariffCell.tsx": 3,
   "VEN/ui/src/components/devices/BaselineOverrideCard.tsx|VEN/ui/src/components/devices/ShiftableLoadsCard.tsx": 1,
