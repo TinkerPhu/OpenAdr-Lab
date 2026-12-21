@@ -17460,3 +17460,18 @@ as on the VTN (a raw name is code, a human label is not).
 
 **Issues.** Fixed: none closed (R-155 re-scoped; next first step is `main.tsx`, 7 windows). Filed: none. Deferred:
 none.
+
+## R-155, fourth step: one bootstrap for both UIs (refactor/r155-main-bootstrap)
+
+**What.** The two `main.tsx` files were copies (theme, React Query client, render tree) differing only in the
+primary colour (VEN indigo `#283593`, VTN teal `#00695c`) and the log prefix. They now call
+`lab-ui/src/mountApp.tsx` (`mountApp`, with `labTheme` and `labQueryClient`) with those two values. No visible change.
+
+**Checks.** eslint, `tsc --noEmit`, `vite build` and vitest in both UIs (VEN 71 files / 821 tests, VTN 38 / 385),
+new test `mountApp.test.tsx`. Duplication: `main.tsx` 7 -> 0 windows; baseline updated.
+
+**Also confirmed.** The Metrics ticket's `rust-vtn` run on Node2 took 158 s with nothing recompiled (3393-3463 s
+before R-160's fix).
+
+**Issues.** Fixed: none closed (R-155 re-scoped; next first step is `App.tsx`, 5 windows). Filed: none. Deferred:
+none.

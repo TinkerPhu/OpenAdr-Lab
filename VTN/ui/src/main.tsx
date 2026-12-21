@@ -1,35 +1,4 @@
-import React from "react";
-import ReactDOM from "react-dom/client";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createTheme, ThemeProvider, CssBaseline } from "@mui/material";
 import App from "./App";
-import { debugLog } from "@lab/ui/debugLog";
+import { mountApp } from "@lab/ui/mountApp";
 
-const theme = createTheme({
-  palette: {
-    primary: { main: "#00695c" },   // teal 800
-    secondary: { main: "#ff8f00" }, // amber 800
-  },
-});
-
-debugLog("[VTN-UI] main.tsx executing at", new Date().toISOString());
-
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      retry: 1,
-      staleTime: 5_000,
-    },
-  },
-});
-
-ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
-    <ThemeProvider theme={theme}>
-      <CssBaseline />
-      <QueryClientProvider client={queryClient}>
-        <App />
-      </QueryClientProvider>
-    </ThemeProvider>
-  </React.StrictMode>,
-);
+mountApp({ name: "VTN-UI", primaryColor: "#00695c" /* teal 800 */, App });
