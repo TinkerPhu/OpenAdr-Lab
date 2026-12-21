@@ -17446,3 +17446,17 @@ stay per UI: they show different things.
 `CountCard.test.tsx`. Duplication: Dashboard 11 -> 0 windows; baseline updated.
 
 **Issues.** Fixed: none closed (R-155 re-scoped; next first step is Metrics, 8 windows). Filed: none. Deferred: none.
+
+## R-155, third step: one metric table for both Metrics pages (refactor/r155-metrics)
+
+**What.** Both Metrics pages parsed the Prometheus text, grouped it by metric name and drew one table per metric,
+each with its own copy of the heading, the empty notice and the table. These are `lab-ui/src/MetricTable.tsx`
+(`metricsByName`, `MetricsHeading`, `NoMetrics`, `MetricTable`). The VEN keeps its human labels, groups and raw-view
+switch; the VTN lists metrics by raw name. Visible change: in the VEN's raw view the metric name is now monospace,
+as on the VTN (a raw name is code, a human label is not).
+
+**Checks.** eslint, `tsc --noEmit` and vitest in both UIs (VEN 70 files, VTN 38 / 385), new test
+`MetricTable.test.tsx`. Duplication: Metrics 8 -> 0 windows; baseline updated.
+
+**Issues.** Fixed: none closed (R-155 re-scoped; next first step is `main.tsx`, 7 windows). Filed: none. Deferred:
+none.

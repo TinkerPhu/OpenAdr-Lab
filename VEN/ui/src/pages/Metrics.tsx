@@ -1,10 +1,8 @@
 import { useMemo, useState } from "react";
-import {
-  FormControlLabel, Paper, Stack, Switch, Table, TableBody, TableCell,
-  TableContainer, TableHead, TableRow, Typography,
-} from "@mui/material";
+import { FormControlLabel, Stack, Switch, Typography } from "@mui/material";
 import { useMetrics } from "../api/hooks";
-import { formatLabels, parsePrometheusText, type MetricRow } from "@lab/ui/prometheus";
+import { parsePrometheusText } from "@lab/ui/prometheus";
+import { MetricTable, MetricsHeading, NoMetrics, metricsByName } from "@lab/ui/MetricTable";
 
 // WP-T7 (docs/history/project_journal.md, search "WP-T"): human labels/grouping for the
 // metrics this VEN actually emits (grep-confirmed — VEN/src only calls
@@ -25,72 +23,11 @@ function metaFor(name: string): { group: string; label: string } {
   return METRIC_META[name] ?? { group: "Other", label: name };
 }
 
-function MetricTable({
-  name,
-  label,
-  rows,
-}: {
-  name: string;
-  label: string;
-  rows: MetricRow[];
-}) {
-  return (
-    <TableContainer component={Paper}>
-      <Table size="small" data-testid={`metrics-table-${name}`}>
-        <TableHead>
-          <TableRow>
-            <TableCell colSpan={3}>
-              <Typography variant="subtitle2">{label}</Typography>
-              {label !== name && (
-                <Typography
-                  variant="caption"
-                  color="text.secondary"
-                  sx={{ fontFamily: "monospace" }}
-                  data-testid={`metrics-raw-name-${name}`}
-                >
-                  {name}
-                </Typography>
-              )}
-            </TableCell>
-          </TableRow>
-          <TableRow>
-            <TableCell>Labels</TableCell>
-            <TableCell align="right">Value</TableCell>
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {rows.map((row, i) => (
-            <TableRow key={i}>
-              <TableCell sx={{ fontFamily: "monospace", fontSize: "0.85rem" }}>
-                {formatLabels(row.labels) || "—"}
-              </TableCell>
-              <TableCell align="right" sx={{ fontFamily: "monospace" }}>
-                {Number.isNaN(row.value) ? "NaN" : row.value}
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </TableContainer>
-  );
-}
-
 export function MetricsPage() {
   const { data: raw = "", dataUpdatedAt } = useMetrics();
   const [rawView, setRawView] = useState(false);
 
-  const rows = useMemo(() => parsePrometheusText(raw), [raw]);
-  const lastUpdated = dataUpdatedAt ? new Date(dataUpdatedAt).toLocaleString() : "—";
-
-  const byName = useMemo(() => {
-    const map = new Map<string, MetricRow[]>();
-    for (const row of rows) {
-      const list = map.get(row.name) ?? [];
-      list.push(row);
-      map.set(row.name, list);
-    }
-    return map;
-  }, [rows]);
+  const byName = useMemo(() => metricsByName(parsePrometheusText(raw)), [raw]);
 
   const grouped = useMemo(() => {
     const byGroup = new Map<string, string[]>();
@@ -109,14 +46,7 @@ export function MetricsPage() {
   return (
     <Stack spacing={2}>
       <Stack direction="row" alignItems="center" justifyContent="space-between">
-        <div>
-          <Typography variant="h5" data-testid="metrics-heading">
-            Metrics
-          </Typography>
-          <Typography variant="body2" color="text.secondary" data-testid="metrics-last-updated">
-            Last updated: {lastUpdated} (auto-refresh 10s)
-          </Typography>
-        </div>
+        <MetricsHeading dataUpdatedAt={dataUpdatedAt} />
         <FormControlLabel
           control={
             <Switch
@@ -129,20 +59,14 @@ export function MetricsPage() {
         />
       </Stack>
 
-      {byName.size === 0 && (
-        <Paper sx={{ p: 2 }}>
-          <Typography color="text.secondary" data-testid="metrics-empty">
-            No metrics available
-          </Typography>
-        </Paper>
-      )}
+      {byName.size === 0 && <NoMetrics />}
 
       {byName.size > 0 && rawView && (
         <Stack spacing={2} data-testid="metrics-raw-view">
           {Array.from(byName.keys())
             .sort()
             .map((name) => (
-              <MetricTable key={name} name={name} label={name} rows={byName.get(name) ?? []} />
+              <MetricTable key={name} name={name} rows={byName.get(name) ?? []} />
             ))}
         </Stack>
       )}

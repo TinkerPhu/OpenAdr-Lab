@@ -11,7 +11,6 @@
   "VEN/ui/src/components/devices/BaselineOverrideCard.tsx|VEN/ui/src/components/devices/ShiftableLoadsCard.tsx": 1,
   "VEN/ui/src/main.tsx|VTN/ui/src/main.tsx": 7,
   "VEN/ui/src/pages/Events.tsx|VTN/ui/src/pages/Events.tsx": 3,
-  "VEN/ui/src/pages/Metrics.tsx|VTN/ui/src/pages/Metrics.tsx": 8,
   "VEN/ui/src/pages/Reports.tsx|VTN/ui/src/pages/Reports.tsx": 1,
   "VTN/bff/src/routes/events.rs|VTN/bff/src/routes/programs.rs": 1
  },
