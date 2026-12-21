@@ -1,15 +1,14 @@
 import { useMemo, useState } from "react";
-import {
-  Chip, IconButton, List, ListItem, ListItemButton, ListItemText,
-  Paper, Stack, Typography,
-} from "@mui/material";
+import { Chip, IconButton, List, ListItem, ListItemButton, ListItemText, Paper, Stack } from "@mui/material";
 import DeleteIcon from "@mui/icons-material/Delete";
 import type { Program, Ven } from "../api/types";
 import { useVens, useDeleteVen, usePrograms } from "../api/hooks";
 import { JsonDialog } from "@lab/ui/JsonDialog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { targets } from "../api/targets";
-import { SearchField } from "@lab/ui/SearchField";
+import { SearchField, matchesQuery } from "@lab/ui/SearchField";
+import { PageHeading } from "@lab/ui/PageHeading";
+import { programLabel } from "@lab/ui/oadrLabels";
 
 function enrolledProgramNames(ven: Ven, programs: Program[]): string[] {
   const venName = ven.venName ?? ven.id;
@@ -17,7 +16,7 @@ function enrolledProgramNames(ven: Ven, programs: Program[]): string[] {
     // Open programs don't count as "enrolled" -- this column answers "who was
     // this VEN explicitly given?", not "what can it see?".
     .filter((p) => targets(p, venName))
-    .map((p) => p.programName ?? p.id);
+    .map(programLabel);
 }
 
 export function VensPage() {
@@ -30,13 +29,9 @@ export function VensPage() {
   const [deleteTarget, setDeleteTarget] = useState<Ven | null>(null);
 
   const filtered = useMemo(() => {
-    return vens.filter((v) => {
-      const hay = `${v.id} ${v.venName ?? ""}`.toLowerCase();
-      return hay.includes(query.toLowerCase());
-    });
+    return vens.filter((v) => matchesQuery(query, v.id, v.venName));
   }, [vens, query]);
 
-  const lastUpdated = dataUpdatedAt ? new Date(dataUpdatedAt).toLocaleString() : "—";
 
   function handleDeleteConfirm() {
     if (deleteTarget) {
@@ -46,14 +41,7 @@ export function VensPage() {
 
   return (
     <Stack spacing={2}>
-      <div>
-        <Typography variant="h5" data-testid="vens-heading">
-          VENs
-        </Typography>
-        <Typography variant="body2" color="text.secondary" data-testid="vens-last-updated">
-          Last updated: {lastUpdated}
-        </Typography>
-      </div>
+      <PageHeading title="VENs" id="vens" dataUpdatedAt={dataUpdatedAt} />
 
       <Paper sx={{ p: 2 }}>
         <SearchField value={query} onChange={setQuery} noun="VENs" />

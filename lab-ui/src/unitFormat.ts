@@ -73,3 +73,12 @@ export function formatFixedOrDash(value: number | null | undefined, decimals: nu
 export function formatKwOrDash(valueKw: number | null | undefined, decimals = 2): string {
   return valueKw == null || Number.isNaN(valueKw) ? "—" : `${valueKw.toFixed(decimals)} kW`;
 }
+
+/**
+ * A point in time as the user's locale writes it (date and time), or "—" when
+ * there is none: `null`, `undefined`, "" or epoch 0 (React Query's
+ * `dataUpdatedAt` before the first fetch).
+ */
+export function formatDateTimeOrDash(value: string | number | null | undefined): string {
+  return value ? new Date(value).toLocaleString() : "—";
+}

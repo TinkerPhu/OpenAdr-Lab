@@ -3,29 +3,19 @@ import {
   TableHead, TableRow, Typography,
 } from "@mui/material";
 import { useTasksStatus } from "../api/hooks";
+import { PageHeading } from "@lab/ui/PageHeading";
+import { formatDateTimeOrDash } from "@lab/ui/unitFormat";
 
 // WP-T3 (docs/history/project_journal.md, search "WP-T"): the "healthy" signal is
 // restart_count === 0, not last_success — last_success is legitimately null
 // for a task on its first, still-running attempt (these tasks loop forever
 // by design and only return to the supervisor when they panic).
-function formatTimestamp(ts: string | null): string {
-  return ts ? new Date(ts).toLocaleString() : "—";
-}
-
 export function TasksPage() {
   const { data: tasks = [], dataUpdatedAt } = useTasksStatus();
-  const lastUpdated = dataUpdatedAt ? new Date(dataUpdatedAt).toLocaleString() : "—";
 
   return (
     <Stack spacing={2}>
-      <div>
-        <Typography variant="h5" data-testid="tasks-heading">
-          Background Tasks
-        </Typography>
-        <Typography variant="body2" color="text.secondary" data-testid="tasks-last-updated">
-          Last updated: {lastUpdated} (auto-refresh 10s)
-        </Typography>
-      </div>
+      <PageHeading title="Background Tasks" id="tasks" dataUpdatedAt={dataUpdatedAt} refresh="auto-refresh 10s" />
 
       {tasks.length === 0 && (
         <Paper sx={{ p: 2 }}>
@@ -52,7 +42,7 @@ export function TasksPage() {
                 return (
                   <TableRow key={task.name} data-testid={`task-row-${task.name}`}>
                     <TableCell sx={{ fontFamily: "monospace" }}>{task.name}</TableCell>
-                    <TableCell>{formatTimestamp(task.last_run_ts)}</TableCell>
+                    <TableCell>{formatDateTimeOrDash(task.last_run_ts)}</TableCell>
                     <TableCell>
                       {task.last_success === null
                         ? "running"

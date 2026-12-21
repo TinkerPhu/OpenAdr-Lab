@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  formatDateTimeOrDash,
   formatPowerValue,
   formatSignedPowerValue,
   formatCostRateEurH,
@@ -94,5 +95,20 @@ describe("formatKwOrDash", () => {
 
   it("takes the decimals when a caller needs fewer", () => {
     expect(formatKwOrDash(1.25, 1)).toBe("1.3 kW");
+  });
+});
+
+describe("formatDateTimeOrDash", () => {
+  it("formatDateTimeOrDash_writes_a_time_in_the_locale", () => {
+    const iso = "2026-12-21T09:30:00Z";
+    expect(formatDateTimeOrDash(iso)).toBe(new Date(iso).toLocaleString());
+    expect(formatDateTimeOrDash(Date.parse(iso))).toBe(new Date(iso).toLocaleString());
+  });
+
+  it("formatDateTimeOrDash_shows_a_dash_when_there_is_no_time", () => {
+    expect(formatDateTimeOrDash(null)).toBe("—");
+    expect(formatDateTimeOrDash(undefined)).toBe("—");
+    expect(formatDateTimeOrDash("")).toBe("—");
+    expect(formatDateTimeOrDash(0)).toBe("—");
   });
 });

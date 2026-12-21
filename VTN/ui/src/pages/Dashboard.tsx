@@ -2,6 +2,7 @@ import { Grid, Paper, Stack, Typography } from "@mui/material";
 import { useHealth, usePrograms, useEvents, useVens, useReports } from "../api/hooks";
 import { formatAge } from "../utils/relativeTime";
 import { CountCard } from "@lab/ui/CountCard";
+import { programLabel } from "@lab/ui/oadrLabels";
 
 export function DashboardPage() {
   const health = useHealth();
@@ -48,7 +49,7 @@ export function DashboardPage() {
         </Paper>
       </Grid>
 
-      <CountCard title="Programs" items={programs.data} nameOf={(p) => p.programName ?? p.id} />
+      <CountCard title="Programs" items={programs.data} nameOf={programLabel} />
 
       <CountCard title="VENs" items={vens.data} nameOf={(v) => v.venName ?? v.id} />
 

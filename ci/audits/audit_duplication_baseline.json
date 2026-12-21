@@ -8,8 +8,6 @@
   "VEN/ui/src/components/controller/AssetLeftSection.tsx|VEN/ui/src/components/controller/dataBuilders.ts": 1,
   "VEN/ui/src/components/controller/GridRatesCell.tsx|VEN/ui/src/components/controller/GridTariffCell.tsx": 3,
   "VEN/ui/src/components/devices/BaselineOverrideCard.tsx|VEN/ui/src/components/devices/ShiftableLoadsCard.tsx": 1,
-  "VEN/ui/src/pages/Events.tsx|VTN/ui/src/pages/Events.tsx": 3,
-  "VEN/ui/src/pages/Reports.tsx|VTN/ui/src/pages/Reports.tsx": 1,
   "VTN/bff/src/routes/events.rs|VTN/bff/src/routes/programs.rs": 1
  },
  "long_functions": {

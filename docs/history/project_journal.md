@@ -17488,3 +17488,29 @@ new test `AppShell.test.tsx`. Duplication: `App.tsx` 5 -> 0 windows; baseline up
 
 **Issues.** Fixed: none closed (R-155 re-scoped to Events 3 windows and Reports 1, cost now Small). Filed: none.
 Deferred: none.
+
+## R-155, last step: events list, page headings, names and search shared (refactor/r155-headings-programs)
+
+**What.** The last copies between the VEN and VTN pages were the Events table and the Reports heading. Following
+each to its concept found more copies of the same things across both UIs; each now has one implementation in
+`lab-ui/src`:
+- `PageHeading`: title plus "Last updated" (and how the page refreshes), on 12 pages; replaces `MetricsHeading`.
+- `formatDateTimeOrDash` (`unitFormat.ts`): a time in the locale or a dash; the page headings, the Tasks page and
+  both Events tables.
+- `oadrLabels.ts`: `programLabel`, `programNames` (id -> label, built three times before) and `eventLabel`.
+- `matchesQuery` (`SearchField.tsx`): the list pages' search rule, used by reports, events, programs and VENs.
+- `EventsTable`: the events list, with the VEN's content columns after Priority and the VTN's actions at the end.
+  `TableColumn` is the column type it shares with `ReportsTable`.
+
+**Visible changes.** An unnamed event is shown by its id in the VEN's Events table (it showed "—"; the VTN table,
+the VEN's event panel and the report form already used the id). The VTN's edit and delete buttons of an unnamed
+event are labelled with its id instead of "undefined". The events search treats both UIs' fields in one order.
+
+**Checks.** eslint, `tsc --noEmit`, `vite build` and vitest in both UIs (VEN 75 files / 835 tests, VTN 38 / 385),
+new tests `PageHeading`, `EventsTable`, `oadrLabels`, `matchesQuery`, `formatDateTimeOrDash`. Duplication: Events
+3 -> 0 and Reports 1 -> 0 windows: no VEN/VTN page cluster is left; baseline updated.
+
+**Seen on the way.** `VEN/ui/src/__tests__/TimeSeriesChart.test.tsx` is not UTF-8 (vitest reads it; a script that
+assumes UTF-8 does not). Not changed.
+
+**Issues.** Fixed: R-155. Filed: none. Deferred: none.

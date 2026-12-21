@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import {
-  Button, Chip, IconButton, List, ListItem, ListItemButton, ListItemText,
-  Paper, Stack, Typography,
+  Button, Chip, IconButton, List, ListItem, ListItemButton, ListItemText, Paper, Stack,
 } from "@mui/material";
 import EditIcon from "@mui/icons-material/Edit";
 import DeleteIcon from "@mui/icons-material/Delete";
@@ -12,7 +11,9 @@ import { JsonDialog } from "@lab/ui/JsonDialog";
 import { ProgramFormDialog } from "../components/ProgramFormDialog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { audienceLabel } from "../api/targets";
-import { SearchField } from "@lab/ui/SearchField";
+import { SearchField, matchesQuery } from "@lab/ui/SearchField";
+import { PageHeading } from "@lab/ui/PageHeading";
+import { programLabel } from "@lab/ui/oadrLabels";
 
 export function ProgramsPage() {
   const { data: programs = [], dataUpdatedAt } = usePrograms();
@@ -28,13 +29,9 @@ export function ProgramsPage() {
   const [deleteTarget, setDeleteTarget] = useState<Program | null>(null);
 
   const filtered = useMemo(() => {
-    return programs.filter((p) => {
-      const hay = `${p.id} ${p.programName ?? ""}`.toLowerCase();
-      return hay.includes(query.toLowerCase());
-    });
+    return programs.filter((p) => matchesQuery(query, p.id, p.programName));
   }, [programs, query]);
 
-  const lastUpdated = dataUpdatedAt ? new Date(dataUpdatedAt).toLocaleString() : "—";
 
   function handleCreate() {
     setEditTarget(null);
@@ -63,14 +60,7 @@ export function ProgramsPage() {
   return (
     <Stack spacing={2}>
       <Stack direction="row" alignItems="center" justifyContent="space-between">
-        <div>
-          <Typography variant="h5" data-testid="programs-heading">
-            Programs
-          </Typography>
-          <Typography variant="body2" color="text.secondary" data-testid="programs-last-updated">
-            Last updated: {lastUpdated}
-          </Typography>
-        </div>
+        <PageHeading title="Programs" id="programs" dataUpdatedAt={dataUpdatedAt} />
         <Button
           variant="contained"
           startIcon={<AddIcon />}
@@ -115,7 +105,7 @@ export function ProgramsPage() {
             >
               <ListItemButton onClick={() => setSelected(p)}>
                 <ListItemText
-                  primary={p.programName ?? p.id}
+                  primary={programLabel(p)}
                   secondary={
                     <>
                       <Chip
@@ -141,7 +131,7 @@ export function ProgramsPage() {
 
       <JsonDialog
         open={!!selected}
-        title={selected ? `Program: ${selected.programName ?? selected.id}` : "Program"}
+        title={selected ? `Program: ${programLabel(selected)}` : "Program"}
         json={selected ?? {}}
         onClose={() => setSelected(null)}
       />
@@ -158,7 +148,7 @@ export function ProgramsPage() {
       <ConfirmDialog
         open={!!deleteTarget}
         title="Delete Program"
-        message={`Delete "${deleteTarget?.programName ?? deleteTarget?.id}"? This cannot be undone.`}
+        message={`Delete "${deleteTarget ? programLabel(deleteTarget) : ""}"? This cannot be undone.`}
         onConfirm={handleDeleteConfirm}
         onCancel={() => setDeleteTarget(null)}
         loading={deleteMut.isPending}

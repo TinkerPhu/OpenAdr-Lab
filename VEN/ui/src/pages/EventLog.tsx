@@ -3,6 +3,7 @@ import {
   TableHead, TableRow, Typography,
 } from "@mui/material";
 import { useEventLog } from "../api/hooks";
+import { PageHeading } from "@lab/ui/PageHeading";
 
 // WP-T4 (docs/history/project_journal.md, search "WP-T"): VEN-operational diagnostic
 // trail — deliberately separate from the Notifications page/feed (different
@@ -17,19 +18,11 @@ function categoryColor(category: string): "warning" | "error" | "default" {
 
 export function EventLogPage() {
   const { data: entries = [], dataUpdatedAt } = useEventLog();
-  const lastUpdated = dataUpdatedAt ? new Date(dataUpdatedAt).toLocaleString() : "—";
   const newestFirst = [...entries].reverse();
 
   return (
     <Stack spacing={2}>
-      <div>
-        <Typography variant="h5" data-testid="event-log-heading">
-          Event Log
-        </Typography>
-        <Typography variant="body2" color="text.secondary" data-testid="event-log-last-updated">
-          Last updated: {lastUpdated} (live)
-        </Typography>
-      </div>
+      <PageHeading title="Event Log" id="event-log" dataUpdatedAt={dataUpdatedAt} refresh="live" />
 
       {newestFirst.length === 0 && (
         <Paper sx={{ p: 2 }}>

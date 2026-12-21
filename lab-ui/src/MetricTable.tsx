@@ -1,6 +1,6 @@
 /**
- * The Metrics pages' parts both UIs share (R-155): the heading, the empty
- * notice, and one table per Prometheus metric (its labels and value per series).
+ * The Metrics pages' parts both UIs share (R-155): the empty notice, and one
+ * table per Prometheus metric (its labels and value per series).
  * The VEN groups metrics under human labels; the VTN lists them by raw name.
  */
 
@@ -16,21 +16,6 @@ export function metricsByName(rows: MetricRow[]): Map<string, MetricRow[]> {
     map.set(row.name, list);
   }
   return map;
-}
-
-/** Page title and when the data was last fetched (`dataUpdatedAt` in epoch ms, 0 = never). */
-export function MetricsHeading({ dataUpdatedAt }: { dataUpdatedAt: number }) {
-  const lastUpdated = dataUpdatedAt ? new Date(dataUpdatedAt).toLocaleString() : "—";
-  return (
-    <div>
-      <Typography variant="h5" data-testid="metrics-heading">
-        Metrics
-      </Typography>
-      <Typography variant="body2" color="text.secondary" data-testid="metrics-last-updated">
-        Last updated: {lastUpdated} (auto-refresh 10s)
-      </Typography>
-    </div>
-  );
 }
 
 export function NoMetrics() {

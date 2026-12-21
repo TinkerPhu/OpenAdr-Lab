@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { IconButton, Stack, Typography } from "@mui/material";
+import { IconButton, Stack } from "@mui/material";
 import DeleteIcon from "@mui/icons-material/Delete";
 import type { Report } from "../api/types";
 import { useReports, useDeleteReport } from "../api/hooks";
 import { ReportsTable } from "@lab/ui/ReportsTable";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { PageHeading } from "@lab/ui/PageHeading";
 
 export function ReportsPage() {
   const { data: reports = [], dataUpdatedAt } = useReports();
@@ -12,7 +13,6 @@ export function ReportsPage() {
 
   const [deleteTarget, setDeleteTarget] = useState<Report | null>(null);
 
-  const lastUpdated = dataUpdatedAt ? new Date(dataUpdatedAt).toLocaleString() : "—";
 
   function handleDeleteConfirm() {
     if (deleteTarget) {
@@ -22,14 +22,7 @@ export function ReportsPage() {
 
   return (
     <Stack spacing={2}>
-      <div>
-        <Typography variant="h5" data-testid="reports-heading">
-          Reports
-        </Typography>
-        <Typography variant="body2" color="text.secondary" data-testid="reports-last-updated">
-          Last updated: {lastUpdated}
-        </Typography>
-      </div>
+      <PageHeading title="Reports" id="reports" dataUpdatedAt={dataUpdatedAt} />
 
       <ReportsTable
         reports={reports}

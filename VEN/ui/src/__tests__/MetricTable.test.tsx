@@ -1,7 +1,7 @@
 /** The Metrics pages' shared parts (lab-ui MetricTable, R-155). */
 import { render, screen, within } from "@testing-library/react";
 import { describe, it, expect } from "vitest";
-import { MetricTable, MetricsHeading, metricsByName } from "@lab/ui/MetricTable";
+import { MetricTable, metricsByName } from "@lab/ui/MetricTable";
 import { parsePrometheusText } from "@lab/ui/prometheus";
 
 const TEXT = [
@@ -32,12 +32,5 @@ describe("MetricTable", () => {
     render(<MetricTable name="poll_success_total" label="Poll successes" rows={[]} />);
     expect(screen.getByText("Poll successes")).toBeVisible();
     expect(screen.getByTestId("metrics-raw-name-poll_success_total")).toHaveTextContent("poll_success_total");
-  });
-});
-
-describe("MetricsHeading", () => {
-  it("MetricsHeading_shows_a_dash_before_the_first_fetch", () => {
-    render(<MetricsHeading dataUpdatedAt={0} />);
-    expect(screen.getByTestId("metrics-last-updated")).toHaveTextContent("Last updated: —");
   });
 });

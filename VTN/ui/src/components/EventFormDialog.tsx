@@ -4,6 +4,7 @@ import {
   MenuItem, Stack, TextField,
 } from "@mui/material";
 import type { EventInput, Program, VtnEvent } from "../api/types";
+import { programLabel } from "@lab/ui/oadrLabels";
 
 type EventFormDialogProps = {
   open: boolean;
@@ -103,7 +104,7 @@ export function EventFormDialog(props: EventFormDialogProps) {
         >
           {programs.map((p) => (
             <MenuItem key={p.id} value={p.id}>
-              {p.programName ?? p.id}
+              {programLabel(p)}
             </MenuItem>
           ))}
         </TextField>

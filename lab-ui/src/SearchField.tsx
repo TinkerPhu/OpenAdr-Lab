@@ -29,3 +29,11 @@ export function SearchField({ value, onChange, noun }: SearchFieldProps) {
     />
   );
 }
+
+/**
+ * The list pages' search rule: the query, ignoring case, appears in the page's
+ * identifying fields joined by spaces. Missing fields count as empty.
+ */
+export function matchesQuery(query: string, ...fields: (string | null | undefined)[]): boolean {
+  return fields.map((field) => field ?? "").join(" ").toLowerCase().includes(query.toLowerCase());
+}

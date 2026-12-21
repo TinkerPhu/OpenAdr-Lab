@@ -2,7 +2,8 @@ import { useMemo, useState } from "react";
 import { FormControlLabel, Stack, Switch, Typography } from "@mui/material";
 import { useMetrics } from "../api/hooks";
 import { parsePrometheusText } from "@lab/ui/prometheus";
-import { MetricTable, MetricsHeading, NoMetrics, metricsByName } from "@lab/ui/MetricTable";
+import { MetricTable, NoMetrics, metricsByName } from "@lab/ui/MetricTable";
+import { PageHeading } from "@lab/ui/PageHeading";
 
 // WP-T7 (docs/history/project_journal.md, search "WP-T"): human labels/grouping for the
 // metrics this VEN actually emits (grep-confirmed — VEN/src only calls
@@ -46,7 +47,7 @@ export function MetricsPage() {
   return (
     <Stack spacing={2}>
       <Stack direction="row" alignItems="center" justifyContent="space-between">
-        <MetricsHeading dataUpdatedAt={dataUpdatedAt} />
+        <PageHeading title="Metrics" id="metrics" dataUpdatedAt={dataUpdatedAt} refresh="auto-refresh 10s" />
         <FormControlLabel
           control={
             <Switch

@@ -14,6 +14,8 @@ import {
 } from "../api/hooks";
 import { useVenContext } from "../api/venContext";
 import { ReportsTable } from "@lab/ui/ReportsTable";
+import { PageHeading } from "@lab/ui/PageHeading";
+import { eventLabel, programNames } from "@lab/ui/oadrLabels";
 
 /** WP-T5 (G-5): newest submission matching a report, by reportName AND
  * eventID when both are known (reportName alone is free-text and not
@@ -78,13 +80,7 @@ export function ReportsPage() {
   const [reportName, setReportName] = useState("");
   const [resources, setResources] = useState("[]");
 
-  const programMap = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const p of programs) {
-      map.set(p.id, p.programName ?? p.id);
-    }
-    return map;
-  }, [programs]);
+  const programMap = useMemo(() => programNames(programs), [programs]);
 
   // One scan per report when the data changes, not one per row per render (R-49).
   const latestSubmissionByReport = useMemo(
@@ -92,7 +88,6 @@ export function ReportsPage() {
     [reports, submissions],
   );
 
-  const lastUpdated = dataUpdatedAt ? new Date(dataUpdatedAt).toLocaleString() : "—";
 
   // Derive programID from selected event
   const selectedEvent = events.find((e) => e.id === eventID);
@@ -145,14 +140,7 @@ export function ReportsPage() {
   return (
     <Stack spacing={2}>
       <Stack direction="row" alignItems="center" justifyContent="space-between">
-        <div>
-          <Typography variant="h5" data-testid="reports-heading">
-            Reports
-          </Typography>
-          <Typography variant="body2" color="text.secondary" data-testid="reports-last-updated">
-            Last updated: {lastUpdated}
-          </Typography>
-        </div>
+        <PageHeading title="Reports" id="reports" dataUpdatedAt={dataUpdatedAt} />
         <Button
           variant="contained"
           startIcon={<AddIcon />}
@@ -284,7 +272,7 @@ export function ReportsPage() {
             >
               {events.map((e) => (
                 <MenuItem key={e.id} value={e.id}>
-                  {e.eventName ?? e.id}
+                  {eventLabel(e)}
                 </MenuItem>
               ))}
             </TextField>
@@ -331,7 +319,7 @@ export function ReportsPage() {
                   setResources(buildExampleResources(selectedEvent, venName));
                   if (!reportName.trim()) {
                     const ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
-                    setReportName(`report-${selectedEvent.eventName ?? selectedEvent.id}-${ts}`);
+                    setReportName(`report-${eventLabel(selectedEvent)}-${ts}`);
                   }
                 }}
                 data-testid="report-suggest-btn"

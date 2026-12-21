@@ -2,7 +2,8 @@ import { useMemo } from "react";
 import { Stack } from "@mui/material";
 import { useMetrics } from "../api/hooks";
 import { parsePrometheusText } from "@lab/ui/prometheus";
-import { MetricTable, MetricsHeading, NoMetrics, metricsByName } from "@lab/ui/MetricTable";
+import { MetricTable, NoMetrics, metricsByName } from "@lab/ui/MetricTable";
+import { PageHeading } from "@lab/ui/PageHeading";
 
 export function MetricsPage() {
   const { data: raw = "", dataUpdatedAt } = useMetrics();
@@ -11,7 +12,7 @@ export function MetricsPage() {
 
   return (
     <Stack spacing={2}>
-      <MetricsHeading dataUpdatedAt={dataUpdatedAt} />
+      <PageHeading title="Metrics" id="metrics" dataUpdatedAt={dataUpdatedAt} refresh="auto-refresh 10s" />
 
       {byName.size === 0 && <NoMetrics />}
 

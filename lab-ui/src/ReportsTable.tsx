@@ -8,11 +8,12 @@
  * `extraColumns`, drawn after the columns every report has.
  */
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import {
   Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, } from "@mui/material";
 import { JsonDialog } from "./JsonDialog";
-import { SearchField } from "./SearchField";
+import type { TableColumn } from "./TableColumn";
+import { SearchField, matchesQuery } from "./SearchField";
 
 /** The report fields the table reads. Both UIs' `Report` types have them. */
 export type ReportRow = {
@@ -25,25 +26,15 @@ export type ReportRow = {
   createdDateTime?: string | null;
 };
 
-/** A page-specific column, drawn after the shared ones. */
-export type ReportColumn<R> = {
-  header: string;
-  align?: "right";
-  cell: (report: R) => ReactNode;
-};
-
 type ReportsTableProps<R extends ReportRow> = {
   reports: R[];
-  extraColumns?: ReportColumn<R>[];
+  /** Page-specific columns, drawn after the shared ones. */
+  extraColumns?: TableColumn<R>[];
 };
 
 /** True when the search text appears in any of the report's identifying fields (case-insensitive). */
 export function reportMatches(report: ReportRow, query: string): boolean {
-  const hay = [report.id, report.clientName, report.reportName, report.clientID, report.eventID]
-    .map((field) => field ?? "")
-    .join(" ")
-    .toLowerCase();
-  return hay.includes(query.toLowerCase());
+  return matchesQuery(query, report.id, report.clientName, report.reportName, report.clientID, report.eventID);
 }
 
 const SHARED_COLUMNS = 5;

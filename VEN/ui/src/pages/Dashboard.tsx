@@ -10,6 +10,7 @@ import { SimAssetTiles } from "../components/dashboard/SimAssetTiles";
 import { formatFixedOrDash, formatKwOrDash } from "@lab/ui/unitFormat";
 import { OBJECTIVE_LABELS, OBJECTIVE_SOURCE_LABELS } from "../components/planner/objectiveLabels";
 import { CountCard } from "@lab/ui/CountCard";
+import { programLabel } from "@lab/ui/oadrLabels";
 
 function ModeBadge({ mode }: { mode?: string }) {
   if (!mode || mode === "IDLE") return <Chip label="IDLE" size="small" />;
@@ -264,7 +265,7 @@ export function DashboardPage() {
         </Paper>
       </Grid>
 
-      <CountCard title="Programs" items={programs.data} nameOf={(p) => p.programName ?? p.id} />
+      <CountCard title="Programs" items={programs.data} nameOf={programLabel} />
 
       <CountCard title="Events" items={events.data} />
 

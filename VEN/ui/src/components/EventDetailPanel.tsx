@@ -6,6 +6,7 @@ import {
 import CloseIcon from "@mui/icons-material/Close";
 import type { Interval, VtnEvent } from "../api/types";
 import { getEventStatus, statusColor } from "../utils/eventStatus";
+import { eventLabel } from "@lab/ui/oadrLabels";
 
 const PAYLOAD_LABELS: Record<string, string> = {
   SIMPLE: "Simple Signal",
@@ -54,7 +55,7 @@ export function EventDetailPanel(props: EventDetailPanelProps) {
         data-testid="event-detail-title"
         sx={{ display: "flex", alignItems: "center", gap: 1 }}
       >
-        {event.eventName ?? event.id}
+        {eventLabel(event)}
         <Chip
           label={status}
           size="small"
