@@ -18,7 +18,6 @@
   "VEN/src/controller/milp_planner/solver_phase2.rs::solve_milp_two_phase": 105,
   "VEN/src/controller/reporter.rs::build_measurement_report_for_obligation": 131,
   "VEN/src/controller/timeline.rs::build_asset_timeline": 153,
-  "VEN/src/profile/validate.rs::validate": 230,
   "VEN/src/routes/mod.rs::build_router": 116,
   "VEN/src/services/obligation.rs::check_and_report": 105,
   "VEN/src/simulator/mod.rs::tick": 156,

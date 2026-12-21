@@ -22,229 +22,253 @@ impl Profile {
 
         validate_asset_roster(self, &mut errors);
 
-        // Planner numeric bounds.
-        if self.planner.params.replan_interval_s == 0 {
-            errors.push("planner.replan_interval_s must be > 0".into());
-        }
-        // A staged resistive element has 1 or 2 switchable stages; anything else
-        // would imply power levels the hardware cannot reach. `mid_kw`, which this
-        // replaced, had no validation at all -- which is how two profiles came to
-        // declare a mid level that was not half of max.
-        for a in &self.assets {
-            if let AssetProfile::Heater(h) = a {
-                validate_heater(&h.params, &mut errors);
-            }
-        }
-        // A zero budget would leave phase 2 no time to even read its warm start,
-        // so it would always fail and silently fall back to phase 1. Disabling
-        // phase 2 is what `phase2_epsilon_eur = 0.0` is for; say that instead.
-        if self.planner.params.phase2_solver_timeout_s == 0 {
-            errors.push(
-                "planner.phase2_solver_timeout_s must be ≥ 1 s; to disable phase 2 \
-                 entirely set planner.phase2_epsilon_eur = 0.0"
-                    .to_string(),
-            );
-        }
-        // GB-55: a negative jitter is almost certainly a typo for a positive
-        // spread, and `rate_change_delay_s` would silently treat it as zero -
-        // say so rather than quietly ignoring the operator's intent.
-        if self.planner.params.rate_change_trigger_jitter_pct < 0.0 {
-            errors.push(format!(
-                "planner.rate_change_trigger_jitter_pct must be >= 0.0, got {}; the spread is symmetric, so a positive value already jitters in both directions",
-                self.planner.params.rate_change_trigger_jitter_pct
-            ));
-        }
-        if self.planner.params.phase2_epsilon_eur < 0.0 {
-            errors.push(format!(
-                "planner.phase2_epsilon_eur must be ≥ 0.0, got {}",
-                self.planner.params.phase2_epsilon_eur
-            ));
-        }
-        // 0.0 is legal (prove exact optimality); 1.0 would accept any feasible
-        // solution, which is never a deliberate setting.
-        if !(0.0..1.0).contains(&self.planner.params.mip_gap_target) {
-            errors.push(format!(
-                "planner.mip_gap_target must be ≥ 0.0 and < 1.0, got {}",
-                self.planner.params.mip_gap_target
-            ));
-        }
-
-        // Poll cadence + startup jitter bounds (GB-09).
-        if self.polling.events_secs == 0 {
-            errors.push("polling.events_secs must be > 0".into());
-        }
-        if self.polling.programs_secs == 0 {
-            errors.push("polling.programs_secs must be > 0".into());
-        }
-        if self.polling.reports_secs == 0 {
-            errors.push("polling.reports_secs must be > 0".into());
-        }
-        if self.polling.startup_jitter_fixed_pct < 0.0 {
-            errors.push(format!(
-                "polling.startup_jitter_fixed_pct must be ≥ 0.0, got {}",
-                self.polling.startup_jitter_fixed_pct
-            ));
-        }
-        if self.polling.startup_jitter_random_max_pct < 0.0 {
-            errors.push(format!(
-                "polling.startup_jitter_random_max_pct must be ≥ 0.0, got {}",
-                self.polling.startup_jitter_random_max_pct
-            ));
-        }
-
-        // Comms-loss curtailment bounds (R-59) — only when the profile opts in.
-        if let Some(cl) = &self.comms_loss {
-            if !(cl.max_power_pct > 0.0 && cl.max_power_pct <= 1.0) {
-                errors.push(format!(
-                    "comms_loss.max_power_pct must be in (0.0, 1.0], got {}",
-                    cl.max_power_pct
-                ));
-            }
-            if cl.debounce_s == 0 {
-                errors.push("comms_loss.debounce_s must be > 0".into());
-            }
-        }
-
-        // Base-load heuristics learner bounds.
-        if self.heuristics.rolling_window_days == 0 {
-            errors.push("heuristics.rolling_window_days must be > 0".into());
-        }
-        if self.heuristics.rolling_window_days >= 91 {
-            errors.push(format!(
-                "heuristics.rolling_window_days ({}) is ≥ ~91 days (one season) — this would \
-                 blend across seasons and break the existing 30-day-vs-window seasonal_factor \
-                 mechanism (see services::heuristics::learn_asset_heuristics). Keep it well below 91.",
-                self.heuristics.rolling_window_days
-            ));
-        }
-        if self.heuristics.ewma_halflife_days <= 0.0 {
-            errors.push(format!(
-                "heuristics.ewma_halflife_days must be > 0.0, got {}",
-                self.heuristics.ewma_halflife_days
-            ));
-        }
-        if self.heuristics.shrinkage_k_days <= 0.0 {
-            errors.push(format!(
-                "heuristics.shrinkage_k_days must be > 0.0 (0 would divide by zero when a \
-                 bucket has no history), got {}",
-                self.heuristics.shrinkage_k_days
-            ));
-        }
-
-        // Per-asset numeric bounds; a heater's are checked above.
-        for asset in &self.assets {
-            match asset {
-                AssetProfile::Ev(c) => validate_ev(c, &mut errors),
-                AssetProfile::Battery(p) => validate_battery(p, &mut errors),
-                AssetProfile::BaseLoad(c) => validate_base_load(&c.params, &mut errors),
-                AssetProfile::Pv(c) => validate_pv(c, &mut errors),
-                AssetProfile::Heater(_) => {}
-            }
-        }
-
-        // plan_step_s (scalar path — used only when plan_zones is unset; see
-        // Profile::effective_step_s()).
-        if self.planner.plan_zones.is_none() && self.planner.params.plan_step_s == 0 {
-            errors.push("planner.plan_step_s must be > 0".into());
-        }
-
-        // plan_zones constraints: every zone's step_s must be a multiple of zone[0].step_s;
-        // no zone may have step_s == 0 or slots == 0.
-        if let Some(zones) = &self.planner.plan_zones {
-            let base = zones.first().map(|z| z.step_s).unwrap_or(0);
-            if base == 0 {
-                errors.push("plan_zones[0].step_s must be > 0".into());
-            } else {
-                for (i, z) in zones.iter().enumerate() {
-                    if z.step_s == 0 {
-                        errors.push(format!("plan_zones[{i}].step_s must be > 0"));
-                    } else if z.step_s % base != 0 {
-                        errors.push(format!(
-                            "plan_zones[{i}].step_s ({}) is not a multiple of zone[0].step_s ({})",
-                            z.step_s, base
-                        ));
-                    }
-                    if z.slots == 0 {
-                        errors.push(format!("plan_zones[{i}].slots must be > 0"));
-                    }
-                }
-            }
-        }
-
-        // WP6.3 (BL-09) penalty_rules constraints: threshold_kw must be > 0,
-        // measurement_window_s must be a positive multiple of the *effective*
-        // step (zones[0].step_s when plan_zones is set — plan_step_s alone is
-        // ignored in that mode, same rule effective_step_s()/effective_horizon_h()
-        // already encode), and rule_id must be unique.
-        {
-            let step_s = self.planner.effective_step_s();
-            let mut seen_ids: Vec<&str> = Vec::new();
-            for (i, rule) in self.planner.params.penalty_rules.iter().enumerate() {
-                if rule.threshold_kw <= 0.0 {
-                    errors.push(format!(
-                        "penalty_rules[{i}].threshold_kw must be > 0, got {}",
-                        rule.threshold_kw
-                    ));
-                }
-                if rule.measurement_window_s == 0 || rule.measurement_window_s % step_s != 0 {
-                    errors.push(format!(
-                        "penalty_rules[{i}].measurement_window_s ({}) must be a positive multiple of the effective planning step ({step_s})",
-                        rule.measurement_window_s
-                    ));
-                }
-                if seen_ids.contains(&rule.rule_id.as_str()) {
-                    errors.push(format!(
-                        "penalty_rules[{i}].rule_id '{}' duplicates an earlier rule",
-                        rule.rule_id
-                    ));
-                } else {
-                    seen_ids.push(&rule.rule_id);
-                }
-            }
-        }
-
-        // phase2_epsilon_eur sanity check: when a heater is present and the epsilon is
-        // non-zero, it must not exceed 6× the effective per-switch cost
-        // (switching_penalty_eur × step_s/3600). At 6× the effective cost the epsilon
-        // already allows the Phase 2 solver to accept solutions with 6 extra relay
-        // operations; values well above this override the Phase 1 cost objective.
-        if self.planner.params.phase2_epsilon_eur > 0.0 {
-            if let Some(AssetProfile::Heater(h)) = self
-                .assets
-                .iter()
-                .find(|a| matches!(a, AssetProfile::Heater(_)))
-            {
-                // Use the longest zone step for the bound — that is the most expensive
-                // switch in MILP terms, giving the most conservative (largest) ceiling.
-                let longest_step_s =
-                    self.planner
-                        .plan_zones
-                        .as_ref()
-                        .and_then(|z| z.iter().map(|z| z.step_s).max())
-                        .unwrap_or(self.planner.params.plan_step_s) as f64;
-                let effective_switch_cost =
-                    h.params.switching_penalty_eur * (longest_step_s / 3600.0);
-                let sanity_bound = effective_switch_cost * 6.0;
-                if sanity_bound > 0.0 && self.planner.params.phase2_epsilon_eur > sanity_bound {
-                    let ratio = self.planner.params.phase2_epsilon_eur / effective_switch_cost;
-                    let target = effective_switch_cost * 2.0;
-                    errors.push(format!(
-                        "planner.phase2_epsilon_eur ({:.3}) is {:.1}× the effective per-switch \
-                         cost ({:.3} EUR); expected ≤ {:.3}. Reduce to ~{:.2}.",
-                        self.planner.params.phase2_epsilon_eur,
-                        ratio,
-                        effective_switch_cost,
-                        sanity_bound,
-                        target,
-                    ));
-                }
-            }
-        }
+        validate_planner_params(self, &mut errors);
+        validate_polling(self, &mut errors);
+        validate_comms_loss(self, &mut errors);
+        validate_heuristics(self, &mut errors);
+        validate_assets(self, &mut errors);
+        validate_plan_grid(self, &mut errors);
+        validate_penalty_rules(self, &mut errors);
+        validate_phase2_epsilon(self, &mut errors);
 
         if errors.is_empty() {
             Ok(())
         } else {
             Err(errors)
+        }
+    }
+}
+
+/// The planner's numeric bounds: replan cadence, solver budgets, jitter, epsilon and MIP gap.
+fn validate_planner_params(profile: &Profile, errors: &mut Vec<String>) {
+    if profile.planner.params.replan_interval_s == 0 {
+        errors.push("planner.replan_interval_s must be > 0".into());
+    }
+    // A zero budget would leave phase 2 no time to even read its warm start,
+    // so it would always fail and silently fall back to phase 1. Disabling
+    // phase 2 is what `phase2_epsilon_eur = 0.0` is for; say that instead.
+    if profile.planner.params.phase2_solver_timeout_s == 0 {
+        errors.push(
+            "planner.phase2_solver_timeout_s must be ≥ 1 s; to disable phase 2 \
+             entirely set planner.phase2_epsilon_eur = 0.0"
+                .to_string(),
+        );
+    }
+    // GB-55: a negative jitter is almost certainly a typo for a positive
+    // spread, and `rate_change_delay_s` would silently treat it as zero -
+    // say so rather than quietly ignoring the operator's intent.
+    if profile.planner.params.rate_change_trigger_jitter_pct < 0.0 {
+        errors.push(format!(
+            "planner.rate_change_trigger_jitter_pct must be >= 0.0, got {}; the spread is symmetric, so a positive value already jitters in both directions",
+            profile.planner.params.rate_change_trigger_jitter_pct
+        ));
+    }
+    if profile.planner.params.phase2_epsilon_eur < 0.0 {
+        errors.push(format!(
+            "planner.phase2_epsilon_eur must be ≥ 0.0, got {}",
+            profile.planner.params.phase2_epsilon_eur
+        ));
+    }
+    // 0.0 is legal (prove exact optimality); 1.0 would accept any feasible
+    // solution, which is never a deliberate setting.
+    if !(0.0..1.0).contains(&profile.planner.params.mip_gap_target) {
+        errors.push(format!(
+            "planner.mip_gap_target must be ≥ 0.0 and < 1.0, got {}",
+            profile.planner.params.mip_gap_target
+        ));
+    }
+}
+
+/// Poll cadence and startup jitter bounds (GB-09).
+fn validate_polling(profile: &Profile, errors: &mut Vec<String>) {
+    // Poll cadence + startup jitter bounds (GB-09).
+    if profile.polling.events_secs == 0 {
+        errors.push("polling.events_secs must be > 0".into());
+    }
+    if profile.polling.programs_secs == 0 {
+        errors.push("polling.programs_secs must be > 0".into());
+    }
+    if profile.polling.reports_secs == 0 {
+        errors.push("polling.reports_secs must be > 0".into());
+    }
+    if profile.polling.startup_jitter_fixed_pct < 0.0 {
+        errors.push(format!(
+            "polling.startup_jitter_fixed_pct must be ≥ 0.0, got {}",
+            profile.polling.startup_jitter_fixed_pct
+        ));
+    }
+    if profile.polling.startup_jitter_random_max_pct < 0.0 {
+        errors.push(format!(
+            "polling.startup_jitter_random_max_pct must be ≥ 0.0, got {}",
+            profile.polling.startup_jitter_random_max_pct
+        ));
+    }
+}
+
+/// Comms-loss curtailment bounds (R-59), only when the profile opts in.
+fn validate_comms_loss(profile: &Profile, errors: &mut Vec<String>) {
+    // Comms-loss curtailment bounds (R-59) — only when the profile opts in.
+    if let Some(cl) = &profile.comms_loss {
+        if !(cl.max_power_pct > 0.0 && cl.max_power_pct <= 1.0) {
+            errors.push(format!(
+                "comms_loss.max_power_pct must be in (0.0, 1.0], got {}",
+                cl.max_power_pct
+            ));
+        }
+        if cl.debounce_s == 0 {
+            errors.push("comms_loss.debounce_s must be > 0".into());
+        }
+    }
+}
+
+/// The base-load heuristics learner's bounds.
+fn validate_heuristics(profile: &Profile, errors: &mut Vec<String>) {
+    // Base-load heuristics learner bounds.
+    if profile.heuristics.rolling_window_days == 0 {
+        errors.push("heuristics.rolling_window_days must be > 0".into());
+    }
+    if profile.heuristics.rolling_window_days >= 91 {
+        errors.push(format!(
+            "heuristics.rolling_window_days ({}) is ≥ ~91 days (one season) — this would \
+             blend across seasons and break the existing 30-day-vs-window seasonal_factor \
+             mechanism (see services::heuristics::learn_asset_heuristics). Keep it well below 91.",
+            profile.heuristics.rolling_window_days
+        ));
+    }
+    if profile.heuristics.ewma_halflife_days <= 0.0 {
+        errors.push(format!(
+            "heuristics.ewma_halflife_days must be > 0.0, got {}",
+            profile.heuristics.ewma_halflife_days
+        ));
+    }
+    if profile.heuristics.shrinkage_k_days <= 0.0 {
+        errors.push(format!(
+            "heuristics.shrinkage_k_days must be > 0.0 (0 would divide by zero when a \
+             bucket has no history), got {}",
+            profile.heuristics.shrinkage_k_days
+        ));
+    }
+}
+
+/// Each asset's numeric bounds, by kind.
+fn validate_assets(profile: &Profile, errors: &mut Vec<String>) {
+    for asset in &profile.assets {
+        match asset {
+            AssetProfile::Ev(c) => validate_ev(c, errors),
+            AssetProfile::Battery(p) => validate_battery(p, errors),
+            AssetProfile::BaseLoad(c) => validate_base_load(&c.params, errors),
+            AssetProfile::Pv(c) => validate_pv(c, errors),
+            // A staged resistive element has 1 or 2 switchable stages; anything else
+            // would imply power levels the hardware cannot reach. `mid_kw`, which this
+            // replaced, had no validation at all -- which is how two profiles came to
+            // declare a mid level that was not half of max.
+            AssetProfile::Heater(h) => validate_heater(&h.params, errors),
+        }
+    }
+}
+
+/// The planning grid: the scalar step when no zones are set, else the zones.
+fn validate_plan_grid(profile: &Profile, errors: &mut Vec<String>) {
+    // plan_step_s (scalar path — used only when plan_zones is unset; see
+    // Profile::effective_step_s()).
+    if profile.planner.plan_zones.is_none() && profile.planner.params.plan_step_s == 0 {
+        errors.push("planner.plan_step_s must be > 0".into());
+    }
+
+    // plan_zones constraints: every zone's step_s must be a multiple of zone[0].step_s;
+    // no zone may have step_s == 0 or slots == 0.
+    if let Some(zones) = &profile.planner.plan_zones {
+        let base = zones.first().map(|z| z.step_s).unwrap_or(0);
+        if base == 0 {
+            errors.push("plan_zones[0].step_s must be > 0".into());
+        } else {
+            for (i, z) in zones.iter().enumerate() {
+                if z.step_s == 0 {
+                    errors.push(format!("plan_zones[{i}].step_s must be > 0"));
+                } else if z.step_s % base != 0 {
+                    errors.push(format!(
+                        "plan_zones[{i}].step_s ({}) is not a multiple of zone[0].step_s ({})",
+                        z.step_s, base
+                    ));
+                }
+                if z.slots == 0 {
+                    errors.push(format!("plan_zones[{i}].slots must be > 0"));
+                }
+            }
+        }
+    }
+}
+
+/// Peak-penalty rules (WP6.3, BL-09).
+fn validate_penalty_rules(profile: &Profile, errors: &mut Vec<String>) {
+    // WP6.3 (BL-09) penalty_rules constraints: threshold_kw must be > 0,
+    // measurement_window_s must be a positive multiple of the *effective*
+    // step (zones[0].step_s when plan_zones is set — plan_step_s alone is
+    // ignored in that mode, same rule effective_step_s()/effective_horizon_h()
+    // already encode), and rule_id must be unique.
+    let step_s = profile.planner.effective_step_s();
+    let mut seen_ids: Vec<&str> = Vec::new();
+    for (i, rule) in profile.planner.params.penalty_rules.iter().enumerate() {
+        if rule.threshold_kw <= 0.0 {
+            errors.push(format!(
+                "penalty_rules[{i}].threshold_kw must be > 0, got {}",
+                rule.threshold_kw
+            ));
+        }
+        if rule.measurement_window_s == 0 || rule.measurement_window_s % step_s != 0 {
+            errors.push(format!(
+                "penalty_rules[{i}].measurement_window_s ({}) must be a positive multiple of the effective planning step ({step_s})",
+                rule.measurement_window_s
+            ));
+        }
+        if seen_ids.contains(&rule.rule_id.as_str()) {
+            errors.push(format!(
+                "penalty_rules[{i}].rule_id '{}' duplicates an earlier rule",
+                rule.rule_id
+            ));
+        } else {
+            seen_ids.push(&rule.rule_id);
+        }
+    }
+}
+
+/// Phase 2's epsilon against the heater's switching cost.
+fn validate_phase2_epsilon(profile: &Profile, errors: &mut Vec<String>) {
+    // phase2_epsilon_eur sanity check: when a heater is present and the epsilon is
+    // non-zero, it must not exceed 6× the effective per-switch cost
+    // (switching_penalty_eur × step_s/3600). At 6× the effective cost the epsilon
+    // already allows the Phase 2 solver to accept solutions with 6 extra relay
+    // operations; values well above this override the Phase 1 cost objective.
+    if profile.planner.params.phase2_epsilon_eur > 0.0 {
+        if let Some(AssetProfile::Heater(h)) = profile
+            .assets
+            .iter()
+            .find(|a| matches!(a, AssetProfile::Heater(_)))
+        {
+            // Use the longest zone step for the bound — that is the most expensive
+            // switch in MILP terms, giving the most conservative (largest) ceiling.
+            let longest_step_s = profile
+                .planner
+                .plan_zones
+                .as_ref()
+                .and_then(|z| z.iter().map(|z| z.step_s).max())
+                .unwrap_or(profile.planner.params.plan_step_s)
+                as f64;
+            let effective_switch_cost = h.params.switching_penalty_eur * (longest_step_s / 3600.0);
+            let sanity_bound = effective_switch_cost * 6.0;
+            if sanity_bound > 0.0 && profile.planner.params.phase2_epsilon_eur > sanity_bound {
+                let ratio = profile.planner.params.phase2_epsilon_eur / effective_switch_cost;
+                let target = effective_switch_cost * 2.0;
+                errors.push(format!(
+                    "planner.phase2_epsilon_eur ({:.3}) is {:.1}× the effective per-switch \
+                     cost ({:.3} EUR); expected ≤ {:.3}. Reduce to ~{:.2}.",
+                    profile.planner.params.phase2_epsilon_eur,
+                    ratio,
+                    effective_switch_cost,
+                    sanity_bound,
+                    target,
+                ));
+            }
         }
     }
 }

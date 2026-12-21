@@ -17514,3 +17514,18 @@ new tests `PageHeading`, `EventsTable`, `oadrLabels`, `matchesQuery`, `formatDat
 assumes UTF-8 does not). Not changed.
 
 **Issues.** Fixed: R-155. Filed: none. Deferred: none.
+
+## R-118, next step: `profile::validate` split by profile section (refactor/r118-split-profile-validate)
+
+**What.** `Profile::validate` (230 lines after R-159) now calls one function per section of the profile, each
+`fn(profile: &Profile, errors: &mut Vec<String>)` like the existing `validate_retired_sections`:
+`validate_planner_params`, `validate_polling`, `validate_comms_loss`, `validate_heuristics`, `validate_assets`
+(per kind; the heater's check, which sat between two planner checks, joined the others there), `validate_plan_grid`,
+`validate_penalty_rules`, `validate_phase2_epsilon`. The checks and their messages are unchanged; only the order
+in which errors are listed follows the sections now (every test asserts on presence, not order).
+
+**Checks.** fmt, clippy (`-D warnings`), the 113 profile tests; audits: file sizes, VEN architecture. Long functions
+16 -> 15; baseline updated.
+
+**Issues.** Fixed: none closed (R-118 re-scoped; next first step is `spawn_event_poll`, 157 lines). Filed: none.
+Deferred: none.
