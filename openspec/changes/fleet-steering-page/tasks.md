@@ -40,11 +40,11 @@
 
 ## 4. Target curve and gap (D3)
 
-- [ ] 4.1 BFF `steering_target` table and `GET/PUT/DELETE /api/steering/target` with a version check. Tests:
+- [x] 4.1 BFF `steering_target` table and `GET/PUT/DELETE /api/steering/target` with a version check. Tests:
   round trip, and a stale version refused with 409.
-- [ ] 4.2 `steering::gap` with tests: hourly means against the target, an incomplete hour flagged and left
+- [x] 4.2 `steering::gap` with tests: hourly means against the target, an incomplete hour flagged and left
   out of the mean, and the VEN filter. `GET /api/steering/gap?vens=`.
-- [ ] 4.3 Steering page, first cut: the signal workbench, objective control, VEN selection, the target
+- [x] 4.3 Steering page, first cut: the signal workbench, objective control, VEN selection, the target
   editor (drag plus up/down, starting from the plan), and the gap table and mean. Unit tests for the page's
   rendering of gap rows. Add the route to `App.tsx` navigation.
 

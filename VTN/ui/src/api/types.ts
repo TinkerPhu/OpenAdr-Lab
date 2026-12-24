@@ -342,3 +342,32 @@ export type Report = {
   resources: unknown;
   createdDateTime: string | null;
 };
+
+/** One interval of the steering target: wanted net fleet power, kW, positive = import. */
+export type TargetSlot = { start: string; end: string; targetKw: number };
+
+/** The steering target as the BFF keeps it (`steering_target`); version 0 means none was saved. */
+export type SteeringTarget = { version: number; updatedAt: string | null; slots: TargetSlot[] };
+
+/** One target slot against the fleet plan over the steered VENs (`steering_gap::GapRow`). */
+export type GapRow = {
+  start: string;
+  end: string;
+  targetKw: number;
+  plannedKw: number | null;
+  /** planned − target: positive means more import planned than wanted. */
+  gapKw: number | null;
+  contributingVens: number;
+  complete: boolean;
+};
+
+export type SteeringGap = {
+  rows: GapRow[];
+  meanAbsGapKw: number | null;
+  completeRows: number;
+  steeredVens: number;
+};
+
+/** `GET /api/steering/gap`: the target, its gap and the plan it was measured on. */
+export type SteeringGapResponse = { target: SteeringTarget; gap: SteeringGap; plan: FleetPlan };
+

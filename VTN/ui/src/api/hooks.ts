@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBffContext } from "./bffContext";
-import type { EventInput, PlanChange, ProgramInput } from "./types";
+import type { EventInput, PlanChange, ProgramInput, TargetSlot } from "./types";
 import { debugLog } from "@lab/ui/debugLog";
 import { buildSignalRegistry } from "../utils/signalRegistry";
 
@@ -283,3 +283,37 @@ export function useMetrics() {
     refetchInterval: 10_000,
   });
 }
+
+/** The steering target and its gap to the fleet plan over the steered VENs, refreshed as plans arrive. */
+export function useSteeringGap(vens: string[]) {
+  const { api } = useBffContext();
+  return useQuery({
+    queryKey: ["steering", "gap", vens],
+    queryFn: () => api.steeringGap(vens),
+    refetchInterval: 15_000,
+    retry: false,
+  });
+}
+
+/** Save the steering target; on success every steering query is read again. */
+export function useSaveSteeringTarget() {
+  const { api } = useBffContext();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ expectedVersion, slots }: { expectedVersion: number; slots: TargetSlot[] }) =>
+      api.saveSteeringTarget(expectedVersion, slots),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["steering"] }),
+  });
+}
+
+/** Start the steering target from the fleet plan over the steered VENs. */
+export function useSteeringTargetFromPlan() {
+  const { api } = useBffContext();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ expectedVersion, hours, vens }: { expectedVersion: number; hours: number; vens: string[] }) =>
+      api.steeringTargetFromPlan(expectedVersion, hours, vens),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["steering"] }),
+  });
+}
+

@@ -317,6 +317,7 @@ pub async fn init_schema(pool: &PgPool) -> Result<()> {
     )
     .execute(pool)
     .await?;
+    crate::steering_target::init_schema(pool).await?;
     Ok(())
 }
 

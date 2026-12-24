@@ -1,4 +1,4 @@
-import type { EventInput, FleetHistory, FleetLive, FleetPlan, FleetService, PlanChange, FleetReactions, FleetSignals, HealthStatus, PatternInterval, Program, ProgramInput, Report, SignalPreview, Ven, VenPlan, VtnEvent, WireSignalFacts } from "./types";
+import type { EventInput, FleetHistory, FleetLive, FleetPlan, FleetService, PlanChange, SteeringGapResponse, SteeringTarget, TargetSlot, FleetReactions, FleetSignals, HealthStatus, PatternInterval, Program, ProgramInput, Report, SignalPreview, Ven, VenPlan, VtnEvent, WireSignalFacts } from "./types";
 import { debugLog } from "@lab/ui/debugLog";
 
 let reqCounter = 0;
@@ -225,5 +225,34 @@ export class BffApi {
     const r = await this.getReq("/api/metrics");
     if (!r.ok) throw new Error(`metrics ${r.status}`);
     return r.text();
+  }
+
+  /** The steering target the BFF keeps. */
+  async steeringTarget(): Promise<SteeringTarget> {
+    const r = await this.getReq("/api/steering/target");
+    if (!r.ok) throw new Error(`steering target ${r.status}`);
+    return r.json();
+  }
+
+  /** Save the target over the version it was edited from; a 409 means another save came first. */
+  async saveSteeringTarget(expectedVersion: number, slots: TargetSlot[]): Promise<SteeringTarget> {
+    const r = await this.jsonReq("PUT", "/api/steering/target", { expectedVersion, slots });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? `steering target ${r.status}`);
+    return r.json();
+  }
+
+  /** A new target that starts as the fleet plan over the steered VENs. */
+  async steeringTargetFromPlan(expectedVersion: number, hours: number, vens: string[]): Promise<SteeringTarget> {
+    const r = await this.jsonReq("POST", "/api/steering/target/from-plan", { expectedVersion, hours, vens });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? `steering target ${r.status}`);
+    return r.json();
+  }
+
+  /** The target against the fleet plan over the steered VENs (empty: every VEN). */
+  async steeringGap(vens: string[]): Promise<SteeringGapResponse> {
+    const q = vens.length > 0 ? `?vens=${encodeURIComponent(vens.join(","))}` : "";
+    const r = await this.getReq(`/api/steering/gap${q}`);
+    if (!r.ok) throw new Error(`steering gap ${r.status}`);
+    return r.json();
   }
 }

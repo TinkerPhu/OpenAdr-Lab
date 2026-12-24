@@ -1,0 +1,242 @@
+import { useMemo, useState } from "react";
+import {
+  Alert,
+  Button,
+  IconButton,
+  MenuItem,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
+  TextField,
+  Typography,
+} from "@mui/material";
+import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
+import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
+import { Customized } from "recharts";
+import { useSaveSteeringTarget, useSteeringGap, useSteeringTargetFromPlan } from "../api/hooks";
+import type { GapRow } from "../api/types";
+import type { EditableSeries } from "../utils/signalDraft";
+import { stepValue } from "../utils/chartEdit";
+import {
+  TARGET_KEY,
+  TARGET_STEPS_KW,
+  targetBands,
+  targetEntry,
+  targetSeries,
+  targetSlots,
+} from "../utils/steeringTarget";
+import { DraftEditLayer } from "./DraftEditLayer";
+import { SteeringChart, STEERING_AXIS_ID, type BandHalfWidth } from "./SteeringChart";
+
+/** Hours a target started from the plan covers. */
+const NEW_TARGET_HOURS = 24;
+
+const kw = (v: number | null) => (v === null ? "—" : `${v.toFixed(1)} kW`);
+const hhmm = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+/**
+ * The target fleet curve: drawn by dragging on the chart or nudged hour by hour, kept by the BFF,
+ * and set against the fleet plan over the steered VENs.
+ *
+ * Edits stay on the page until saved; the gap is the BFF's (`steering_gap`), measured on the saved
+ * target, so while there are unsaved edits the gap column says so instead of guessing.
+ */
+export function TargetEditor({
+  vens,
+  nowMs,
+  bandKw,
+}: {
+  /** The steered VENs; empty is every VEN. */
+  vens: string[];
+  nowMs: number;
+  bandKw?: BandHalfWidth;
+}) {
+  const gap = useSteeringGap(vens);
+  const save = useSaveSteeringTarget();
+  const fromPlan = useSteeringTargetFromPlan();
+  const [stepKw, setStepKw] = useState<number>(5);
+  const [edited, setEdited] = useState<EditableSeries | null>(null);
+
+  const stored = gap.data?.target;
+  const entry = targetEntry(stepKw);
+  const series = useMemo(
+    () => edited ?? targetSeries(stored?.slots ?? []),
+    [edited, stored],
+  );
+  const rows: GapRow[] = useMemo(() => {
+    const measured = gap.data?.gap.rows ?? [];
+    if (!edited) return measured;
+    return series.intervals.map((r, i) => ({
+      ...(measured[i] ?? {
+        plannedKw: null,
+        contributingVens: 0,
+        complete: false,
+      }),
+      start: r.start,
+      end: r.end,
+      targetKw: r.values[TARGET_KEY] ?? 0,
+      gapKw: null,
+    })) as GapRow[];
+  }, [gap.data, edited, series]);
+
+  if (gap.isError) {
+    return (
+      <Alert severity="info" data-testid="target-unavailable">
+        The steering store is not connected, so no target can be kept.
+      </Alert>
+    );
+  }
+  if (!gap.data || !stored) {
+    return <Typography variant="body2">Reading the target…</Typography>;
+  }
+
+  const dirty = edited !== null;
+  const error = (save.error ?? fromPlan.error) as Error | null;
+
+  return (
+    <Stack spacing={1} data-testid="target-editor">
+      <Stack direction="row" spacing={1} alignItems="center">
+        <Button
+          size="small"
+          variant="outlined"
+          onClick={() => {
+            setEdited(null);
+            fromPlan.mutate({ expectedVersion: stored.version, hours: NEW_TARGET_HOURS, vens });
+          }}
+          data-testid="target-from-plan"
+        >
+          Start from the plan
+        </Button>
+        <TextField
+          select
+          size="small"
+          label="Step"
+          value={stepKw}
+          onChange={(e) => setStepKw(Number(e.target.value))}
+          inputProps={{ "data-testid": "target-step" }}
+          sx={{ width: 100 }}
+        >
+          {TARGET_STEPS_KW.map((s) => (
+            <MenuItem key={s} value={s}>
+              {s} kW
+            </MenuItem>
+          ))}
+        </TextField>
+        <Button
+          size="small"
+          variant="contained"
+          disabled={!dirty || save.isPending}
+          onClick={() =>
+            save.mutate(
+              { expectedVersion: stored.version, slots: targetSlots(series) },
+              { onSuccess: () => setEdited(null) },
+            )
+          }
+          data-testid="target-save"
+        >
+          Save target
+        </Button>
+        <Button size="small" disabled={!dirty} onClick={() => setEdited(null)} data-testid="target-discard">
+          Discard
+        </Button>
+        <Button
+          size="small"
+          color="warning"
+          disabled={stored.slots.length === 0}
+          onClick={() => {
+            setEdited(null);
+            save.mutate({ expectedVersion: stored.version, slots: [] });
+          }}
+          data-testid="target-clear"
+        >
+          Clear target
+        </Button>
+      </Stack>
+      {error && (
+        <Alert severity="warning" data-testid="target-error">
+          {error.message}
+        </Alert>
+      )}
+
+      <SteeringChart
+        rows={rows}
+        nowMs={nowMs}
+        bandKw={bandKw}
+        overlay={
+          series.intervals.length > 0 ? (
+            <Customized
+              component={DraftEditLayer}
+              axisId={STEERING_AXIS_ID}
+              draft={series}
+              registry={{ [TARGET_KEY]: entry }}
+              bands={targetBands(series)}
+              onChange={(next: EditableSeries) => setEdited(next)}
+            />
+          ) : undefined
+        }
+      />
+
+      <Typography variant="body2" data-testid="target-mean-gap">
+        {dirty
+          ? "Unsaved changes: save the target to measure the gap."
+          : gap.data.gap.meanAbsGapKw === null
+            ? `No complete hour yet over ${gap.data.gap.steeredVens} VENs.`
+            : `Mean gap ${gap.data.gap.meanAbsGapKw.toFixed(1)} kW over ${gap.data.gap.completeRows} complete hours, ${gap.data.gap.steeredVens} VENs.`}
+      </Typography>
+
+      {rows.length > 0 && (
+        <Table size="small" data-testid="target-gap-table">
+          <TableHead>
+            <TableRow>
+              <TableCell>Hour</TableCell>
+              <TableCell>Planned</TableCell>
+              <TableCell>Target</TableCell>
+              <TableCell>Gap</TableCell>
+              <TableCell>VENs</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {rows.map((r, i) => (
+              <TableRow key={r.start} data-testid={`gap-row-${i}`}>
+                <TableCell>{hhmm(r.start)}</TableCell>
+                <TableCell>{kw(r.plannedKw)}</TableCell>
+                <TableCell>
+                  <Stack direction="row" alignItems="center">
+                    <IconButton
+                      size="small"
+                      aria-label={`lower ${hhmm(r.start)}`}
+                      onClick={() => setEdited(stepValue(series, i, TARGET_KEY, -1, entry))}
+                      data-testid={`target-down-${i}`}
+                    >
+                      <ArrowDownwardIcon fontSize="inherit" />
+                    </IconButton>
+                    <span data-testid={`target-value-${i}`}>{kw(r.targetKw)}</span>
+                    <IconButton
+                      size="small"
+                      aria-label={`raise ${hhmm(r.start)}`}
+                      onClick={() => setEdited(stepValue(series, i, TARGET_KEY, 1, entry))}
+                      data-testid={`target-up-${i}`}
+                    >
+                      <ArrowUpwardIcon fontSize="inherit" />
+                    </IconButton>
+                  </Stack>
+                </TableCell>
+                <TableCell data-testid={`gap-value-${i}`}>
+                  {r.gapKw === null ? "—" : `${r.gapKw > 0 ? "+" : ""}${r.gapKw.toFixed(1)} kW`}
+                </TableCell>
+                <TableCell data-testid={r.complete ? undefined : `gap-incomplete-${i}`}>
+                  {r.complete
+                    ? `${r.contributingVens}`
+                    : `${r.contributingVens} of ${gap.data.gap.steeredVens} VENs`}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </Stack>
+  );
+}

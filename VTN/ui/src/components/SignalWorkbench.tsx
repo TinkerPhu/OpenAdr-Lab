@@ -190,7 +190,7 @@ export function SignalWorkbench({
     : null;
 
   return (
-    <Stack spacing={2}>
+    <Stack spacing={2} data-testid={`${idPrefix}-workbench`}>
       {registryQuery.isError && (
         <Alert severity="error" data-testid={`${idPrefix}-registry-error`}>
           The signal registry could not be read from the BFF, so no signal can be edited.

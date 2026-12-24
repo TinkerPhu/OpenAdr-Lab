@@ -14,6 +14,8 @@ mod recorder;
 mod replan_progress;
 mod routes;
 mod signal_workbench;
+mod steering_gap;
+mod steering_target;
 #[cfg(test)]
 mod test_support;
 mod vtn_client;
@@ -246,6 +248,16 @@ fn api_routes() -> Router<AppCtx> {
             "/api/fleet/vens/:ven/plan",
             get(routes::fleet::get_ven_plan),
         )
+        // The steering page (openspec `fleet-steering-page`): the target curve and its gap.
+        .route(
+            "/api/steering/target",
+            get(routes::steering::get_target).put(routes::steering::put_target),
+        )
+        .route(
+            "/api/steering/target/from-plan",
+            post(routes::steering::target_from_plan),
+        )
+        .route("/api/steering/gap", get(routes::steering::get_gap))
         .route("/api/reports/:id", delete(routes::reports::delete_report))
         .route("/api/metrics", get(routes::metrics::get_metrics))
 }
