@@ -27,9 +27,11 @@ const before = new Date(PUBLISHED - 3_600_000).toISOString();
 
 const queries: Record<string, { data?: FleetPlan; isError?: boolean }> = {};
 const askedFor: (string | undefined)[] = [];
+const changes: unknown[] = [];
 vi.mock("../api/hooks", () => ({
-  useFleetPlan: (at?: string) => {
+  useFleetPlan: (at?: string, _enabled?: boolean, change?: unknown) => {
     askedFor.push(at);
+    if (change) changes.push(change);
     return queries[at ? "reference" : "result"] ?? {};
   },
 }));
@@ -39,12 +41,13 @@ vi.mock("../components/FleetPlanChart", () => ({
   ),
 }));
 
-function show(targets: string[] = [], what?: string) {
+function show(targets: string[] = [], what?: string, eventId?: string) {
   render(
     <PlanComparison
       changedAt={new Date(PUBLISHED).toISOString()}
       what={what}
       targets={targets}
+      eventId={eventId}
       nowMs={PUBLISHED + 600_000}
     />,
   );
@@ -53,6 +56,7 @@ function show(targets: string[] = [], what?: string) {
 describe("PlanComparison", () => {
   beforeEach(() => {
     askedFor.length = 0;
+    changes.length = 0;
     for (const k of Object.keys(queries)) delete queries[k];
     queries.reference = {
       data: plan([point(0, 4), point(1, 8), point(2, 4)], {
@@ -68,8 +72,14 @@ describe("PlanComparison", () => {
           { venName: "ven-1", planId: "c", createdAt: after },
           { venName: "ven-2", planId: "d", createdAt: after },
         ],
+        replanProgress: { replanned: 2, total: 2, settled: true, pending: [], label: "2 of 2 VENs replanned" },
       }),
     };
+  });
+
+  it("asks the BFF for the replan progress of the change, with its event and targets", () => {
+    show(["ven-1"], undefined, "ev-7");
+    expect(changes).toContainEqual({ since: new Date(PUBLISHED).toISOString(), eventId: "ev-7", vens: ["ven-1"] });
   });
 
   it("names the change it compares around, so an objective switch does not read as a publish", () => {
@@ -108,6 +118,7 @@ describe("PlanComparison", () => {
         { venName: "ven-1", planId: "c", createdAt: after },
         { venName: "ven-2", planId: "b", createdAt: before },
       ],
+      replanProgress: { replanned: 1, total: 2, settled: false, pending: ["ven-2"], label: "1 of 2 VENs replanned" },
     });
     show();
     expect(screen.getByTestId("plan-replan-progress")).toHaveTextContent("1 of 2 VENs replanned");

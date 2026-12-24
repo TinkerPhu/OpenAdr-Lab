@@ -11,6 +11,7 @@ mod fleet_service;
 mod fleet_signals;
 mod fleet_store;
 mod recorder;
+mod replan_progress;
 mod routes;
 mod signal_workbench;
 #[cfg(test)]

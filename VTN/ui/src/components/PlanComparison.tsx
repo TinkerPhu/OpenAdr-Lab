@@ -1,6 +1,6 @@
 import { Alert, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from "@mui/material";
 import { useFleetPlan } from "../api/hooks";
-import { planDelta, replanProgress, type DirectionDelta } from "../utils/planDelta";
+import { planDelta, type DirectionDelta } from "../utils/planDelta";
 import { instantBefore } from "../utils/fleetPlan";
 import { FleetPlanChart } from "./FleetPlanChart";
 
@@ -36,6 +36,7 @@ export function PlanComparison({
   changedAt,
   what = "the publish",
   targets,
+  eventId,
   nowMs,
 }: {
   /** When the change happened (ISO 8601). */
@@ -44,11 +45,14 @@ export function PlanComparison({
   what?: string;
   /** The VENs it targeted; empty means every VEN. */
   targets: string[];
+  /** The event the change published; a VEN then counts as replanned only after it saw it. */
+  eventId?: string;
   nowMs: number;
 }) {
   const changedMs = Date.parse(changedAt);
   const reference = useFleetPlan(instantBefore(changedAt));
-  const result = useFleetPlan();
+  // The BFF counts the replans (`replan_progress`), with the VENs' own "seen" trace for an event.
+  const result = useFleetPlan(undefined, true, { since: changedAt, eventId, vens: targets });
 
   if (reference.isError || result.isError) {
     return (
@@ -76,14 +80,14 @@ export function PlanComparison({
   }
 
   const delta = planDelta(reference.data, result.data);
-  const progress = replanProgress(result.data, changedMs, targets);
+  const progress = result.data.replanProgress;
 
   return (
     <Stack spacing={1}>
       <Typography variant="body2" data-testid="plan-replan-progress">
-        {progress.label}
+        {progress?.label ?? "Replan progress unknown"}
       </Typography>
-      {!progress.settled && (
+      {!progress?.settled && (
         <Alert severity="warning" data-testid="plan-delta-provisional">
           The change below is not final: it is part way there until every targeted VEN has replanned.
         </Alert>

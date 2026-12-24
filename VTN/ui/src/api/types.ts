@@ -244,6 +244,25 @@ export type FleetPlanPoint = {
   contributingVens: number;
 };
 
+/** A change whose replan progress a fleet plan query asks for. */
+export type PlanChange = {
+  /** When the change happened (ISO 8601). */
+  since: string;
+  /** The event it published, so a VEN counts only after it saw it. */
+  eventId?: string;
+  /** The VENs it targeted; empty means every VEN. */
+  vens: string[];
+};
+
+/** How far the targeted VENs are through replanning on a change (BFF `replan_progress`). */
+export type ReplanProgress = {
+  replanned: number;
+  total: number;
+  settled: boolean;
+  pending: string[];
+  label: string;
+};
+
 export type FleetPlan = {
   at: string;
   stepSeconds: number;
@@ -252,6 +271,8 @@ export type FleetPlan = {
   plans: { venName: string; planId: string; createdAt: string }[];
   /** Known VENs with no plan at `at`. */
   vensWithoutPlan: string[];
+  /** Present when the plan was asked for with `since`. */
+  replanProgress?: ReplanProgress;
 };
 
 /** A sum of declared energies [kWh] over the VENs that declared them (`null`: none did). */

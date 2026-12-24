@@ -100,35 +100,3 @@ export function planDelta(before: FleetPlan, after: FleetPlan): PlanDelta {
       : null,
   };
 }
-
-export interface ReplanProgress {
-  replanned: number;
-  total: number;
-  settled: boolean;
-  label: string;
-}
-
-/**
- * How many of the targeted VENs now work to a plan adopted after the publish instant.
- *
- * `targets` empty means every VEN the fleet feed knows (the OpenADR reading of an empty target
- * list). A VEN with no plan at all counts as targeted and not yet replanned.
- */
-export function replanProgress(
-  result: FleetPlan,
-  publishedAtMs: number,
-  targets: string[],
-): ReplanProgress {
-  const known = [...result.plans.map((p) => p.venName), ...result.vensWithoutPlan];
-  const targeted = new Set(targets.length === 0 ? known : targets);
-  const replanned = result.plans.filter(
-    (p) => targeted.has(p.venName) && Date.parse(p.createdAt) > publishedAtMs,
-  ).length;
-  const total = targeted.size;
-  return {
-    replanned,
-    total,
-    settled: total > 0 && replanned === total,
-    label: `${replanned} of ${total} VENs replanned`,
-  };
-}

@@ -180,3 +180,27 @@ async fn a_ven_plan_without_the_plan_store_is_503() {
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(body["error"], "the plan store is not connected");
 }
+
+#[test]
+fn ven_list_reads_a_comma_separated_query_and_absent_as_every_ven() {
+    use crate::routes::fleet::ven_list;
+    assert_eq!(
+        ven_list(Some("ven-4, ven-5,,ven-6")),
+        vec!["ven-4", "ven-5", "ven-6"]
+    );
+    assert!(ven_list(Some("")).is_empty());
+    assert!(ven_list(None).is_empty());
+}
+
+#[tokio::test]
+async fn a_plan_with_replan_progress_needs_the_store() {
+    let ctx = AppCtx::for_test().with_fleet(fleet()).await;
+    let (status, _) = send(
+        ctx,
+        Method::GET,
+        "/api/fleet/plan?since=2026-12-24T10:00:00Z&eventID=ev-1&vens=ven-1",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+}

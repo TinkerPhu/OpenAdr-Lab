@@ -3,7 +3,6 @@ import {
   cumulativeEnergyKwh,
   overlapWindow,
   planDelta,
-  replanProgress,
   seriesStats,
 } from "../utils/planDelta";
 import type { FleetPlan, FleetPlanPoint } from "../api/types";
@@ -112,40 +111,5 @@ describe("planDelta", () => {
 
   it("has no delta when either side has no plan", () => {
     expect(planDelta(plan([]), plan([point(0, 4)])).window).toBeNull();
-  });
-});
-
-describe("replanProgress", () => {
-  const published = T0;
-  const plans = (created: string[]): FleetPlan["plans"] =>
-    created.map((c, i) => ({ venName: `ven-${i + 1}`, planId: `p${i}`, createdAt: c }));
-  const before = new Date(T0 - 60_000).toISOString();
-  const after = new Date(T0 + 60_000).toISOString();
-
-  it("counts the targeted VENs whose plan was adopted after the publish", () => {
-    const result = plan([point(0, 1)], { plans: plans([after, after, before]), vensWithoutPlan: [] });
-    const p = replanProgress(result, published, []);
-    expect(p).toMatchObject({ replanned: 2, total: 3, settled: false });
-    expect(p.label).toBe("2 of 3 VENs replanned");
-  });
-
-  it("is settled when every targeted VEN has", () => {
-    const result = plan([point(0, 1)], { plans: plans([after, after]) });
-    const p = replanProgress(result, published, []);
-    expect(p).toMatchObject({ replanned: 2, total: 2, settled: true });
-  });
-
-  it("counts a VEN with no plan at all among the targeted, as not yet replanned", () => {
-    const result = plan([point(0, 1)], { plans: plans([after]), vensWithoutPlan: ["ven-9"] });
-    expect(replanProgress(result, published, [])).toMatchObject({ replanned: 1, total: 2 });
-  });
-
-  it("counts only the VENs the event targets when it names some", () => {
-    const result = plan([point(0, 1)], {
-      plans: plans([after, before, after]),
-      vensWithoutPlan: ["ven-9"],
-    });
-    const p = replanProgress(result, published, ["ven-1", "ven-2"]);
-    expect(p).toMatchObject({ replanned: 1, total: 2 });
   });
 });

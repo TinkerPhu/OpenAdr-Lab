@@ -1,4 +1,4 @@
-import type { EventInput, FleetHistory, FleetLive, FleetPlan, FleetService, FleetReactions, FleetSignals, HealthStatus, PatternInterval, Program, ProgramInput, Report, SignalPreview, Ven, VenPlan, VtnEvent, WireSignalFacts } from "./types";
+import type { EventInput, FleetHistory, FleetLive, FleetPlan, FleetService, PlanChange, FleetReactions, FleetSignals, HealthStatus, PatternInterval, Program, ProgramInput, Report, SignalPreview, Ven, VenPlan, VtnEvent, WireSignalFacts } from "./types";
 import { debugLog } from "@lab/ui/debugLog";
 
 let reqCounter = 0;
@@ -105,10 +105,20 @@ export class BffApi {
     return r.json();
   }
 
-  /** What the fleet planned to import and export as of `atIso` (now when omitted). */
-  async fleetPlan(atIso?: string): Promise<FleetPlan> {
-    const at = atIso ? `?at=${encodeURIComponent(atIso)}` : "";
-    const r = await this.getReq(`/api/fleet/plan${at}`);
+  /**
+   * What the fleet planned to import and export as of `atIso` (now when omitted). With `change`,
+   * the answer also says how far the targeted VENs are through replanning on it.
+   */
+  async fleetPlan(atIso?: string, change?: PlanChange): Promise<FleetPlan> {
+    const q = new URLSearchParams();
+    if (atIso) q.set("at", atIso);
+    if (change) {
+      q.set("since", change.since);
+      if (change.eventId) q.set("eventID", change.eventId);
+      if (change.vens.length > 0) q.set("vens", change.vens.join(","));
+    }
+    const qs = q.toString();
+    const r = await this.getReq(`/api/fleet/plan${qs ? `?${qs}` : ""}`);
     if (!r.ok) throw new Error(`fleet plan ${r.status}`);
     return r.json();
   }

@@ -87,8 +87,17 @@ const mockPlan = {
     { venName: "ven-2", planId: "b", createdAt: "2026-09-22T09:20:00Z" },
   ],
   vensWithoutPlan: ["ven-3"],
+  replanProgress: {
+    replanned: 1,
+    total: 3,
+    settled: false,
+    pending: ["ven-1", "ven-3"],
+    label: "1 of 3 VENs replanned",
+  },
 };
-const useFleetPlanMock = vi.fn<(atIso?: string, enabled?: boolean) => { data: typeof mockPlan; isError: boolean }>(
+const useFleetPlanMock = vi.fn<
+  (atIso?: string, enabled?: boolean, change?: unknown) => { data: typeof mockPlan; isError: boolean }
+>(
   () => ({ data: mockPlan, isError: false }),
 );
 
@@ -101,7 +110,8 @@ vi.mock("../components/FleetPlanChart", () => ({
 }));
 
 vi.mock("../api/hooks", () => ({
-  useFleetPlan: (atIso?: string, enabled?: boolean) => useFleetPlanMock(atIso, enabled),
+  useFleetPlan: (atIso?: string, enabled?: boolean, change?: unknown) =>
+    useFleetPlanMock(atIso, enabled, change),
   useFleetPower: vi.fn(() => ({ data: mockLive, isError: false })),
   useFleetHistory: vi.fn(() => ({ data: mockHistory, isError: false })),
   // The page also hosts the reactions card; it has its own test file, so here
@@ -267,8 +277,14 @@ describe("FleetPage", () => {
   it("compares the plan from before the objective switch with the plan now", () => {
     useFleetPlanMock.mockClear();
     renderFleet();
-    expect(useFleetPlanMock).toHaveBeenCalledWith("2026-09-22T09:09:59.000Z", undefined);
-    expect(screen.getByTestId("plan-replan-progress")).toHaveTextContent("of 3 VENs replanned");
+    expect(useFleetPlanMock).toHaveBeenCalledWith("2026-09-22T09:09:59.000Z", undefined, undefined);
+    // The progress is the BFF's count for the switch instant, over every VEN (no targets).
+    expect(useFleetPlanMock).toHaveBeenCalledWith(undefined, true, {
+      since: "2026-09-22T09:10:00Z",
+      eventId: undefined,
+      vens: [],
+    });
+    expect(screen.getByTestId("plan-replan-progress")).toHaveTextContent("1 of 3 VENs replanned");
     expect(screen.getByTestId("fleet-plan-chart-stub")).toHaveAttribute("data-reference", mockPlan.at);
     expect(screen.getByTestId("fleet-plan-objectives")).toHaveTextContent("Objectives: min_cost 1");
     expect(screen.getByTestId("fleet-plan-objectives")).toHaveTextContent("objective switched at");

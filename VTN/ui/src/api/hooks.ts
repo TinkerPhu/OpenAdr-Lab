@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBffContext } from "./bffContext";
-import type { EventInput, ProgramInput } from "./types";
+import type { EventInput, PlanChange, ProgramInput } from "./types";
 import { debugLog } from "@lab/ui/debugLog";
 import { buildSignalRegistry } from "../utils/signalRegistry";
 
@@ -127,11 +127,11 @@ export function useSignalPreview(event: unknown | null, fromIso: string, toIso: 
  * (a past plan does not change, so it is not polled); without, it is now and follows the fleet.
  * `enabled` false asks nothing (an instant that is not known yet).
  */
-export function useFleetPlan(atIso?: string, enabled = true) {
+export function useFleetPlan(atIso?: string, enabled = true, change?: PlanChange) {
   const { api } = useBffContext();
   return useQuery({
-    queryKey: ["fleet", "plan", atIso ?? "now"],
-    queryFn: () => api.fleetPlan(atIso),
+    queryKey: ["fleet", "plan", atIso ?? "now", change ?? null],
+    queryFn: () => api.fleetPlan(atIso, change),
     enabled,
     refetchInterval: atIso ? false : 30_000,
     // A 503 means the store is not connected; the card says so, so do not hammer it.

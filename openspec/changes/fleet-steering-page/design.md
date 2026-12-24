@@ -137,13 +137,16 @@ more attractive at once, which is what "more or less net import in this hour" as
 The rule is a pure function (`steering::suggest`) with unit tests on numbers.
 
 ### D8 Waiting for replans: one rule, in the BFF
-`fleet_reactions` gains `replan_progress(pool, vens, since, event_id: Option)`:
-- **With an event:** a VEN counts once it has a plan cycle after it reported seeing that event's current
-  version. This is the existing `reactions` chain.
-- **Without an event** (an objective switch): a VEN counts once it has adopted a plan after `since`.
+`replan_progress::replan_progress` decides it for both readers. A VEN counts once the plan it works to was
+adopted after its reference instant:
+- **With an event:** the instant it reported seeing the event at or after the change (`seen_since`, the
+  first `OpenAdrArrived` trace since then). The VEN traces an event again for each new version (GB-63;
+  checked on Node1 2026-12-24: one event seen in 2 versions by all 20 VENs), so this is the current version.
+  A routine replan before the poll does not count.
+- **Without an event** (an objective switch): the change instant.
 
-`GET /api/fleet/plan` returns this progress when asked with `since` (and `eventID`). `PlanComparison` reads
-it, and `planDelta.ts::replanProgress` and its tests are deleted.
+`GET /api/fleet/plan` returns it as `replanProgress` when asked with `since` (plus `eventID` and `vens`).
+`PlanComparison` reads it, and `planDelta.ts::replanProgress` and its tests are deleted.
 
 The advisor waits on the same function. It polls every 10 s, and times out after 5 minutes by default.
 

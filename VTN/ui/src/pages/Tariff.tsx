@@ -259,6 +259,7 @@ export function TariffPage() {
               </Typography>
               <PlanComparison
                 changedAt={lastPublished.createdDateTime}
+                eventId={lastPublished.id}
                 targets={lastPublished.targets ?? []}
                 nowMs={nowMs}
               />

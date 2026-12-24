@@ -154,6 +154,23 @@ pub struct PlanQuery {
     /// The instant the answer is "as of". Defaults to now; an earlier one reproduces the plan
     /// the fleet was working to then, which is what a before/after comparison reads.
     pub at: Option<DateTime<Utc>>,
+    /// The change instant; with it the answer carries `replanProgress` (`replan_progress`).
+    pub since: Option<DateTime<Utc>>,
+    /// The event the change published, so a VEN counts only once it saw it.
+    #[serde(rename = "eventID")]
+    pub event_id: Option<String>,
+    /// The VENs the change targeted, comma-separated; absent means every VEN.
+    pub vens: Option<String>,
+}
+
+/// The VENs a comma-separated `vens` query names; absent or empty is every VEN.
+pub fn ven_list(vens: Option<&str>) -> Vec<String> {
+    vens.unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 /// `GET /api/fleet/plan?at=` — what the fleet planned to import and export, as of an instant.
@@ -183,9 +200,32 @@ pub async fn fleet_plan(
             )
         })?;
     let known: Vec<String> = ctx.fleet.read().await.keys().cloned().collect();
-    Ok(Json(json!(crate::fleet_plan::fleet_plan(
-        &plans, &known, at
-    ))))
+    let plan = crate::fleet_plan::fleet_plan(&plans, &known, at);
+    let mut body = json!(plan);
+    if let Some(since) = q.since {
+        use crate::replan_progress::{replan_progress, seen_since, ReplanReference};
+        let targets = ven_list(q.vens.as_deref());
+        let progress = match q.event_id.as_deref() {
+            Some(event_id) => {
+                let seen = seen_since(&pool, event_id, since).await.map_err(|e| {
+                    tracing::warn!(error = %e, "replan progress query failed");
+                    (
+                        StatusCode::BAD_GATEWAY,
+                        Json(json!({"error": "replan progress query failed"})),
+                    )
+                })?;
+                replan_progress(&targets, &known, &plan.plans, &ReplanReference::Seen(&seen))
+            }
+            None => replan_progress(
+                &targets,
+                &known,
+                &plan.plans,
+                &ReplanReference::Since(since),
+            ),
+        };
+        body["replanProgress"] = json!(progress);
+    }
+    Ok(Json(body))
 }
 
 /// Per-VEN series over a window, plus the fleet sum on the same grid.

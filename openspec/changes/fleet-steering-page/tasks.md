@@ -2,14 +2,14 @@
 
 ## 1. One replan-progress rule (D8)
 
-- [ ] 1.1 Check from the Node1 `fleet_trace` and the VEN source that an in-place event update (new version)
+- [x] 1.1 Check from the Node1 `fleet_trace` and the VEN source that an in-place event update (new version)
   produces a new `OpenAdrArrived` trace and a following plan cycle. Record the answer in the journal. If it
   does not, extend D8 before 1.2 with the VEN trace change needed, and ask the user.
-- [ ] 1.2 Test-first: `replan_progress_counts_a_ven_after_it_saw_the_event`,
+- [x] 1.2 Test-first: `replan_progress_counts_a_ven_after_it_saw_the_event`,
   `replan_progress_ignores_a_periodic_replan_before_the_poll` and `replan_progress_without_event_uses_plan_time`
   in `VTN/bff/src/fleet_reactions.rs`. Then implement `replan_progress`. Verify with `cargo test -p vtn-bff
   replan_progress` (WSL, `-j 2`).
-- [ ] 1.3 `GET /api/fleet/plan` accepts `since` and `eventID` and returns `replanProgress`. `PlanComparison`
+- [x] 1.3 `GET /api/fleet/plan` accepts `since` and `eventID` and returns `replanProgress`. `PlanComparison`
   reads it. Delete `planDelta.ts::replanProgress` and its tests. Verify with the route test in
   `routes/fleet_tests.rs`, `npm test` and `npx tsc --noEmit` in `VTN/ui`, and the existing
   `fleet_plan_feed.feature` steps unchanged.
