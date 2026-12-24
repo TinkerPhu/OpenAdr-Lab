@@ -26,17 +26,18 @@ descriptors of every signal it contains.
 ### Requirement: VEN objectives are set for one VEN, a group, or all
 The Steering page SHALL let the operator command an objective for one VEN, for a ticked group of VENs, or
 for all VENs, and release the command for the same choices. Each VEN SHALL show its reported objective, who
-set it, and whether a command is still pending. A VEN that does not declare the chosen objective SHALL be
-skipped and named, not commanded.
+set it, and whether a command is still pending. A group command SHALL follow the fleet command's rule: all
+or nothing. A listed VEN that does not accept the objective, or is unknown, refuses the command and is named.
+A listed VEN that has not declared its objectives is skipped and named.
 
 #### Scenario: A group switches objective
 - **WHEN** the operator ticks ven-4, ven-5 and ven-6, chooses the objective `opportunistic` and applies it
 - **THEN** exactly those three VENs receive the command, and each shows `pending` until it reports the new
   objective
 
-#### Scenario: A VEN without that objective is skipped
+#### Scenario: A VEN that does not accept the objective refuses the group command
 - **WHEN** the group includes a VEN whose declared objectives do not contain the chosen one
-- **THEN** that VEN is not commanded and the page names it as skipped
+- **THEN** no VEN is commanded, and the page shows the refusal naming that VEN
 
 ### Requirement: A target fleet curve is held and edited
 The page SHALL let the operator define a target net fleet power curve (kW, positive = import) over a window

@@ -1,0 +1,373 @@
+import { useEffect, useMemo, useState } from "react";
+import { Alert, Button, Paper, Stack, TextField, Typography } from "@mui/material";
+import {
+  useEventPattern,
+  useEvents,
+  usePrograms,
+  useFleetHistory,
+  useFleetPower,
+  useFleetSignals,
+  useSignalPreview,
+  useSignalRegistry,
+} from "../api/hooks";
+import type { PatternInterval, VtnEvent } from "../api/types";
+import { Customized } from "recharts";
+import { DraftEditLayer } from "./DraftEditLayer";
+import { fleetChartWindow } from "./fleetChartWindow";
+import { FleetPowerChart } from "./FleetPowerChart";
+import { FleetSignalChart } from "./FleetSignalChart";
+import { OperatorToolbar } from "./OperatorToolbar";
+import { PlanComparison } from "./PlanComparison";
+import { PublishDialog } from "./PublishDialog";
+import { RecurrenceControl } from "./RecurrenceControl";
+import { TariffGrid } from "./TariffGrid";
+import { crossesUtcOffsetChange } from "../utils/recurrence";
+import { useDebouncedValue } from "../utils/useDebouncedValue";
+import {
+  draftFromPattern,
+  eventPayloadTypes,
+  newDraft,
+  toEventInput,
+  validateDraft,
+  type SignalDraft,
+} from "../utils/signalDraft";
+import { TARIFF_KIND, type SignalKind } from "../utils/signalKinds";
+
+/** Minutes of history and of look-ahead on both charts: the day the tariff is about to shape. */
+const BACK_MINUTES = 360;
+const AHEAD_MINUTES = 1080;
+const TICK_MINUTES = 180;
+const POWER_STEP_SECONDS = 300;
+const PREVIEW_DEBOUNCE_MS = 150;
+/** How long after a publish the before/after comparison is offered. */
+const COMPARE_WITHIN_MS = 24 * 3_600_000;
+
+/** The clock, refreshed each minute, so a query keyed on it does not refetch on every render. */
+function useMinuteClock(): number {
+  const [now, setNow] = useState(() => Math.floor(Date.now() / 60_000) * 60_000);
+  useEffect(() => {
+    const id = setInterval(() => setNow(Math.floor(Date.now() / 60_000) * 60_000), 60_000);
+    return () => clearInterval(id);
+  }, []);
+  return now;
+}
+
+/** Rows of a new draft: the next day, hour by hour. */
+const NEW_DRAFT_ROWS = 24;
+
+/** The next full UTC hour after `nowMs`: where a new draft starts. */
+const nextHourIso = (nowMs: number) => new Date(Math.ceil((nowMs + 1) / 3_600_000) * 3_600_000).toISOString();
+
+/**
+ * The signal workbench for one kind of signal (a tariff, or the site limits): pick the event whose
+ * series you want to change, or start a new one, edit the draft in the grid, watch it against the
+ * live signals (and, for a tariff, the fleet's power) on one time axis, and publish it as a new
+ * event.
+ *
+ * It owns no signal knowledge. Which payload types it edits, their chart and how their values hold
+ * come from the kind (`signalKinds`), units from the registry (`useSignalRegistry`), timing and
+ * repetition from the BFF's preview, validation and the event body from `signalDraft`. The Tariff
+ * page renders it for the tariff, the Steering page for the tariff and for the limits.
+ */
+export function SignalWorkbench({
+  kind = TARIFF_KIND,
+  idPrefix = kind.id,
+}: {
+  kind?: SignalKind;
+  /** Prefix of every test id, so two workbenches on one page are told apart. */
+  idPrefix?: string;
+}) {
+  const registryQuery = useSignalRegistry();
+  const eventsQuery = useEvents();
+  const programsQuery = usePrograms();
+  const loadPattern = useEventPattern();
+  const nowMs = useMinuteClock();
+
+  const [loaded, setLoaded] = useState<{ event: VtnEvent; pattern: PatternInterval[] } | null>(null);
+  const [draft, setDraft] = useState<SignalDraft | null>(null);
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [publishedAt, setPublishedAt] = useState<number | null>(null);
+
+  const registry = registryQuery.data;
+  const events = useMemo(() => eventsQuery.data ?? [], [eventsQuery.data]);
+
+  const editable = useMemo(
+    () =>
+      registry
+        ? events.filter((e) => {
+            const types = eventPayloadTypes(e.intervals);
+            return (
+              types.length > 0 && types.every((t) => t in registry && kind.types.includes(t))
+            );
+          })
+        : [],
+    [events, registry, kind],
+  );
+
+  const { tMin, tMax } = fleetChartWindow(nowMs, BACK_MINUTES, AHEAD_MINUTES);
+  const issues = useMemo(
+    () => (draft && registry ? validateDraft(draft, registry) : []),
+    [draft, registry],
+  );
+
+  // The preview is asked for only while the draft is publishable: a half-typed cell has no
+  // event to expand, and the last good preview stays on screen meanwhile.
+  const wantedPreview = useMemo(
+    () => (draft && registry && issues.length === 0 ? toEventInput(draft, registry, []) : null),
+    [draft, registry, issues],
+  );
+  // Debounced: a drag changes the draft on every pointer move, and each distinct body is a request.
+  const previewEvent = useDebouncedValue(wantedPreview, PREVIEW_DEBOUNCE_MS);
+  const preview = useSignalPreview(
+    previewEvent,
+    new Date(tMin).toISOString(),
+    new Date(tMax).toISOString(),
+  );
+  const draftBands = useMemo(
+    () => (preview.data?.bands ?? []).filter((b) => b.value !== null),
+    [preview.data],
+  );
+
+  const signals = useFleetSignals(BACK_MINUTES, AHEAD_MINUTES);
+  const history = useFleetHistory(BACK_MINUTES, POWER_STEP_SECONDS);
+  const live = useFleetPower();
+
+  const dstNote = useMemo(() => crossesUtcOffsetChange(tMin, tMax), [tMin, tMax]);
+
+  function selectEvent(id: string) {
+    const event = editable.find((e) => e.id === id);
+    if (!event || !registry) return;
+    loadPattern.mutate(event, {
+      onSuccess: (pattern) => {
+        setLoaded({ event, pattern });
+        setDraft(draftFromPattern(event, pattern, registry));
+        setPublishedAt(null);
+      },
+    });
+  }
+
+  /** A first series of this kind: empty rows from the next hour, in the first program. */
+  function startNew() {
+    if (!registry) return;
+    const types = kind.types.filter((t) => t in registry);
+    if (types.length === 0) return;
+    const programID = programsQuery.data?.[0]?.id ?? "";
+    setLoaded(null);
+    setDraft(newDraft(types, nextHourIso(nowMs), NEW_DRAFT_ROWS, registry, programID));
+    setPublishedAt(null);
+  }
+
+  const replacedPriorities = useMemo(
+    () =>
+      draft
+        ? events
+            .filter((e) => eventPayloadTypes(e.intervals).some((t) => draft.types.includes(t)))
+            .map((e) => e.priority)
+        : [],
+    [draft, events],
+  );
+
+  // The tariff this editor last published, found from the VTN rather than remembered: the newest
+  // event carrying one of the draft's signals, created in the last day. The comparison it feeds
+  // is therefore the same after a reload, on another device, or from another session.
+  const lastPublished = useMemo(() => {
+    if (!draft) return undefined;
+    return events
+      .filter((e) => {
+        const age = nowMs - Date.parse(e.createdDateTime ?? "");
+        return (
+          age >= 0 &&
+          age <= COMPARE_WITHIN_MS &&
+          eventPayloadTypes(e.intervals).some((t) => draft.types.includes(t))
+        );
+      })
+      .sort((a, b) => Date.parse(b.createdDateTime!) - Date.parse(a.createdDateTime!))[0];
+  }, [draft, events, nowMs]);
+
+  const patternStart = draft?.intervals[0] ? new Date(draft.intervals[0].start) : null;
+  const patternEnd = draft?.intervals.length
+    ? new Date(draft.intervals[draft.intervals.length - 1].end)
+    : null;
+
+  return (
+    <Stack spacing={2}>
+      {registryQuery.isError && (
+        <Alert severity="error" data-testid={`${idPrefix}-registry-error`}>
+          The signal registry could not be read from the BFF, so no signal can be edited.
+        </Alert>
+      )}
+
+      <Paper sx={{ p: 2 }}>
+        <Stack direction="row" spacing={2} alignItems="center">
+          <TextField
+            select
+            SelectProps={{ native: true }}
+            size="small"
+            label="Start from event"
+            value={loaded?.event.id ?? ""}
+            onChange={(e) => selectEvent(e.target.value)}
+            inputProps={{ "data-testid": `${idPrefix}-event-select` }}
+            sx={{ minWidth: 320 }}
+            InputLabelProps={{ shrink: true }}
+          >
+            <option value="" disabled>
+              {editable.length === 0 ? `no ${kind.id} events on the VTN` : "choose an event"}
+            </option>
+            {editable.map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.eventName} (priority {e.priority ?? "none"})
+              </option>
+            ))}
+          </TextField>
+          <Button
+            variant="outlined"
+            size="small"
+            onClick={startNew}
+            disabled={!registry}
+            data-testid={`${idPrefix}-new-draft`}
+          >
+            New {kind.id}
+          </Button>
+          {loadPattern.isError && (
+            <Alert severity="error" data-testid={`${idPrefix}-load-error`}>
+              That event could not be read as a series.
+            </Alert>
+          )}
+        </Stack>
+      </Paper>
+
+      {draft && registry && patternStart && patternEnd && (
+        <>
+          <Paper sx={{ p: 2 }} data-testid={`${idPrefix}-chart-card`}>
+            <Stack direction="row" spacing={2} alignItems="center" mb={1}>
+              <Typography variant="h6">{kind.workbenchTitle}</Typography>
+              <Typography variant="caption" color="text.secondary">
+                solid = draft, dashed = live
+              </Typography>
+            </Stack>
+            {preview.data?.truncated && (
+              <Alert severity="warning" data-testid={`${idPrefix}-preview-truncated`}>
+                Receivers expand at most {preview.data.maxLoopedIntervals} intervals, so the
+                repetition stops before the end of this window.
+              </Alert>
+            )}
+            <FleetSignalChart
+              kind={kind}
+              signals={signals.data}
+              windowMinutes={BACK_MINUTES}
+              aheadMinutes={AHEAD_MINUTES}
+              tickMinutes={TICK_MINUTES}
+              nowMs={nowMs}
+              draftBands={draftBands}
+              overlay={
+                <Customized
+                  component={DraftEditLayer}
+                  axisId={kind.axis.id}
+                  draft={draft}
+                  registry={registry}
+                  bands={draftBands}
+                  onChange={setDraft}
+                />
+              }
+            />
+            <Typography variant="subtitle2" color="text.secondary" sx={{ mt: 1 }}>
+              Fleet power
+            </Typography>
+            {history.data && (
+              <FleetPowerChart
+                history={history.data}
+                windowMinutes={BACK_MINUTES}
+                aheadMinutes={AHEAD_MINUTES}
+                tickMinutes={TICK_MINUTES}
+                nowMs={nowMs}
+                reportingVens={live.data?.fleet.contributingVens ?? 0}
+              />
+            )}
+            {publishedAt !== null && (
+              <Alert severity="success" sx={{ mt: 1 }} data-testid={`${idPrefix}-published-note`}>
+                Published at {new Date(publishedAt).toLocaleTimeString()}. The VENs pick it up at
+                their next poll and replan; the fleet power above shows the response as it arrives.
+              </Alert>
+            )}
+          </Paper>
+
+          {lastPublished?.createdDateTime && (
+            <Paper sx={{ p: 2 }} data-testid={`${idPrefix}-comparison-card`}>
+              <Typography variant="h6" gutterBottom>
+                What the fleet planned: before and after “{lastPublished.eventName}”
+              </Typography>
+              <PlanComparison
+                changedAt={lastPublished.createdDateTime}
+                eventId={lastPublished.id}
+                targets={lastPublished.targets ?? []}
+                nowMs={nowMs}
+              />
+            </Paper>
+          )}
+
+          <Paper sx={{ p: 2 }}>
+            <Stack spacing={2}>
+              <Stack direction="row" spacing={2} alignItems="flex-start">
+                <TextField
+                  size="small"
+                  label="Event name"
+                  value={draft.eventName}
+                  onChange={(e) => setDraft({ ...draft, eventName: e.target.value })}
+                  inputProps={{ "data-testid": `${idPrefix}-event-name` }}
+                />
+                <RecurrenceControl
+                  recurrence={draft.recurrence}
+                  patternStart={patternStart}
+                  patternEnd={patternEnd}
+                  dstNote={dstNote}
+                  onChange={(recurrence) => setDraft({ ...draft, recurrence })}
+                />
+              </Stack>
+
+              {issues.length > 0 && (
+                <Alert severity="warning" data-testid={`${idPrefix}-issues`}>
+                  {issues.slice(0, 3).map((i, n) => (
+                    <div key={n}>{i.message}</div>
+                  ))}
+                  {issues.length > 3 && <div>… and {issues.length - 3} more</div>}
+                </Alert>
+              )}
+
+              <OperatorToolbar draft={draft} registry={registry} onChange={setDraft} />
+
+              <TariffGrid draft={draft} registry={registry} issues={issues} onChange={setDraft} />
+
+              <Stack direction="row" spacing={1}>
+                <Button
+                  variant="contained"
+                  disabled={issues.length > 0}
+                  onClick={() => setPublishOpen(true)}
+                  data-testid={`${idPrefix}-publish-btn`}
+                >
+                  Publish…
+                </Button>
+                <Button
+                  onClick={() =>
+                    loaded ? setDraft(draftFromPattern(loaded.event, loaded.pattern, registry)) : startNew()
+                  }
+                  data-testid={`${idPrefix}-discard-btn`}
+                >
+                  Discard changes
+                </Button>
+              </Stack>
+            </Stack>
+          </Paper>
+
+          <PublishDialog
+            open={publishOpen}
+            draft={draft}
+            registry={registry}
+            replacedPriorities={replacedPriorities}
+            onClose={() => setPublishOpen(false)}
+            onPublished={() => setPublishedAt(Date.now())}
+          />
+        </>
+      )}
+    </Stack>
+  );
+}

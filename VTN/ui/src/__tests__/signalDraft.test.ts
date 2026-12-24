@@ -3,6 +3,7 @@ import {
   draftFromPattern,
   eventPayloadTypes,
   fillRange,
+  newDraft,
   pasteRows,
   setValue,
   supersedePriority,
@@ -16,6 +17,7 @@ import { buildSignalRegistry, UnknownSignalType } from "../utils/signalRegistry"
 const REGISTRY = buildSignalRegistry([
   { payloadType: "PRICE", units: "KWH", currency: "EUR" },
   { payloadType: "EXPORT_PRICE", units: "KWH", currency: "EUR" },
+  { payloadType: "IMPORT_CAPACITY_LIMIT", units: "KW", currency: null },
 ]);
 
 const MIDNIGHT = Date.parse("2026-10-18T00:00:00Z");
@@ -245,3 +247,31 @@ describe("supersedePriority", () => {
     expect(supersedePriority([0])).toBe(0);
   });
 });
+
+describe("newDraft", () => {
+  it("newDraft_is_empty_hourly_rows_from_the_start_that_do_not_repeat", () => {
+    const d = newDraft(["IMPORT_CAPACITY_LIMIT"], iso(MIDNIGHT + 17 * HOUR), 3, REGISTRY, "prog-1");
+    expect(d.intervals.map((r) => r.start)).toEqual([17, 18, 19].map((h) => iso(MIDNIGHT + h * HOUR)));
+    expect(d.intervals[2].end).toBe(iso(MIDNIGHT + 20 * HOUR));
+    expect(d.intervals.every((r) => r.values.IMPORT_CAPACITY_LIMIT === null)).toBe(true);
+    expect(d.recurrence).toEqual({ kind: "once" });
+    expect(validateDraft(d, REGISTRY).some((i) => i.code === "value")).toBe(true);
+  });
+
+  it("newDraft_refuses_a_type_the_editor_cannot_declare", () => {
+    expect(() => newDraft(["GHG"], iso(MIDNIGHT), 1, REGISTRY)).toThrow(UnknownSignalType);
+  });
+
+  it("toEventInput_writes_kW_descriptors_for_a_capacity_limit", () => {
+    let d = newDraft(["IMPORT_CAPACITY_LIMIT"], iso(MIDNIGHT + 17 * HOUR), 3, REGISTRY, "prog-1");
+    d = fillRange({ ...d, eventName: "evening cap" }, "IMPORT_CAPACITY_LIMIT", 0, 2, 30);
+    const out = toEventInput(d, REGISTRY, []);
+    expect(out.payloadDescriptors).toEqual([{ payloadType: "IMPORT_CAPACITY_LIMIT", units: "KW" }]);
+    expect((out.intervals ?? []).map((i) => (i as { payloads: unknown[] }).payloads[0])).toEqual([
+      { type: "IMPORT_CAPACITY_LIMIT", values: [30] },
+      { type: "IMPORT_CAPACITY_LIMIT", values: [30] },
+      { type: "IMPORT_CAPACITY_LIMIT", values: [30] },
+    ]);
+  });
+});
+

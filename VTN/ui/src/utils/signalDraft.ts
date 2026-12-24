@@ -30,15 +30,23 @@ export interface DraftInterval {
   values: Record<string, number | null>;
 }
 
-export interface SignalDraft {
+/**
+ * What every input mode edits: a pattern of intervals with one value column per key, and how it
+ * repeats. A signal draft is one (its keys are payload types); the steering target is another
+ * (one local column, never repeating). The edit functions below take any of them.
+ */
+export interface EditableSeries {
+  /** The value columns this series carries, in column order. */
+  types: string[];
+  intervals: DraftInterval[];
+  recurrence: Recurrence;
+}
+
+export interface SignalDraft extends EditableSeries {
   sourceEventID?: string;
   programID: string;
   eventName: string;
   targets: string[];
-  /** The payload types this draft carries, in column order. */
-  types: string[];
-  intervals: DraftInterval[];
-  recurrence: Recurrence;
 }
 
 export type { PatternInterval };
@@ -128,27 +136,60 @@ export function draftFromPattern(
   };
 }
 
-function withRow(draft: SignalDraft, row: number, change: (r: DraftInterval) => DraftInterval) {
+/**
+ * An empty draft of `rows` intervals for `types`, each `lookupSignal(...).intervalMinutes` long and
+ * starting at `startIso`: the start for a signal no event carries yet (a first capacity limit).
+ * It does not repeat. The cells are empty, so validation names them until they are filled.
+ */
+export function newDraft(
+  types: string[],
+  startIso: string,
+  rows: number,
+  registry: SignalRegistry,
+  programID = "",
+): SignalDraft {
+  const minutes = Math.min(...types.map((t) => lookupSignal(registry, t).intervalMinutes));
+  const start = ms(startIso);
+  const length = minutes * 60_000;
+  return {
+    programID,
+    eventName: "",
+    targets: [],
+    types: [...types],
+    recurrence: { kind: "once" },
+    intervals: Array.from({ length: rows }, (_, i) => ({
+      start: new Date(start + i * length).toISOString(),
+      end: new Date(start + (i + 1) * length).toISOString(),
+      values: Object.fromEntries(types.map((t) => [t, null])),
+    })),
+  };
+}
+
+function withRow<S extends EditableSeries>(
+  draft: S,
+  row: number,
+  change: (r: DraftInterval) => DraftInterval,
+): S {
   return { ...draft, intervals: draft.intervals.map((r, i) => (i === row ? change(r) : r)) };
 }
 
-export function setValue(
-  draft: SignalDraft,
+export function setValue<S extends EditableSeries>(
+  draft: S,
   row: number,
   type: string,
   value: number | null,
-): SignalDraft {
+): S {
   return withRow(draft, row, (r) => ({ ...r, values: { ...r.values, [type]: value } }));
 }
 
 /** Sets `type` to `value` on rows `fromRow..toRow`, inclusive — fill-down and "set selection". */
-export function fillRange(
-  draft: SignalDraft,
+export function fillRange<S extends EditableSeries>(
+  draft: S,
   type: string,
   fromRow: number,
   toRow: number,
   value: number | null,
-): SignalDraft {
+): S {
   return {
     ...draft,
     intervals: draft.intervals.map((r, i) =>
@@ -174,12 +215,12 @@ function parseCell(token: string): number | null {
  * needs rows to be added first. A token that is not a number becomes an empty
  * cell, which validation then names.
  */
-export function pasteRows(
-  draft: SignalDraft,
+export function pasteRows<S extends EditableSeries>(
+  draft: S,
   startRow: number,
   startTypeIndex: number,
   text: string,
-): SignalDraft {
+): S {
   const lines = text.split(/\r?\n/);
   while (lines.length > 0 && lines[lines.length - 1].trim() === "") lines.pop();
 

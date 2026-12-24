@@ -16,24 +16,25 @@
 
 ## 2. One editable step series (D2)
 
-- [ ] 2.1 Generalise `chartEdit.ts`, `DraftEditLayer` and `TariffGrid` to `EditableSeries` (intervals + one
-  column + entry), with the signal draft as one caller. Port the existing unit tests unchanged in meaning, and
+- [x] 2.1 Generalise `chartEdit.ts`, `DraftEditLayer` and the edit functions of `signalDraft.ts` to
+  `EditableSeries` with `SeriesEntry` facts, with the signal draft as one caller (`TariffGrid` stays the
+  signal grid: the target is edited by drag and up/down, not a grid). Port the existing unit tests unchanged in meaning, and
   add `setValue_on_a_local_entry_snaps_to_its_step`. Verify: `npm test`, and the Tariff page behaves as
   before (`tariff_editor.feature` unchanged).
-- [ ] 2.2 Add per-hour up and down controls as an input mode on `EditableSeries`, with unit tests
+- [x] 2.2 Add per-hour up and down controls as an input mode on `EditableSeries`, with unit tests
   `stepUp_raises_one_hour_by_the_step` and `stepDown_stops_at_min`.
-- [ ] 2.3 Add IMPORT_/EXPORT_CAPACITY_LIMIT to `EDITOR_FACTS` (D4). Test
+- [x] 2.3 Add IMPORT_/EXPORT_CAPACITY_LIMIT to `EDITOR_FACTS` (D4). Test
   `buildSignalRegistry_includes_capacity_limits_with_wire_units`. Verify: a draft with a limit previews and
   `toEventInput` writes kW descriptors (unit test).
 
 ## 3. Shared workbench and objective components (D1, D5)
 
-- [ ] 3.1 Extract `SignalWorkbench` from `pages/Tariff.tsx`. The Tariff page renders it with no visible
+- [x] 3.1 Extract `SignalWorkbench` from `pages/Tariff.tsx`. The Tariff page renders it with no visible
   change. Verify: `npm test`, `npx eslint src`, and `python ci/audits/audit_duplication.py` shows no new
   cluster.
-- [ ] 3.2 BFF: `PUT /api/fleet/objective` accepts `vens`. Tests `fleet_targets_limits_to_the_listed_vens` and
+- [x] 3.2 BFF: `PUT /api/fleet/objective` accepts `vens`. Tests `fleet_targets_limits_to_the_listed_vens` and
   `fleet_targets_reports_a_listed_ven_without_the_objective_as_skipped`.
-- [ ] 3.3 Extract `ObjectiveControl` (one VEN, ticked group, all) from `pages/Fleet.tsx`. The Fleet page
+- [x] 3.3 Extract `ObjectiveControl` (one VEN, ticked group, all) from `pages/Fleet.tsx`. The Fleet page
   renders it. Unit tests for group selection. Verify: `fleet_objective_control.feature` unchanged and green in
   CI.
 

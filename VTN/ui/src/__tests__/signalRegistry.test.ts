@@ -4,8 +4,10 @@ import { buildSignalRegistry, lookupSignal, UnknownSignalType } from "../utils/s
 const WIRE_ROWS = [
   { payloadType: "PRICE", units: "KWH", currency: "EUR" },
   { payloadType: "EXPORT_PRICE", units: "KWH", currency: "EUR" },
-  // A type the lab reads on the wire but this editor has no declaration for.
   { payloadType: "IMPORT_CAPACITY_LIMIT", units: "KW", currency: null },
+  { payloadType: "EXPORT_CAPACITY_LIMIT", units: "KW", currency: null },
+  // A type the lab reads on the wire but this editor has no declaration for.
+  { payloadType: "GHG", units: "GHG", currency: null },
 ];
 
 describe("buildSignalRegistry", () => {
@@ -16,8 +18,13 @@ describe("buildSignalRegistry", () => {
     expect(registry.EXPORT_PRICE).toMatchObject({ units: "KWH", currency: "EUR" });
   });
 
+  it("buildSignalRegistry_includes_capacity_limits_with_wire_units", () => {
+    expect(registry.IMPORT_CAPACITY_LIMIT).toMatchObject({ units: "KW", unitLabel: "kW", step: 1, min: 0 });
+    expect(registry.EXPORT_CAPACITY_LIMIT).toMatchObject({ units: "KW", label: "Export limit" });
+  });
+
   it("does not register a type the editor has no declaration for", () => {
-    expect(registry.IMPORT_CAPACITY_LIMIT).toBeUndefined();
+    expect(registry.GHG).toBeUndefined();
   });
 
   it("does not invent an entry for a type the BFF did not declare", () => {

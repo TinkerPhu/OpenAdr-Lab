@@ -148,6 +148,22 @@ async fn a_fleet_switch_is_accepted_and_names_the_vens_it_skips() {
     assert_eq!(body["spacingSeconds"], 0);
 }
 
+/// A group switch goes only to the listed VENs, spaced like a fleet switch.
+#[tokio::test]
+async fn a_group_switch_goes_only_to_the_listed_vens() {
+    let (ctx, _) = ctx_with_broker().await;
+    let (status, body) = send(
+        ctx,
+        Method::PUT,
+        "/api/fleet/objective",
+        Some(json!({"objective": "opportunistic", "vens": ["ven-2"]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert_eq!(body["vens"], json!(["ven-2"]));
+    assert_eq!(body["skipped"], json!([]));
+}
+
 /// A VEN that has said nothing about its power is listed with a null, not a zero, and the fleet
 /// sum says how many VENs it is over.
 #[tokio::test]

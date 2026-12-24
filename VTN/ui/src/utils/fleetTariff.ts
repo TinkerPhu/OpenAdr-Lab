@@ -11,22 +11,22 @@ import { mergeTimestampedSeries, clipRowsToWindow, locfFillKeys } from "@lab/ui/
 import type { NamedSample, TimestampedRow } from "@lab/ui/mergeSeries";
 import type { FleetSignals, SignalBand } from "../api/types";
 import { compareVenNames } from "./venOrder";
+import { TARIFF_KIND, type SignalKind } from "./signalKinds";
 
 /** Series keys, which are also the legend labels. */
-export const IMPORT_KEY = "Import tariff";
-export const EXPORT_KEY = "Export tariff";
+export const [IMPORT_KEY, EXPORT_KEY] = TARIFF_KIND.liveKeys;
 /** The signal workbench's unpublished draft, drawn beside the live tariff. */
-export const DRAFT_IMPORT_KEY = "Import tariff (draft)";
-export const DRAFT_EXPORT_KEY = "Export tariff (draft)";
+export const [DRAFT_IMPORT_KEY, DRAFT_EXPORT_KEY] = TARIFF_KIND.draftKeys;
 
-const PRICE_TYPES = new Set(["PRICE", "EXPORT_PRICE"]);
-
-/** The price bands out of a VEN's mixed signal list, oldest first. */
-export function priceBands(bands: SignalBand[]): SignalBand[] {
+/** The bands of one signal kind out of a VEN's mixed signal list, oldest first. */
+export function kindBands(bands: SignalBand[], kind: SignalKind = TARIFF_KIND): SignalBand[] {
   return bands
-    .filter((b) => PRICE_TYPES.has(b.payloadType) && b.value !== null)
+    .filter((b) => kind.types.includes(b.payloadType) && b.value !== null)
     .sort((a, b) => Date.parse(a.from) - Date.parse(b.from));
 }
+
+/** The price bands out of a VEN's mixed signal list, oldest first. */
+export const priceBands = (bands: SignalBand[]) => kindBands(bands, TARIFF_KIND);
 
 /**
  * What a VEN was told about price, as one comparable string.
@@ -77,19 +77,27 @@ export function shortNames(names: (string | null)[]): (string | null)[] {
   return names.map((n) => (n === null ? null : n.slice(cut) || n));
 }
 
-/** The PRICE band's event name in force at `atMs`, else the first PRICE band's: one name per group. */
-function winningEventName(bands: SignalBand[], atMs: number): string | null {
-  const prices = bands.filter((b) => b.payloadType === "PRICE");
+/** The import band's event name in force at `atMs`, else the first import band's: one name per group. */
+function winningEventName(bands: SignalBand[], atMs: number, importType: string): string | null {
+  const prices = bands.filter((b) => b.payloadType === importType);
   const inForce = prices.find((b) => Date.parse(b.from) <= atMs && atMs < Date.parse(b.to));
   return (inForce ?? prices[0])?.eventName ?? null;
 }
 
 const venCount = (n: number) => `${n} VEN${n === 1 ? "" : "s"}`;
 
-export function tariffGroups(signals: FleetSignals | undefined, nowMs: number): TariffGroups {
+/**
+ * The VENs grouped by identical bands of one signal kind (a tariff by default; a limit for the
+ * limits workbench). VENs with none of the kind's bands are listed apart.
+ */
+export function tariffGroups(
+  signals: FleetSignals | undefined,
+  nowMs: number,
+  kind: SignalKind = TARIFF_KIND,
+): TariffGroups {
   const vens = signals?.vens ?? [];
   const priced = vens
-    .map((v) => ({ venName: v.venName, bands: priceBands(v.bands) }))
+    .map((v) => ({ venName: v.venName, bands: kindBands(v.bands, kind) }))
     .filter((v) => v.bands.length > 0);
 
   const byTariff = new Map<string, { venName: string; bands: SignalBand[] }[]>();
@@ -106,11 +114,11 @@ export function tariffGroups(signals: FleetSignals | undefined, nowMs: number): 
     }))
     .sort((a, b) => b.vens.length - a.vens.length || compareVenNames(a.vens[0], b.vens[0]));
 
-  const eventNames = raw.map((g) => winningEventName(g.bands, nowMs));
+  const eventNames = raw.map((g) => winningEventName(g.bands, nowMs, kind.types[0]));
   const short = shortNames(eventNames);
   const seen = new Map<string, number>();
   const groups = raw.map((g, i): TariffGroup => {
-    const base = `${short[i] ?? "tariff"} · ${venCount(g.vens.length)}`;
+    const base = `${short[i] ?? kind.id} · ${venCount(g.vens.length)}`;
     const n = (seen.get(base) ?? 0) + 1;
     seen.set(base, n);
     return {
@@ -173,22 +181,49 @@ export function tariffLineRows(lines: TariffLine[], tMin: number, tMax: number):
   return clipRowsToWindow(filled, tMin, tMax);
 }
 
-/** The workbench's rows: one live import/export pair and an unpublished draft beside it. */
+/**
+ * Lines whose value holds only inside its band (a limit): every band edge in the window is a row,
+ * and each line reads the band in force at that row's time, or null where none is. Nothing is
+ * carried past a band's end, because an expired limit is no limit.
+ */
+export function bandLineRows(lines: TariffLine[], tMin: number, tMax: number): TimestampedRow[] {
+  const edges = new Set<number>([tMin, tMax]);
+  for (const line of lines) {
+    for (const b of line.bands) {
+      for (const t of [Date.parse(b.from), Date.parse(b.to)]) if (t > tMin && t < tMax) edges.add(t);
+    }
+  }
+  if (lines.every((l) => l.bands.length === 0)) return [];
+  return [...edges]
+    .sort((a, b) => a - b)
+    .map((ts) => ({
+      ts,
+      values: Object.fromEntries(
+        lines.map((line) => {
+          const band = line.bands.find((b) => Date.parse(b.from) <= ts && ts < Date.parse(b.to));
+          return [line.key, band?.value ?? null];
+        }),
+      ),
+    }));
+}
+
+/** The workbench's rows: one live import/export pair of a kind and an unpublished draft beside it. */
 export function tariffRows(
   bands: SignalBand[],
   tMin: number,
   tMax: number,
   draftBands: SignalBand[] = [],
+  kind: SignalKind = TARIFF_KIND,
 ): TimestampedRow[] {
   const of = (bs: SignalBand[], payloadType: string) => bs.filter((b) => b.payloadType === payloadType);
-  return tariffLineRows(
-    [
-      { key: IMPORT_KEY, bands: of(bands, "PRICE") },
-      { key: EXPORT_KEY, bands: of(bands, "EXPORT_PRICE") },
-      { key: DRAFT_IMPORT_KEY, bands: of(draftBands, "PRICE") },
-      { key: DRAFT_EXPORT_KEY, bands: of(draftBands, "EXPORT_PRICE") },
-    ],
-    tMin,
-    tMax,
-  );
+  const [importType, exportType] = kind.types;
+  const lines = [
+    { key: kind.liveKeys[0], bands: of(bands, importType) },
+    { key: kind.liveKeys[1], bands: of(bands, exportType) },
+    { key: kind.draftKeys[0], bands: of(draftBands, importType) },
+    { key: kind.draftKeys[1], bands: of(draftBands, exportType) },
+  ];
+  return kind.holds === "until-next"
+    ? tariffLineRows(lines, tMin, tMax)
+    : bandLineRows(lines, tMin, tMax);
 }

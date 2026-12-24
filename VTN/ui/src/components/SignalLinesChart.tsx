@@ -1,7 +1,6 @@
 import { useMemo, type ReactElement } from "react";
 import { TimeSeriesChart } from "@lab/ui/TimeSeriesChart";
 import type { TimeSeriesSeriesSpec } from "@lab/ui/TimeSeriesChart";
-import { tightSpanDomain, MIN_TARIFF_SPAN_EUR_KWH } from "@lab/ui/axisDomain";
 import { CELL_CHART_HEIGHT } from "@lab/ui/chartLayout";
 import { renderDayNightShading } from "@lab/ui/DayNightShading";
 import type { TimestampedRow } from "@lab/ui/mergeSeries";
@@ -12,20 +11,21 @@ import {
   FLEET_TICK_INTERVAL,
 } from "./fleetChartWindow";
 import { LAB_LOCATION } from "../utils/labLocation";
+import { TARIFF_AXIS, TARIFF_AXIS_ID, type SignalAxis } from "../utils/signalKinds";
 
-/** The tariff y axis; an overlay (the workbench's drag layer) reads its scale by this id. */
-export const TARIFF_AXIS_ID = "tariff";
+export { TARIFF_AXIS_ID };
 
 /** Twice the standard cell height, as asked for — deliberately the literal 2x
  *  rather than the existing CELL_CHART_HEIGHT_TALL, which is 2.5x. */
 export const TARIFF_CHART_HEIGHT = CELL_CHART_HEIGHT * 2;
 
 /**
- * The one tariff chart: price lines over time on the fleet's shared window, ticks, day/night
- * shading and price axis. The workbench's live-plus-draft chart and the Fleet page's per-group
- * import and export charts differ only in which lines they hand it.
+ * The one signal chart: signal lines over time on the fleet's shared window, ticks, day/night
+ * shading and one value axis (the tariff's unless told otherwise). The workbench's live-plus-draft
+ * charts (tariff and limits) and the Fleet page's per-group tariff charts differ only in which
+ * lines and which axis they hand it.
  */
-export function TariffLinesChart({
+export function SignalLinesChart({
   rows,
   series,
   windowMinutes,
@@ -34,6 +34,7 @@ export function TariffLinesChart({
   aheadMinutes = 0,
   overlay,
   testId,
+  axis = TARIFF_AXIS,
 }: {
   rows: TimestampedRow[];
   series: TimeSeriesSeriesSpec[];
@@ -47,6 +48,8 @@ export function TariffLinesChart({
   /** Painted over the plot (recharts `<Customized>`): the workbench's pointer-editing layer. */
   overlay?: ReactElement;
   testId: string;
+  /** The value axis; the tariff's by default. */
+  axis?: SignalAxis;
 }) {
   const { tMin, tMax } = fleetChartWindow(nowMs, windowMinutes, aheadMinutes);
   const ticks = fleetChartTicks(tMin, tMax, tickMinutes);
@@ -55,13 +58,13 @@ export function TariffLinesChart({
   // render otherwise, and this component re-renders on each poll.
   const dayNight = useMemo(
     () =>
-      renderDayNightShading(TARIFF_AXIS_ID, {
+      renderDayNightShading(axis.id, {
         tMin,
         tMax,
         latitudeDeg: LAB_LOCATION.latitudeDeg,
         longitudeDeg: LAB_LOCATION.longitudeDeg,
       }),
-    [tMin, tMax],
+    [tMin, tMax, axis.id],
   );
   const values = useMemo(() => rows.flatMap((row) => Object.values(row.values ?? {})), [rows]);
 
@@ -72,21 +75,15 @@ export function TariffLinesChart({
       tMax={tMax}
       axes={[
         {
-          id: TARIFF_AXIS_ID,
-          unit: " €/kWh",
+          id: axis.id,
+          unit: axis.unit,
           width: FLEET_AXIS_WIDTH,
-          // tightSpanDomain, never minSpanDomain: a tariff is strictly
-          // positive with no meaningful zero, and anchoring the axis at 0
-          // squashes a 0.20–0.40 band into the top of the chart.
-          //
-          // No autoScale either — every line is the same quantity on one
-          // axis, so there is no outlier for a toggle to reveal.
-          domain: tightSpanDomain(values, MIN_TARIFF_SPAN_EUR_KWH),
+          domain: axis.domain(values),
         },
       ]}
       series={series}
       nowMs={nowMs}
-      referenceAxisId={TARIFF_AXIS_ID}
+      referenceAxisId={axis.id}
       backgroundAreas={dayNight}
       extraReferenceAreas={overlay ? [overlay] : undefined}
       xAxisTicks={ticks}

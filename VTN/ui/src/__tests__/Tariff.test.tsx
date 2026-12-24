@@ -1,15 +1,21 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { TariffPage } from "../pages/Tariff";
+import { SignalWorkbench } from "../components/SignalWorkbench";
+import { LIMIT_KIND } from "../utils/signalKinds";
 import { buildSignalRegistry } from "../utils/signalRegistry";
 import type { PatternInterval } from "../api/types";
 
 const MIDNIGHT = Date.parse("2026-10-18T00:00:00Z");
 const HOUR = 3_600_000;
 
+// The registry the BFF serves: prices and the capacity limits, so the kind is what keeps a limit
+// event off the Tariff page.
 const REGISTRY = buildSignalRegistry([
   { payloadType: "PRICE", units: "KWH", currency: "EUR" },
   { payloadType: "EXPORT_PRICE", units: "KWH", currency: "EUR" },
+  { payloadType: "IMPORT_CAPACITY_LIMIT", units: "KW", currency: null },
+  { payloadType: "EXPORT_CAPACITY_LIMIT", units: "KW", currency: null },
 ]);
 
 const SEED_EVENT = {
@@ -50,6 +56,7 @@ const previewArgs: unknown[] = [];
 vi.mock("../api/hooks", () => ({
   useSignalRegistry: () => ({ data: REGISTRY, isError: false }),
   useEvents: () => ({ data: eventsData }),
+  usePrograms: () => ({ data: [{ id: "prog-1", programName: "lab", createdDateTime: null }] }),
   useEventPattern: () => ({ mutate: loadMock, isError: false }),
   useSignalPreview: (event: unknown) => {
     previewArgs.push(event);
@@ -79,9 +86,9 @@ vi.mock("../api/hooks", () => ({
 }));
 
 const chartProps: Record<string, unknown>[] = [];
-vi.mock("../components/FleetTariffChart", () => ({
+vi.mock("../components/FleetSignalChart", () => ({
   TARIFF_AXIS_ID: "tariff",
-  FleetTariffChart: (props: Record<string, unknown>) => {
+  FleetSignalChart: (props: Record<string, unknown>) => {
     chartProps.push(props);
     return <div data-testid="tariff-chart-stub" />;
   },
@@ -217,3 +224,30 @@ describe("TariffPage", () => {
     expect(await screen.findByTestId("tariff-published-note")).toHaveTextContent("Published at");
   });
 });
+
+describe("SignalWorkbench for the site limits", () => {
+  beforeEach(() => {
+    eventsData = [SEED_EVENT, OTHER_EVENT];
+    chartProps.length = 0;
+  });
+
+  it("offers only limit events, and says which kind it edits", () => {
+    render(<SignalWorkbench kind={LIMIT_KIND} idPrefix="limits" />);
+    const options = Array.from(
+      screen.getByTestId("limits-event-select").querySelectorAll("option"),
+    ).map((o) => o.textContent);
+    expect(options.some((t) => t?.includes("cap"))).toBe(true);
+    expect(options.some((t) => t?.includes("tou-pricing-day-ahead"))).toBe(false);
+  });
+
+  it("starts a new limit as 24 empty hourly rows in the first program, drawn on the limit chart", async () => {
+    render(<SignalWorkbench kind={LIMIT_KIND} idPrefix="limits" />);
+    fireEvent.click(screen.getByTestId("limits-new-draft"));
+    await waitFor(() => expect(screen.getAllByTestId(/^cell-IMPORT_CAPACITY_LIMIT-/)).toHaveLength(24));
+    expect(screen.getAllByTestId(/^cell-EXPORT_CAPACITY_LIMIT-/)).toHaveLength(24);
+    expect(screen.getByTestId("limits-publish-btn")).toBeDisabled();
+    const last = chartProps[chartProps.length - 1];
+    expect(last.kind).toBe(LIMIT_KIND);
+  });
+});
+

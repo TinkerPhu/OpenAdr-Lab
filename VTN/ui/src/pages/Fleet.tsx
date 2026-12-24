@@ -6,7 +6,7 @@ import {
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import {
-  useFleetHistory, useFleetPlan, useFleetPower, useFleetSignals, useSetFleetObjective,
+  useFleetHistory, useFleetPlan, useFleetPower, useFleetSignals,
   useSetVenObjective, useVenPlan,
 } from "../api/hooks";
 import type { FleetVenLive } from "../api/types";
@@ -16,7 +16,7 @@ import { ServiceDelivered } from "../components/ServiceDelivered";
 import { FleetPowerChart } from "../components/FleetPowerChart";
 import { VenPlanChart } from "../components/VenPlanChart";
 import {
-  fleetObjectiveChoices, latestObjectiveSwitch, objectiveCounts, objectiveMix, sourceLabel,
+  latestObjectiveSwitch, objectiveCounts, objectiveMix, sourceLabel,
 } from "../utils/fleetObjective";
 import { FleetTariffGroupsChart } from "../components/FleetTariffGroupsChart";
 import { FleetReactions } from "../components/FleetReactions";
@@ -24,6 +24,7 @@ import { formatAge } from "../utils/relativeTime";
 import { formatKwOrDash } from "@lab/ui/unitFormat";
 import { byVenName } from "../utils/venOrder";
 import { WindowSelect } from "../components/WindowSelect";
+import { ObjectiveControl } from "../components/ObjectiveControl";
 
 /**
  * Windows an operator actually asks for, each with a bucket width that keeps
@@ -112,49 +113,6 @@ function VenPlanRow({ venName, nowMs }: { venName: string; nowMs: number }) {
     );
   }
   return plan.data ? <VenPlanChart plan={plan.data} nowMs={nowMs} /> : null;
-}
-
-/** Switch every VEN to one objective, one VEN at a time, or release them all. */
-function FleetObjectiveControl({ vens }: { vens: FleetVenLive[] }) {
-  const setFleet = useSetFleetObjective();
-  const [choice, setChoice] = useState("");
-  const choices = fleetObjectiveChoices(vens);
-  return (
-    <Stack direction="row" spacing={1} alignItems="center" mb={1} data-testid="fleet-objective-control">
-      <TextField
-        select
-        size="small"
-        label="Fleet objective"
-        value={choice}
-        onChange={(e) => setChoice(e.target.value)}
-        inputProps={{ "data-testid": "fleet-objective-select" }}
-        sx={{ minWidth: 180 }}
-      >
-        {choices.map((o) => (
-          <MenuItem key={o} value={o}>
-            {o}
-          </MenuItem>
-        ))}
-      </TextField>
-      <Button
-        variant="contained"
-        size="small"
-        disabled={!choice}
-        onClick={() => setFleet.mutate(choice)}
-        data-testid="fleet-objective-apply"
-      >
-        Apply to all
-      </Button>
-      <Button size="small" onClick={() => setFleet.mutate(null)} data-testid="fleet-objective-release">
-        Release all
-      </Button>
-      {setFleet.isError && (
-        <Typography variant="caption" color="error">
-          {(setFleet.error as Error).message}
-        </Typography>
-      )}
-    </Stack>
-  );
 }
 
 export function FleetPage() {
@@ -291,7 +249,7 @@ export function FleetPage() {
 
       <Paper sx={{ p: 2 }} data-testid="fleet-vens-card">
         <Typography variant="h6">VENs</Typography>
-        <FleetObjectiveControl vens={live.data?.vens ?? []} />
+        <ObjectiveControl vens={live.data?.vens ?? []} />
         <Table size="small">
           <TableHead>
             <TableRow>

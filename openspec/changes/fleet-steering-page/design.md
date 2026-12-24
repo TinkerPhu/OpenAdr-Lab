@@ -56,7 +56,7 @@ See proposal.md for why. What exists and shapes the approach:
 
 ### D1 Steering page composed from shared components
 The Tariff page's workbench (event choice, chart with draft overlay, grid, operators, publish) becomes a
-component, `SignalWorkbench`. The Fleet page's objective controls become `ObjectiveControl`, which takes a
+component, `SignalWorkbench`, for one signal kind (D4). The Fleet page's objective controls become `ObjectiveControl`, which takes a
 list of VEN names, so it serves one VEN, a ticked group and all. Tariff and Fleet then render these components,
 and Steering renders them beside the target and advisor panels.
 - *Alternative:* a Steering page with its own copies, or replacing the Tariff page. Rejected: the first is
@@ -81,9 +81,21 @@ or 10 kW, no wire facts), because it is never sent to a VEN.
 - **Readers:** the page and the advisor both read this one function, `steering::gap`.
 - **A new target starts from** `gap`'s planned column, so it starts as the current plan.
 
-### D4 Capacity limits in the editor
+### D4 Capacity limits in the editor: a second signal kind
 `EDITOR_FACTS` gains IMPORT_CAPACITY_LIMIT and EXPORT_CAPACITY_LIMIT: step 1 kW, min 0, max 1000, 60-minute
 grid. Units come from the wire as for prices, so the descriptors are right by construction.
+
+A limit cannot be drawn on the tariff's axis, and unlike a price it ends with its interval. So the two are
+declared as data in `utils/signalKinds.ts` (`TARIFF_KIND`, `LIMIT_KIND`):
+- payload types;
+- line labels and colours;
+- axis;
+- how a value holds: `until-next` or `within-band`.
+
+The chart (`FleetSignalChart`, `SignalLinesChart`), the VEN grouping (`tariffGroups`) and the rows
+(`tariffRows`: `tariffLineRows` or `bandLineRows`) take a kind and never branch on which one it is.
+`SignalWorkbench` takes a kind, lists only that kind's events, and can start a new empty draft
+(`newDraft`), since a first limit has no event to start from.
 
 ### D5 Objective groups
 `PUT /api/fleet/objective` takes an optional `vens` list. `fleet_command::fleet_targets` filters the fleet

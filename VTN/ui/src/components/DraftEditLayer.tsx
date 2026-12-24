@@ -1,8 +1,8 @@
 import { useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { SignalBand } from "../api/types";
 import { moveBoundary, patternIndexOfBand, snapValue } from "../utils/chartEdit";
-import { setValue, type SignalDraft } from "../utils/signalDraft";
-import type { SignalRegistry } from "../utils/signalRegistry";
+import { setValue, type EditableSeries } from "../utils/signalDraft";
+import type { SeriesEntries } from "../utils/signalRegistry";
 
 /** What recharts hands a `<Customized>` component; only the scales and plot area are used. */
 type Scale = ((v: number) => number) & { invert: (p: number) => number };
@@ -13,14 +13,18 @@ export interface ChartGeometry {
 }
 
 /** The geometry is injected by recharts when it renders the layer, so it is absent from the caller's props. */
-export interface DraftEditLayerProps extends Partial<ChartGeometry> {
-  /** The y axis the draft is drawn against. */
+export interface DraftEditLayerProps<S extends EditableSeries = EditableSeries>
+  extends Partial<ChartGeometry> {
+  /** The y axis the series is drawn against. */
   axisId: string;
-  draft: SignalDraft;
-  registry: SignalRegistry;
-  /** The previewed draft, as the BFF resolved it: one band per drawn interval, repetitions included. */
-  bands: SignalBand[];
-  onChange: (draft: SignalDraft) => void;
+  /** Any editable series: a signal draft, or the steering target. */
+  draft: S;
+  /** The entry of each column the series carries (the signal registry for a draft). */
+  registry: SeriesEntries;
+  /** The series as drawn: one band per drawn interval, repetitions included (for a draft, the
+   *  BFF's preview). */
+  bands: Pick<SignalBand, "payloadType" | "from" | "to" | "value">[];
+  onChange: (draft: S) => void;
 }
 
 /** A pointer position in the chart's own svg coordinates, which is what its scales speak. */
@@ -49,7 +53,7 @@ const decimalsOf = (step: number) => (String(step).split(".")[1] ?? "").length;
  * tariff changes the day, and all repetitions move with it. The edit itself is `setValue` /
  * `moveBoundary`, the same functions the grid and the operators use.
  */
-export function DraftEditLayer(props: DraftEditLayerProps) {
+export function DraftEditLayer<S extends EditableSeries>(props: DraftEditLayerProps<S>) {
   const { xAxisMap, yAxisMap, offset, axisId, draft, registry, bands, onChange } = props;
   const [active, setActive] = useState<{ id: string; label: string; x: number; y: number } | null>(
     null,

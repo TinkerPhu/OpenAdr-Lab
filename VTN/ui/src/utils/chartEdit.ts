@@ -5,15 +5,15 @@
  * into a value or an instant (with the scale it already has); everything after that, snapping,
  * which pattern interval a drawn band is, moving a boundary, is here.
  */
-import type { SignalDraft } from "./signalDraft";
-import type { SignalRegistryEntry } from "./signalRegistry";
+import { setValue, type EditableSeries } from "./signalDraft";
+import type { SeriesEntry } from "./signalRegistry";
 
 const MINUTE_MS = 60_000;
 
 const decimalsOf = (step: number) => (String(step).split(".")[1] ?? "").length;
 
 /** `raw` on the signal's step, inside its range. */
-export function snapValue(raw: number, entry: Pick<SignalRegistryEntry, "step" | "min" | "max">): number {
+export function snapValue(raw: number, entry: Pick<SeriesEntry, "step" | "min" | "max">): number {
   const clamped = Math.min(entry.max, Math.max(entry.min, raw));
   return Number((Math.round(clamped / entry.step) * entry.step).toFixed(decimalsOf(entry.step)));
 }
@@ -24,7 +24,7 @@ export function snapTimeMs(ms: number, gridMinutes: number): number {
   return Math.round(ms / grid) * grid;
 }
 
-const isRepeating = (d: SignalDraft) => d.recurrence.kind === "forever" || d.recurrence.kind === "span";
+const isRepeating = (d: EditableSeries) => d.recurrence.kind === "forever" || d.recurrence.kind === "span";
 
 /**
  * Which row of the draft's pattern a band drawn at `bandStartMs` is.
@@ -33,7 +33,7 @@ const isRepeating = (d: SignalDraft) => d.recurrence.kind === "forever" || d.rec
  * the single row it stands for. A series that does not repeat has only its own times; a band
  * outside them belongs to no row (null).
  */
-export function patternIndexOfBand(draft: SignalDraft, bandStartMs: number): number | null {
+export function patternIndexOfBand(draft: EditableSeries, bandStartMs: number): number | null {
   const first = draft.intervals[0];
   const last = draft.intervals[draft.intervals.length - 1];
   if (!first || !last) return null;
@@ -58,12 +58,12 @@ export function patternIndexOfBand(draft: SignalDraft, bandStartMs: number): num
  * no length or turn it round, and for the first start and last end, which would change the period a
  * repeating series shifts by.
  */
-export function moveBoundary(
-  draft: SignalDraft,
+export function moveBoundary<S extends EditableSeries>(
+  draft: S,
   after: number,
   newMs: number,
   gridMinutes: number,
-): SignalDraft {
+): S {
   const left = draft.intervals[after];
   const right = draft.intervals[after + 1];
   if (!left || !right) return draft;
@@ -78,4 +78,21 @@ export function moveBoundary(
       i === after ? { ...r, end: iso } : i === after + 1 ? { ...r, start: iso } : r,
     ),
   };
+}
+
+/**
+ * One press of a row's up (`+1`) or down (`-1`) control: the value moves by the column's step,
+ * snapped and kept inside its range. An empty cell starts from the column's minimum.
+ */
+export function stepValue<S extends EditableSeries>(
+  draft: S,
+  row: number,
+  type: string,
+  direction: 1 | -1,
+  entry: Pick<SeriesEntry, "step" | "min" | "max">,
+): S {
+  const current = draft.intervals[row]?.values[type];
+  if (current === undefined) return draft;
+  const from = current ?? entry.min;
+  return setValue(draft, row, type, snapValue(from + direction * entry.step, entry));
 }

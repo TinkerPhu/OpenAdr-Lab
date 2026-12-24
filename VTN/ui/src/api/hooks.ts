@@ -79,12 +79,13 @@ export function useSetVenObjective() {
   });
 }
 
-/** Command the whole fleet's objective (`null` releases every VEN). */
+/** Command the fleet's objective, or a group's (`vens`); `null` releases them. */
 export function useSetFleetObjective() {
   const { api } = useBffContext();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (objective: string | null) => api.setFleetObjective(objective),
+    mutationFn: ({ objective, vens = [] }: { objective: string | null; vens?: string[] }) =>
+      api.setFleetObjective(objective, vens),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["fleet", "power"] }),
   });
 }

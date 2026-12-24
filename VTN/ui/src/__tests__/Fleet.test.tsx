@@ -261,7 +261,10 @@ describe("FleetPage", () => {
     fireEvent.change(screen.getByTestId("fleet-objective-select"), { target: { value: "opportunistic" } });
     fireEvent.click(screen.getByTestId("fleet-objective-apply"));
     fireEvent.click(screen.getByTestId("fleet-objective-release"));
-    expect(setFleet.mock.calls).toEqual([["opportunistic"], [null]]);
+    expect(setFleet.mock.calls).toEqual([
+      [{ objective: "opportunistic", vens: [] }],
+      [{ objective: null, vens: [] }],
+    ]);
   });
 
   it("opens a VEN's plan under its row", () => {

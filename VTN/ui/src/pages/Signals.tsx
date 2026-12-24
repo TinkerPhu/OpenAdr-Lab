@@ -7,27 +7,13 @@ import { venColor } from "../utils/venColor";
 import { byVenName } from "../utils/venOrder";
 import { bandGeometry } from "../utils/signalBandGeometry";
 import { WindowSelect } from "../components/WindowSelect";
+import { colorForSignalType } from "../utils/signalKinds";
 
 const WINDOWS = [
   { minutes: 60, label: "1 hour" },
   { minutes: 360, label: "6 hours" },
   { minutes: 1440, label: "24 hours" },
 ];
-
-/** One colour per payload type, so a PRICE band never reads as a limit. */
-const TYPE_COLORS: Record<string, string> = {
-  IMPORT_CAPACITY_LIMIT: "#c62828",
-  EXPORT_CAPACITY_LIMIT: "#ad1457",
-  PRICE: "#1565c0",
-  EXPORT_PRICE: "#0277bd",
-  GHG: "#2e7d32",
-  SIMPLE: "#ef6c00",
-  ALERT_GRID_EMERGENCY: "#b71c1c",
-  DISPATCH_SETPOINT: "#4527a0",
-};
-const TYPE_FALLBACK = "#546e7a";
-
-const colorForType = (t: string) => TYPE_COLORS[t] ?? TYPE_FALLBACK;
 
 /**
  * §1: every signal the fleet was sent, resolved per VEN.
@@ -127,7 +113,7 @@ export function SignalsPage() {
                           width: `${widthPct}%`,
                           top: 0,
                           bottom: 0,
-                          background: colorForType(band.payloadType),
+                          background: colorForSignalType(band.payloadType),
                           opacity: 0.75,
                           borderRadius: 2,
                         }}

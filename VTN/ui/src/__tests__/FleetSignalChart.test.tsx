@@ -1,9 +1,10 @@
 import { render, screen } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { FleetTariffChart } from "../components/FleetTariffChart";
+import { FleetSignalChart } from "../components/FleetSignalChart";
 import { FleetPowerChart } from "../components/FleetPowerChart";
 import { fleetChartWindow, FLEET_AXIS_WIDTH } from "../components/fleetChartWindow";
 import { IMPORT_KEY, EXPORT_KEY } from "../utils/fleetTariff";
+import { LIMIT_KIND } from "../utils/signalKinds";
 import type { FleetSignals, SignalBand, FleetHistory } from "../api/types";
 
 // The chart itself is recharts; what matters here is what gets handed to it.
@@ -58,13 +59,31 @@ function signals(vens: { venName: string; bands: SignalBand[] }[]): FleetSignals
 const fleet = (n: number, bands = LAB_BANDS) =>
   signals(Array.from({ length: n }, (_, i) => ({ venName: `ven-${i + 1}`, bands })));
 
-describe("FleetTariffChart", () => {
+describe("FleetSignalChart", () => {
   beforeEach(() => {
     chartProps.length = 0;
   });
 
   const renderChart = (s?: FleetSignals) =>
-    render(<FleetTariffChart signals={s} windowMinutes={120} tickMinutes={10} nowMs={NOW} />);
+    render(<FleetSignalChart signals={s} windowMinutes={120} tickMinutes={10} nowMs={NOW} />);
+
+  it("draws the limit kind on its own kW axis, with lines that stop where a limit ends", () => {
+    const limit = band({ payloadType: "IMPORT_CAPACITY_LIMIT", value: 30, eventName: "cap" });
+    render(
+      <FleetSignalChart
+        signals={fleet(3, [limit])}
+        windowMinutes={120}
+        tickMinutes={10}
+        nowMs={NOW}
+        kind={LIMIT_KIND}
+      />,
+    );
+    const [imp] = chartProps[0].series as Series[];
+    expect(imp.key).toBe("Import limit");
+    expect(imp.connectNulls).toBe(false);
+    expect((chartProps[0].axes as Axis[])[0].unit).toBe(" kW");
+    expect(chartProps[0].testId).toBe("fleet-limit-chart");
+  });
 
   it("draws one tariff for the whole fleet, not one per VEN", () => {
     renderChart(fleet(20));
@@ -121,7 +140,7 @@ describe("FleetTariffChart", () => {
 
   it("adds a solid draft series beside the live tariff when given a draft", () => {
     render(
-      <FleetTariffChart
+      <FleetSignalChart
         signals={fleet(20)}
         windowMinutes={120}
         tickMinutes={10}
@@ -143,7 +162,7 @@ describe("FleetTariffChart", () => {
 
   it("draws a draft even when the fleet has been sent no tariff yet", () => {
     render(
-      <FleetTariffChart
+      <FleetSignalChart
         signals={signals([{ venName: "ven-1", bands: [] }])}
         windowMinutes={120}
         tickMinutes={10}
@@ -157,13 +176,13 @@ describe("FleetTariffChart", () => {
 
   it("hands an overlay to the chart as an extra element, and none when not given one", () => {
     render(
-      <FleetTariffChart signals={fleet(20)} windowMinutes={120} tickMinutes={10} nowMs={NOW} />,
+      <FleetSignalChart signals={fleet(20)} windowMinutes={120} tickMinutes={10} nowMs={NOW} />,
     );
     expect(chartProps[0].extraReferenceAreas).toBeUndefined();
     chartProps.length = 0;
     const overlay = <g data-testid="the-overlay" />;
     render(
-      <FleetTariffChart
+      <FleetSignalChart
         signals={fleet(20)}
         windowMinutes={120}
         tickMinutes={10}
@@ -176,7 +195,7 @@ describe("FleetTariffChart", () => {
 
   it("runs the axis past now when asked to look ahead", () => {
     render(
-      <FleetTariffChart
+      <FleetSignalChart
         signals={fleet(20)}
         windowMinutes={120}
         tickMinutes={10}
@@ -220,7 +239,7 @@ describe("the two Fleet charts line up", () => {
 
   it("share tMin, tMax and the y-axis width", () => {
     chartProps.length = 0;
-    render(<FleetTariffChart signals={fleet(20)} windowMinutes={120} tickMinutes={10} nowMs={NOW} />);
+    render(<FleetSignalChart signals={fleet(20)} windowMinutes={120} tickMinutes={10} nowMs={NOW} />);
     render(<FleetPowerChart history={history} windowMinutes={120} tickMinutes={10} nowMs={NOW} reportingVens={0} />);
 
     const [tariff, power] = chartProps;
@@ -243,7 +262,7 @@ describe("the two Fleet charts line up", () => {
 
   it("both wash the plot with the same day/night background", () => {
     chartProps.length = 0;
-    render(<FleetTariffChart signals={fleet(20)} windowMinutes={120} tickMinutes={10} nowMs={NOW} />);
+    render(<FleetSignalChart signals={fleet(20)} windowMinutes={120} tickMinutes={10} nowMs={NOW} />);
     render(<FleetPowerChart history={history} windowMinutes={120} tickMinutes={10} nowMs={NOW} reportingVens={0} />);
     const [tariff, power] = chartProps;
     const bands = (p: Record<string, unknown>) => (p.backgroundAreas as unknown[]).length;

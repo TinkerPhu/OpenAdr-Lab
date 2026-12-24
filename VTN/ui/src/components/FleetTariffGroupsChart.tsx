@@ -7,7 +7,7 @@ import type { FleetSignals } from "../api/types";
 import { tariffGroups, tariffLineRows, type TariffGroup } from "../utils/fleetTariff";
 import { venColor } from "../utils/venColor";
 import { fleetChartWindow } from "./fleetChartWindow";
-import { TariffLinesChart, TARIFF_AXIS_ID, TARIFF_CHART_HEIGHT } from "./TariffLinesChart";
+import { SignalLinesChart, TARIFF_AXIS_ID, TARIFF_CHART_HEIGHT } from "./SignalLinesChart";
 
 /** More lines than this stop being readable; the rest are named in a note. */
 export const MAX_TARIFF_GROUPS = 8;
@@ -72,7 +72,7 @@ export function FleetTariffGroupsChart({
     ...TARIFF_LINE_STYLE,
   });
   const chart = (rows: typeof importRows, testId: string) => (
-    <TariffLinesChart
+    <SignalLinesChart
       rows={rows}
       series={drawn.map(seriesOf)}
       windowMinutes={windowMinutes}

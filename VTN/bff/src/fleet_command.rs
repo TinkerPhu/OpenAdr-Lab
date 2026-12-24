@@ -109,16 +109,22 @@ pub fn command_ven(
     )
 }
 
-/// The VENs a fleet-wide command goes to: every known VEN for a release, and every VEN that
-/// accepts the objective otherwise. Refused when any VEN that declares its objectives does not
-/// accept it, so a fleet switch is all or nothing; a VEN that has not declared them is skipped
-/// and reported.
+/// The VENs a fleet or group command goes to: every VEN of `vens` (empty: every known VEN) for a
+/// release, and every one that accepts the objective otherwise. Refused when any of them that
+/// declares its objectives does not accept it, or is not known, so a switch is all or nothing; a
+/// VEN that has not declared its objectives is skipped and reported.
 pub fn fleet_targets(
     fleet: &BTreeMap<String, VenLiveState>,
     objective: Option<&str>,
+    vens: &[String],
 ) -> Result<(Vec<String>, Vec<String>), CommandRefused> {
     let (mut targets, mut skipped) = (Vec::new(), Vec::new());
-    for ven in fleet.keys() {
+    let chosen: Vec<&String> = if vens.is_empty() {
+        fleet.keys().collect()
+    } else {
+        vens.iter().collect()
+    };
+    for ven in chosen {
         match validate(fleet, ven, objective) {
             Ok(()) => targets.push(ven.clone()),
             Err(CommandRefused::ObjectivesUnknown(ven)) => skipped.push(ven),
@@ -239,13 +245,52 @@ mod tests {
     fn a_fleet_switch_goes_to_every_accepting_ven_or_to_none() {
         let fleet = fleet();
         assert_eq!(
-            fleet_targets(&fleet, Some("opportunistic")),
+            fleet_targets(&fleet, Some("opportunistic"), &[]),
             Ok((vec!["ven-1".into(), "ven-2".into()], vec!["ven-3".into()]))
         );
-        assert!(fleet_targets(&fleet, Some("max_happiness")).is_err());
+        assert!(fleet_targets(&fleet, Some("max_happiness"), &[]).is_err());
         assert_eq!(
-            fleet_targets(&fleet, None),
+            fleet_targets(&fleet, None, &[]),
             Ok((vec!["ven-1".into(), "ven-2".into(), "ven-3".into()], vec![]))
+        );
+    }
+
+    #[test]
+    fn fleet_targets_limits_to_the_listed_vens() {
+        let fleet = fleet();
+        assert_eq!(
+            fleet_targets(&fleet, Some("opportunistic"), &["ven-2".into()]),
+            Ok((vec!["ven-2".into()], vec![]))
+        );
+        assert_eq!(
+            fleet_targets(&fleet, None, &["ven-1".into(), "ven-3".into()]),
+            Ok((vec!["ven-1".into(), "ven-3".into()], vec![]))
+        );
+    }
+
+    /// The group follows the fleet's rule: a listed VEN that has not declared its objectives is
+    /// skipped and named; one that does not accept the objective, or is unknown, refuses it all.
+    #[test]
+    fn fleet_targets_reports_a_listed_ven_without_declared_objectives_as_skipped() {
+        let fleet = fleet();
+        assert_eq!(
+            fleet_targets(
+                &fleet,
+                Some("opportunistic"),
+                &["ven-1".into(), "ven-3".into()]
+            ),
+            Ok((vec!["ven-1".into()], vec!["ven-3".into()]))
+        );
+        assert_eq!(
+            fleet_targets(&fleet, Some("max_happiness"), &["ven-1".into()]),
+            Err(CommandRefused::NotAccepted {
+                ven: "ven-1".into(),
+                objective: "max_happiness".into()
+            })
+        );
+        assert_eq!(
+            fleet_targets(&fleet, None, &["ven-9".into()]),
+            Err(CommandRefused::UnknownVen("ven-9".into()))
         );
     }
 

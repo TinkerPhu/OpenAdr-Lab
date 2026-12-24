@@ -9,7 +9,9 @@ import {
   EXPORT_KEY,
   DRAFT_IMPORT_KEY,
   DRAFT_EXPORT_KEY,
+  bandLineRows,
 } from "../utils/fleetTariff";
+import { LIMIT_KIND } from "../utils/signalKinds";
 import type { FleetSignals, SignalBand } from "../api/types";
 
 const T0 = Date.parse("2026-09-23T09:00:00Z");
@@ -258,3 +260,52 @@ describe("tariffRows", () => {
     expect(rows[0].values?.[IMPORT_KEY]).toBeUndefined();
   });
 });
+
+describe("limits", () => {
+  const cap = (h0: number, h1: number, value: number, payloadType = "IMPORT_CAPACITY_LIMIT") =>
+    band({
+      from: new Date(T0 + h0 * HOUR).toISOString(),
+      to: new Date(T0 + h1 * HOUR).toISOString(),
+      payloadType,
+      value,
+      eventName: "evening cap",
+    });
+
+  it("bandLineRows_reads_the_band_in_force_and_stops_where_it_ends", () => {
+    const rows = bandLineRows([{ key: "L", bands: [cap(1, 2, 30)] }], T0, T0 + 3 * HOUR);
+    expect(rows.map((r) => [r.ts, r.values?.L])).toEqual([
+      [T0, null],
+      [T0 + HOUR, 30],
+      [T0 + 2 * HOUR, null],
+      [T0 + 3 * HOUR, null],
+    ]);
+  });
+
+  it("bandLineRows_is_empty_without_bands", () => {
+    expect(bandLineRows([{ key: "L", bands: [] }], T0, T0 + HOUR)).toEqual([]);
+  });
+
+  it("tariffGroups_by_the_limit_kind_groups_vens_by_their_limits_only", () => {
+    const s: FleetSignals = {
+      from: new Date(T0).toISOString(),
+      to: new Date(T0 + HOUR).toISOString(),
+      rejectedEvents: 0,
+      vens: [
+        { venName: "ven-1", bands: [...LAB_BANDS, cap(1, 2, 30)] },
+        { venName: "ven-2", bands: [cap(1, 2, 30)] },
+        { venName: "ven-3", bands: LAB_BANDS },
+      ],
+    };
+    const { groups, unpricedVens } = tariffGroups(s, T0, LIMIT_KIND);
+    expect(groups.map((g) => g.vens)).toEqual([["ven-1", "ven-2"]]);
+    expect(groups[0].label).toBe("evening cap · 2 VENs");
+    expect(unpricedVens).toEqual(["ven-3"]);
+  });
+
+  it("tariffRows_for_limits_does_not_carry_a_limit_past_its_band", () => {
+    const rows = tariffRows([cap(0, 1, 30)], T0, T0 + 2 * HOUR, [], LIMIT_KIND);
+    const last = rows[rows.length - 1];
+    expect(last.values?.[LIMIT_KIND.liveKeys[0]]).toBeNull();
+  });
+});
+

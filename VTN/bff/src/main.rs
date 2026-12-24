@@ -236,11 +236,11 @@ fn api_routes() -> Router<AppCtx> {
         // The fleet's objective (openspec `opportunistic-objective` D10): command one VEN or all.
         .route(
             "/api/fleet/objective",
-            put(routes::fleet::put_fleet_objective),
+            put(routes::fleet_objective::put_fleet_objective),
         )
         .route(
             "/api/fleet/vens/:ven/objective",
-            put(routes::fleet::put_ven_objective),
+            put(routes::fleet_objective::put_ven_objective),
         )
         .route(
             "/api/fleet/vens/:ven/plan",

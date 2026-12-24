@@ -75,9 +75,9 @@ export class BffApi {
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? `objective ${r.status}`);
   }
 
-  /** Command every VEN, one at a time; `null` releases them all. */
-  async setFleetObjective(objective: string | null): Promise<void> {
-    const r = await this.jsonReq("PUT", "/api/fleet/objective", { objective });
+  /** Command every VEN, or the listed group, one at a time; `null` releases them. */
+  async setFleetObjective(objective: string | null, vens: string[] = []): Promise<void> {
+    const r = await this.jsonReq("PUT", "/api/fleet/objective", vens.length > 0 ? { objective, vens } : { objective });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? `fleet objective ${r.status}`);
   }
 
