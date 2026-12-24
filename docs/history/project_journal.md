@@ -17587,3 +17587,27 @@ without the objective skipped; the spec now matches the existing rule, so groups
 - Fixed: none beyond the replan rule above.
 - Deferred: none.
 
+
+## GB-73: the Steering page's plan accuracy matches an independent computation (fix/gb-73-accuracy-check)
+
+**What.** After the 061 deploy to Node1 (user's go, 2026-12-24), `GET /api/fleet/plan-accuracy` was read for
+ven-2..ven-20 once the BFF's backfill (`plan_accuracy::refresh`) had filled its window, 2026-12-17 22:00 to
+2026-12-24 21:00 UTC. The analysis script of 2026-12-21 was rerun on a fresh export of the same tables
+(`fleet_plan`, `fleet_telemetry_1m`), limited to that window:
+
+| lead | page: mean error / bias / hours | script: mean error / bias / hours |
+|---|---|---|
+| 0 h | 1.57 / −0.34 kW / 167 | 1.6 / −0.3 kW / 167 |
+| 1 h | 2.41 / −0.77 kW / 166 | 2.4 / −0.8 kW / 166 |
+| 6 h | 3.27 / −1.52 kW / 161 | 3.3 / −1.5 kW / 161 |
+| 24 h | 4.37 / −1.74 kW / 143 | 4.4 / −1.7 kW / 143 |
+
+The two agree to the script's rounding, hour counts included. The error band on the Steering page computes
+what it claims. GB-73 is removed from the backlog.
+
+**Noted.** The bias is negative at every lead: the 19 VENs together draw more than they planned, by about
+1.5 kW six or more hours ahead. Around 22.12 and 23.12 the plans made 6 h ahead underestimated the day's net
+energy by roughly 50–65 kWh. Not filed: the lab VENs' forecasts are simulated, and the page now shows this
+figure all the time.
+
+**Backfill on Node1.** The first refresh after the deploy filled the seven days in about four minutes.
