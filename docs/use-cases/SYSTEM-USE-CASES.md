@@ -344,11 +344,11 @@ An operator changes the price schedule the fleet is told about and wants to see 
 - Every published price declares its unit and currency (`payloadDescriptors`).
 - A repeating series repeats by elapsed time, so across a clock change it no longer follows local midnight; the page says so.
 - Whole-series edits are a table of operators: scale, shift (wrapping inside a repeating pattern), cap, add to a range of hours, and flat / two-tier / three-tier templates. The series can also be shaped on the chart: drag a band's value (snapped to the signal's step) or a row boundary (snapped to its interval grid). A drag on any repetition edits the one pattern, so all repetitions move.
-- After publishing, the page compares the fleet's *planned* import and export from just before the publish with now, per direction (energy and peak), and says how many of the targeted VENs have replanned; until all have, the change is marked not final. It reads the fleet plan feed, so it is the same after a reload.
+- After publishing, the page compares the fleet's *planned* import and export from just before the publish with now, per direction (energy and peak), and says how many of the targeted VENs have replanned (a VEN counts once the plan it works to was adopted after it saw the published event, so a routine replan before its poll does not); until all have, the change is marked not final. It reads the fleet plan feed, so it is the same after a reload.
 - A tariff edited in place (the same event, a new `modificationDateTime`) is a new version: each VEN traces it as an arrival and replans, so the edit reaches the plan within a poll interval (`tests/features/ven_rate_system.feature`)
 
 **Typical Signals:**
-- `PRICE`, `EXPORT_PRICE` (later `GHG` and capacity envelopes use the same workbench)
+- `PRICE`, `EXPORT_PRICE` (`IMPORT_CAPACITY_LIMIT` / `EXPORT_CAPACITY_LIMIT` use the same workbench on the Steering page, UC 16; `GHG` later)
 
 **What to test:**
 - The wire profile declares `PRICE` as per-kWh in EUR (`GET /api/signals/registry`)
@@ -450,6 +450,60 @@ Contract: `docs/architecture/forecast_publication.md` and `docs/reference/WIRE_P
   received one has expired; `GET /weather` names the source each time
 - The payload and engine rules at unit level: `lab-forecast/src/forecast_payload.rs`,
   `forecaster/src/engine.rs`, `forecaster/src/dispatch.rs`
+
+---
+
+## 16. Steering the Fleet Toward a Curve
+**Description:**
+The lab fleet is a simulation built for experiments: an operator wants a fleet that draws a
+certain total curve over the next hours and needs to find the conditions that get it there. The
+VTN UI's **Steering** page puts every lever on one page and an advisor beside them that tunes the
+tariff toward the curve, using the fleet itself as the model.
+
+**What the lab does:**
+- **VENs:** tick the VENs to steer (none ticked is every VEN). The objective control commands the
+  ticked group (Apply to n selected / Release n selected) under the fleet's rule: all or nothing, a
+  VEN that does not accept the objective refuses the command and is named, one that has not
+  declared its objectives is skipped and named.
+- **Target curve:** "Start from the plan" makes a target of the next 24 hours that equals the plan of
+  the steered VENs, hour by hour; drag the green line on the chart or press an hour's up and down
+  arrows (step 1, 5 or 10 kW), then save. The BFF keeps the one target, versioned: a save from a
+  page that missed another save is refused and shows the current one; clearing saves an empty curve.
+- **Gap:** per hour the planned net power of the steered VENs (positive = import), the target and
+  the gap, and the mean gap over the complete hours. An hour not every steered VEN plans is marked
+  "n of m VENs" and left out. While edits are unsaved the gap is not shown: it is always the
+  BFF's, measured on the saved target.
+- **How far to trust the plan:** the chart shades ± the plan's mean error for each hour's lead
+  time (under 1 h, 1–6 h, 6–24 h, 24–48 h), from plan-against-measured history of the same VENs;
+  a table lists each band's error, bias and hours, and a band with less than 24 hours of history
+  says so instead of showing a figure.
+- **Signals:** a tariff workbench and a limits workbench (import and export capacity limit in kW,
+  drawn on their own axis and ending with their interval). "New limit" starts 24 empty hourly
+  rows from the next hour; publishing works as on the Tariff page.
+- **Advisor:** Start advisor publishes one event of its own: the steered VENs' tariff held hour by
+  hour over the target, targeted at them, winning over the price events in force. Each round
+  raises both prices of an hour whose plan is above the target and lowers them where it is below
+  (gain × gap, capped per round, on the price step, within the editor's range), updates that one
+  event in place, waits until every steered VEN has a plan adopted after it saw the update (at most
+  5 minutes, else the round is marked partial), and measures the gap again. After a round it
+  estimates how strongly each hour answered and adjusts that hour's gain. Accept and publish runs
+  one round; Run n rounds (1 to 10) runs them by themselves. A run stops when the mean gap falls
+  below the threshold, after two rounds without improvement, or when its rounds are used up; Stop
+  ends it between steps. Undo deletes its event, so the tariff in force before applies again.
+  Every round is shown (hours changed, replans, mean gap) and kept by the BFF: a reload shows the
+  run as it stands, a closed browser does not stop it, and a run waiting when the BFF restarts is
+  shown interrupted, its event still on the VTN for Undo.
+
+**What to test:**
+- `tests/features/fleet_steering.feature`: a group objective, the versioned target and a refused
+  stale save, a target from the plan with no gap, a capacity limit reaching the VEN declared, one
+  advisor round published in place and measured after the replan, and Undo
+- Unit behaviour: `VTN/bff/src/steering_advice.rs`, `steering_run_tests.rs` (a whole run in
+  virtual time), `steering_event.rs`, `steering_gap.rs`, `plan_accuracy.rs`,
+  `replan_progress.rs`; the SQL against a throwaway Postgres in `steering_sql_tests.rs`
+  (ignored unless `STEERING_TEST_DATABASE_URL` names a `steering_test` database); the UI in
+  `VTN/ui/src/__tests__/TargetEditor.test.tsx`, `AdvisorPanel.test.tsx`, `advisorDraft.test.ts`,
+  `planAccuracy.test.tsx`, `Steering.test.tsx`
 
 ---
 

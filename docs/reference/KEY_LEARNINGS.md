@@ -3920,3 +3920,28 @@ deleting its `cargo-registry`, `cargo-git` and `cargo-target` volumes, so each `
 291 crates cold (about 55 min instead of about 2). The build log showed it plainly: the images all `CACHED`, then
 `Volume openadr-cargo-test_cargo-target Created`. Tear a stack down with `-v` only when its volumes hold state; a
 stack whose volumes are caches is torn down without it. Test: `ci/test_lanes.sh`, section `lane_tidy_script`.
+
+## rustc can panic while reporting a missing serde bound; read the first error with `--no-run` (061, 2026-12-24)
+
+A struct deriving `Deserialize` held a field whose type derived only `Serialize`. rustc 1.95 crashed in the
+type check of the generated `visit_map` ("the compiler unexpectedly panicked") instead of printing the E0277,
+and the tail of the log showed only the panic. `cargo test --no-run` with the output searched for the first
+`error[` gave the real errors. When a derive panics the compiler, look first for a field type missing the
+same derive.
+
+## Postgres refuses a bound parameter the statement does not use (061, 2026-12-24)
+
+One `sqlx` call shared between two SQL texts bound three parameters to an `INSERT` that read only `$1`
+and `$2`. Postgres answers "bind message supplies 3 parameters, but prepared statement requires 2". Bind a
+parameter only on the branch whose SQL reads it (`steering_target::save`). No unit test catches this
+without a database. `steering_sql_tests.rs` runs the steering queries against a throwaway Postgres for
+exactly this.
+
+## "Replanned since the change" needs the VEN's own "seen", not the plan's time (061, 2026-12-24)
+
+A VEN replans on its own schedule, so a plan adopted after a publish may still predate the VEN's poll of
+the event: it cannot have priced it. Counting by plan time alone called a comparison settled too early. A
+VEN counts once the plan it works to was adopted after its first `OpenAdrArrived` trace of the event since
+the change. A version edited in place is traced again, so this also holds for the advisor's in-place updates
+(`replan_progress.rs`).
+

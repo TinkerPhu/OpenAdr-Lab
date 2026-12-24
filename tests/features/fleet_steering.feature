@@ -1,0 +1,45 @@
+Feature: Steering the fleet from one page (fleet steering)
+  The VTN UI's Steering page sets the conditions the lab fleet plans under and states the fleet
+  curve wanted. Objectives go to a ticked group of VENs; a capacity limit is drafted and published
+  like a tariff; the target curve is kept by the BFF, versioned, and set against the summed plan
+  of the steered VENs hour by hour. The advisor tunes the price toward the target round by round,
+  updating one event of its own and measuring each round only after the steered VENs replanned.
+
+  Background:
+    Given I have a VTN token as "bl-client"
+
+  Scenario: A group objective command reaches only the listed VENs
+    When the fleet switches the group "ven-2" to "opportunistic"
+    Then the fleet switch goes only to "ven-2"
+    And within 45 seconds VEN-2 reports "opportunistic" set by "fleet"
+
+  Scenario: The target is kept by the BFF and a stale save is refused
+    Given the steering target is cleared
+    When I save a steering target of 3 hours at 5 kW from the next hour
+    Then the steering target has 3 hours at 5 kW
+    And saving over the version before is refused with 409
+
+  Scenario: A target started from the plan has no gap to it
+    Given the steering target is cleared
+    And I wait for the fleet plan to carry the plan the VEN is working to
+    When I start the steering target from the plan of "ven-1" for 3 hours
+    Then the steering gap for "ven-1" has 3 complete hours within 1 kW of the target
+
+  Scenario: A capacity limit published as the workbench publishes it reaches the VEN declared
+    Given I create a rate-system program and save its ID
+    When I publish a 30 kW import limit for "ven-1" over the next hour, as the workbench does
+    Then within 60 seconds the fleet signals show "ven-1" an import limit of 30 kW declared by the event
+
+  Scenario: One advisor round is published in place and measured after the VEN replanned
+    Given I create a rate-system program and save its ID
+    And the steering target is cleared
+    And I wait for the fleet plan to carry the plan the VEN is working to
+    And I start the steering target from the plan of "ven-1" for 3 hours
+    And I lower the steering target 5 kW below the plan
+    And I publish the advisor's starting tariff of 0.30 EUR/kWh over the target for "ven-1"
+    When I start the advisor on that event for "ven-1" with a threshold of 0.1 kW
+    And I accept the advisor's suggestion
+    Then within 300 seconds the advisor's round 1 is measured with every steered VEN replanned
+    And the advisor's event on the VTN carries that round's prices
+    When I undo the advisor run
+    Then the advisor's event is gone from the VTN

@@ -17529,3 +17529,61 @@ in which errors are listed follows the sections now (every test asserts on prese
 
 **Issues.** Fixed: none closed (R-118 re-scoped; next first step is `spawn_event_poll`, 157 lines). Filed: none.
 Deferred: none.
+
+## 061: the Steering page and the advisor (061-fleet-steering-page)
+
+**What.** A Steering page in the VTN UI with these parts:
+- a VEN picker and the objective control for the ticked group;
+- a target fleet curve, dragged or nudged per hour, kept by the BFF and versioned;
+- the gap per hour against the summed plan of the steered VENs, with an error band from
+  plan-against-measured history;
+- a tariff and a limits workbench;
+- an advisor in the BFF that tunes the tariff toward the target round by round. Each round updates
+  one event in place, waits until every steered VEN has replanned after seeing the update, measures,
+  and re-estimates each hour's gain. A run stops on target reached, no improvement for two rounds,
+  or rounds used. Undo deletes its event.
+
+Decisions (user, 2026-12-24):
+- objectives keep the MQTT command path, no OpenADR change;
+- a tuning loop run by the BFF;
+- a new page beside Tariff and Fleet;
+- the target is drawn or nudged with up/down controls;
+- the error band is included.
+
+**Why.** The fleet is the lab's simulation: a change of conditions is answered by every VEN's replan within
+a minute or two. The parts of such an experiment were on two pages, there was no way to say what the fleet
+should do, and nothing helped find the conditions. A one-week history check (2026-12-21) showed the summed
+plan good enough to steer by: about 9 % mean hourly error one hour ahead, 14 % a day ahead.
+
+**Consolidated on the way** (one-concept-one-function):
+- **Replan progress.** "Has the VEN replanned since the change" was decided twice: in the UI by plan
+  time alone, and in the BFF by the VEN's "seen" trace. The UI rule also counted a routine replan made
+  before the VEN polled the event, so the Tariff page's comparison could call itself settled too early.
+  One rule now lives in the BFF (`replan_progress.rs`).
+- **Band in force.** "The band in force at an instant" had two copies (`winningEventName`,
+  `bandLineRows`) and the advisor needed a third. Now `bandInForce` / `heldValue`.
+- **Priorities to beat.** `replacedPriorities` moved out of the workbench so the advisor uses it too.
+- **Signal kinds.** The tariff chart, the VEN grouping and the row builder took a hard-coded price pair.
+  They now take a signal kind (`signalKinds.ts`), so the limits reuse them. Because a limit ends with its
+  band while a price holds until the next, the kind carries that rule.
+
+**Group objectives.** A group command keeps the fleet's all-or-nothing rule. The proposal had a VEN
+without the objective skipped; the spec now matches the existing rule, so groups and the fleet share one.
+
+**Checks:**
+- BFF: 160 unit tests, fmt, clippy.
+- The new SQL ran against a throwaway Postgres 16 on Node2 (`steering_sql_tests.rs`, ignored by
+  default), green.
+- VTN UI: 425 tests, eslint, tsc, vite build.
+- Audits: duplication (`main()` 117 → 115 lines, baseline updated), file sizes, debt gate.
+
+`routes/fleet.rs` and `fleet_store.rs` reached the 500-line cap. The objective routes moved to
+`routes/fleet_objective.rs`; the steering schema and the accuracy refresh moved to their own modules.
+
+**Issues.**
+- rustc 1.95 panicked while reporting a missing `Deserialize` bound (KEY_LEARNINGS).
+- Postgres refuses a bound parameter the statement does not use (KEY_LEARNINGS).
+- Filed GB-73: compare the deployed accuracy figures with the 2026-12-21 analysis.
+- Fixed: none beyond the replan rule above.
+- Deferred: none.
+

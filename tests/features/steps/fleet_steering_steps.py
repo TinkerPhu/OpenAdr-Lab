@@ -1,0 +1,266 @@
+"""Step definitions for the Steering page (fleet_steering.feature).
+
+Every request is the one the VTN UI sends: objectives through `PUT /api/fleet/objective`, the
+target through `/api/steering/target`, events through the BFF's `POST /api/events` with the body
+`toEventInput` builds (payload descriptors from the registry, hourly intervals, the VEN targets),
+the advisor through `/api/steering/runs`. Each scenario leaves no target, run or event behind.
+"""
+
+from datetime import datetime, timedelta, timezone
+
+from behave import given, then, when
+from features.helpers.api_client import bff_get, bff_post, bff_put, vtn_delete, vtn_get
+from features.helpers.wait import poll_until
+from features.steps.fleet_objective_steps import _commanded
+
+ISO = "%Y-%m-%dT%H:%M:%S.000Z"
+
+
+def _next_hour():
+    return (datetime.now(timezone.utc) + timedelta(hours=1)).replace(minute=0, second=0, microsecond=0)
+
+
+def _target():
+    r = bff_get("/api/steering/target")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _clear_target():
+    current = _target()
+    if current["slots"]:
+        r = bff_put("/api/steering/target", json={"expectedVersion": current["version"], "slots": []})
+        if r.status_code != 200:
+            print(f"[cleanup] clearing the steering target: {r.status_code} {r.text[:200]}")
+
+
+def _event_body(program_id, name, vens, payload_type, units, currency, rows):
+    """What `toEventInput` posts for a non-repeating hourly draft."""
+    descriptor = {"payloadType": payload_type, "units": units}
+    if currency:
+        descriptor["currency"] = currency
+    return {
+        "programID": program_id,
+        "eventName": name,
+        "priority": 0,
+        "duration": None,
+        "intervalPeriod": {"start": rows[0][0]},
+        "targets": vens,
+        "payloadDescriptors": [descriptor],
+        "intervals": [
+            {
+                "id": i,
+                "intervalPeriod": {"start": start, "duration": "PT1H"},
+                "payloads": [{"type": payload_type, "values": [value]}],
+            }
+            for i, (start, value) in enumerate(rows)
+        ],
+    }
+
+
+def _delete_event(context, event_id):
+    r = vtn_delete(f"/events/{event_id}", context.vtn_token)
+    if r.status_code not in (200, 204, 404):
+        print(f"[cleanup] deleting event {event_id}: {r.status_code} {r.text[:200]}")
+
+
+@when('the fleet switches the group "{vens}" to "{objective}"')
+def step_group_switch(context, vens, objective):
+    listed = [v.strip() for v in vens.split(",")]
+    context.response = bff_put("/api/fleet/objective", json={"objective": objective, "vens": listed})
+    assert context.response.status_code == 202, context.response.text
+    for ven in context.response.json()["vens"]:
+        _commanded(context, ven)
+
+
+@then('the fleet switch goes only to "{vens}"')
+def step_group_switch_targets(context, vens):
+    assert context.response.json()["vens"] == [v.strip() for v in vens.split(",")], context.response.text
+
+
+@given("the steering target is cleared")
+def step_clear_target(context):
+    _clear_target()
+    context.add_cleanup(_clear_target)
+
+
+@when("I save a steering target of {hours:d} hours at {kw:g} kW from the next hour")
+def step_save_target(context, hours, kw):
+    first = _next_hour()
+    slots = [
+        {
+            "start": (first + timedelta(hours=i)).strftime(ISO),
+            "end": (first + timedelta(hours=i + 1)).strftime(ISO),
+            "targetKw": kw,
+        }
+        for i in range(hours)
+    ]
+    before = _target()["version"]
+    r = bff_put("/api/steering/target", json={"expectedVersion": before, "slots": slots})
+    assert r.status_code == 200, r.text
+    context.target_version_before = before
+    context.target_slots = slots
+
+
+@then("the steering target has {hours:d} hours at {kw:g} kW")
+def step_target_has(context, hours, kw):
+    stored = _target()
+    assert [s["targetKw"] for s in stored["slots"]] == [kw] * hours, stored
+    assert stored["version"] == context.target_version_before + 1, stored
+
+
+@then("saving over the version before is refused with {status:d}")
+def step_stale_save(context, status):
+    r = bff_put(
+        "/api/steering/target",
+        json={"expectedVersion": context.target_version_before, "slots": context.target_slots},
+    )
+    assert r.status_code == status, r.text
+    assert r.json()["current"]["version"] == context.target_version_before + 1, r.text
+
+
+@given('I start the steering target from the plan of "{ven}" for {hours:d} hours')
+@when('I start the steering target from the plan of "{ven}" for {hours:d} hours')
+def step_target_from_plan(context, ven, hours):
+    r = bff_post(
+        "/api/steering/target/from-plan",
+        json={"expectedVersion": _target()["version"], "hours": hours, "vens": [ven]},
+    )
+    assert r.status_code == 200, r.text
+    context.target = r.json()
+
+
+@then('the steering gap for "{ven}" has {hours:d} complete hours within {kw:g} kW of the target')
+def step_gap_small(context, ven, hours, kw):
+    body = bff_get("/api/steering/gap", params={"vens": ven}).json()
+    rows = body["gap"]["rows"]
+    assert len(rows) == hours, body["gap"]
+    for row in rows:
+        assert row["complete"], row
+        assert abs(row["gapKw"]) <= kw, row
+
+
+@given("I lower the steering target {kw:g} kW below the plan")
+def step_lower_target(context, kw):
+    current = _target()
+    slots = [{**s, "targetKw": round(s["targetKw"] - kw, 1)} for s in current["slots"]]
+    r = bff_put("/api/steering/target", json={"expectedVersion": current["version"], "slots": slots})
+    assert r.status_code == 200, r.text
+    context.target = r.json()
+
+
+@when('I publish a {kw:g} kW import limit for "{ven}" over the next hour, as the workbench does')
+def step_publish_limit(context, kw, ven):
+    start = _next_hour().strftime(ISO)
+    body = _event_body(
+        context.saved_program_id, "steering-limit", [ven], "IMPORT_CAPACITY_LIMIT", "KW", None, [(start, kw)]
+    )
+    r = bff_post("/api/events", json=body)
+    assert r.status_code == 200, r.text
+    context.limit_event_id = r.json()["id"]
+    context.add_cleanup(_delete_event, context, context.limit_event_id)
+
+
+@then('within {seconds:d} seconds the fleet signals show "{ven}" an import limit of {kw:g} kW declared by the event')
+def step_limit_in_signals(context, seconds, ven, kw):
+    since = datetime.now(timezone.utc) - timedelta(minutes=5)
+
+    def bands():
+        body = bff_get("/api/fleet/signals", params={"from": since.isoformat(), "to": (since + timedelta(hours=3)).isoformat()}).json()
+        mine = next((v for v in body["vens"] if v["venName"] == ven), {"bands": []})
+        return [b for b in mine["bands"] if b["eventID"] == context.limit_event_id]
+
+    found = poll_until(bands, lambda b: len(b) > 0, timeout=seconds, interval=3, description="the limit band")
+    assert found[0]["payloadType"] == "IMPORT_CAPACITY_LIMIT", found
+    assert found[0]["value"] == kw, found
+    assert found[0]["unitsDeclaredBy"] == "EVENT", found
+
+
+@given("I publish the advisor's starting tariff of {price:g} EUR/kWh over the target for \"{ven}\"")
+def step_publish_advisor_event(context, price, ven):
+    rows = [(s["start"], price) for s in _target()["slots"]]
+    body = _event_body(context.saved_program_id, "steering-advisor", [ven], "PRICE", "KWH", "EUR", rows)
+    r = bff_post("/api/events", json=body)
+    assert r.status_code == 200, r.text
+    context.advisor_event_id = r.json()["id"]
+    context.add_cleanup(_delete_event, context, context.advisor_event_id)
+
+
+def _undo_if_open():
+    run = bff_get("/api/steering/runs/current").json().get("run")
+    if run and run["state"] != "undone":
+        bff_post("/api/steering/runs/current/undo", json={})
+
+
+@when('I start the advisor on that event for "{ven}" with a threshold of {kw:g} kW')
+def step_start_advisor(context, ven, kw):
+    context.add_cleanup(_undo_if_open)
+    r = bff_post(
+        "/api/steering/runs",
+        json={
+            "eventId": context.advisor_event_id,
+            "vens": [ven],
+            "thresholdKw": kw,
+            # The editor's PRICE entry (signalRegistry EDITOR_FACTS), as the page sends it.
+            "settings": {
+                "k0EurPerKwhPerKw": 0.005,
+                "maxStepEurPerKwh": 0.1,
+                "damping": 0.7,
+                "priceMinEurPerKwh": -1,
+                "priceMaxEurPerKwh": 5,
+                "priceStepEurPerKwh": 0.01,
+            },
+        },
+    )
+    assert r.status_code == 200, r.text
+    context.run = r.json()
+    assert context.run["state"] == "suggesting", context.run
+    assert any(h["to"]["importEurPerKwh"] > h["from"]["importEurPerKwh"] for h in context.run["suggestion"]), (
+        "a plan above the target should raise a price: " + str(context.run["suggestion"])
+    )
+
+
+@when("I accept the advisor's suggestion")
+def step_accept(context):
+    r = bff_post("/api/steering/runs/current/accept", json={})
+    assert r.status_code == 200, r.text
+
+
+@then("within {seconds:d} seconds the advisor's round {n:d} is measured with every steered VEN replanned")
+def step_round_measured(context, seconds, n):
+    def run():
+        return bff_get("/api/steering/runs/current").json().get("run")
+
+    context.run = poll_until(
+        run,
+        lambda r: r is not None and len(r["rounds"]) >= n and r["rounds"][n - 1]["gap"] is not None,
+        timeout=seconds,
+        interval=5,
+        description=f"advisor round {n} measured",
+    )
+    round_ = context.run["rounds"][n - 1]
+    assert round_["replan"]["settled"] and not round_["partial"], round_["replan"]
+    assert round_["changes"], round_
+
+
+@then("the advisor's event on the VTN carries that round's prices")
+def step_event_carries(context):
+    event = vtn_get(f"/events/{context.advisor_event_id}", context.vtn_token).json()
+    by_start = {iv["intervalPeriod"]["start"]: iv["payloads"][0]["values"][0] for iv in event["intervals"]}
+    for change in context.run["rounds"][-1]["changes"]:
+        start = next(s for s in by_start if datetime.fromisoformat(s.replace("Z", "+00:00")) == datetime.fromisoformat(change["start"].replace("Z", "+00:00")))
+        assert abs(by_start[start] - change["to"]["importEurPerKwh"]) < 1e-9, (start, by_start, change)
+    assert event["payloadDescriptors"] == [{"payloadType": "PRICE", "units": "KWH", "currency": "EUR"}], event
+
+
+@when("I undo the advisor run")
+def step_undo(context):
+    r = bff_post("/api/steering/runs/current/undo", json={})
+    assert r.status_code == 200, r.text
+    assert r.json()["state"] == "undone", r.text
+
+
+@then("the advisor's event is gone from the VTN")
+def step_event_gone(context):
+    r = vtn_get(f"/events/{context.advisor_event_id}", context.vtn_token)
+    assert r.status_code == 404, r.text

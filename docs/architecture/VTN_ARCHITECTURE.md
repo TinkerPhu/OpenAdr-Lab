@@ -120,8 +120,13 @@ a report always identifies the VEN that submitted it.
 
 ### Signal workbench routes
 
-The VTN UI's Tariff page (`/tariff`) edits a signal as a draft and publishes it as an event. Two
-BFF routes serve it, both thin over `lab-core` so the UI holds no copy of a rule:
+The VTN UI's signal workbench (`components/SignalWorkbench.tsx`, on the Tariff page `/tariff` and twice
+on the Steering page) edits a signal as a draft and publishes it as an event. It edits one signal kind,
+declared as data in `utils/signalKinds.ts`: the tariff (PRICE, EXPORT_PRICE) or the site limits
+(IMPORT_/EXPORT_CAPACITY_LIMIT, kW, drawn on their own axis and ending with their band). The kind gives
+the chart (`FleetSignalChart` over `SignalLinesChart`), the VEN grouping (`tariffGroups`) and the rows
+(`tariffRows`) their types, labels, axis and hold rule. Two BFF routes serve it, both thin over
+`lab-core` so the UI holds no copy of a rule:
 
 | Route | Answers | Source of truth |
 |---|---|---|
@@ -154,7 +159,11 @@ apart into one switch, because a fleet switch moves its VENs one at a time; `uti
 `instantBefore` is the rule both pages use) and renders it with the same `PlanComparison`. The plan
 chart (`FleetPlanChart`) opens on accumulated energy per direction (`cumulativeEnergyKwh`, over the
 window both plans cover, so both curves start level), with power one click away; kW and a step
-become kWh in one place (`planDelta.ts`). The
+become kWh in one place (`planDelta.ts`). With `since` (plus `eventID` and `vens`), the same route answers
+`replanProgress`, decided by `replan_progress.rs`, which the advisor also waits on: a VEN counts once the
+plan it works to was adopted after its reference instant, which is the first `OpenAdrArrived` trace of the
+event since the change (a version edited in place is traced again), or the change instant when there is
+no event (an objective switch). The
 message carries each slot's `planned_kw_by_asset` and the plan's `objective` and `solve_status` as
 well, for the per-VEN plan the Fleet page opens: `GET /api/fleet/vens/:ven/plan` answers the newest
 stored payload of that VEN (`latest_plans_at`, the rows the sum reads). A VEN is absent past its
@@ -180,6 +189,54 @@ equal span before (`utils/fleetService.ts` `serviceWindows`, cut on a five-minut
 objective that serves less is visible beside the energy it saves. Tests: `fleet_service.rs`
 (`mod tests`), `__tests__/ServiceDelivered.test.tsx`, `__tests__/fleetService.test.ts`.
 
+
+### Steering
+
+The Steering page (`/steering`, `pages/Steering.tsx`) puts the levers side by side: a VEN picker, the
+objective control for the ticked group (`PUT /api/fleet/objective` with `vens`; `fleet_command::fleet_targets`
+applies the fleet's all-or-nothing rule to the listed VENs), the target curve, the advisor, and a tariff and
+a limits workbench. The BFF owns every number on it:
+
+| Route | Answers | Module |
+|---|---|---|
+| `GET/PUT /api/steering/target` | the one target curve (hourly `targetKw`, net, positive = import), versioned; a stale `expectedVersion` is 409 with the current target; clearing saves an empty curve | `steering_target.rs`, table `steering_target` |
+| `POST /api/steering/target/from-plan` | a new target equal to the plan of the steered VENs over the next hours | `steering_target::from_plan` |
+| `GET /api/steering/gap?vens=` | per target hour the plan's mean net power over the steered VENs, the gap and whether every steered VEN planned all of it; the mean over the complete hours | `steering_gap.rs` (`steered_plan`, `gap`, `planned_mean`) |
+| `GET /api/fleet/plan-accuracy?vens=` | per lead band (0/1/6/24 h) the summed plan's mean absolute error and bias against the measured power, over the hours every chosen VEN has both; under 24 hours no figure | `plan_accuracy.rs`, table `fleet_plan_accuracy` |
+| `/api/steering/runs` (`POST`, `GET current`, `POST current/accept`, `current/auto`, `current/stop`, `current/undo`) | the advisor run | `steering_run.rs`, `steering_run_store.rs`, table `steering_run` |
+
+`plan_accuracy::refresh` runs in the fleet store's retention loop after the rollup. Per VEN and finished
+hour it stores the mean of the plan current `lead` hours before the hour, computed with the fleet plan's
+own sum and `planned_mean`, beside the 1-minute measured mean (≥ 50 minutes). It fills from the newest
+stored hour (a first run backfills the 7 days of plans), and keeps 30 days. The chart shades ± the band
+of each hour's lead (`utils/planAccuracy.ts` only looks the band up).
+
+The advisor is a feedback loop on the real fleet:
+- **Start.** The page publishes the run's event with `toEventInput`: the steered VENs' tariff held hour
+  by hour over the target (`utils/advisorDraft.ts`, `heldValue`), targeted at them, priority from
+  `replacedPriorities`. It passes the PRICE entry's range and step from `EDITOR_FACTS` in the run's
+  settings, and the BFF measures the baseline gap and suggests.
+- **Suggest.** `steering_advice::suggest` moves both prices of a complete hour by gain × gap, capped per
+  round (default 0.005 EUR/kWh per kW, at most 0.10), snapped and kept in range.
+- **Publish.** `steering_event::rewrite_values` changes only the payload values of that one event, after
+  `hour_prices` confirmed each price is declared on the event in the lab unit, and PUTs back the VTN's
+  `EventRequest` fields.
+- **Wait.** The round waits on `replan_progress` (every 10 s, at most 5 minutes; then it is partial).
+- **Measure.** It measures the gap and re-estimates each hour's gain (`update_gain`, damped inverse of the
+  answer, clamped to k0/10..10·k0).
+- **Stop.** It stops by `stop_reason`.
+
+The run is a state machine over ports (`SteeringPorts`), so `steering_run_tests.rs` runs whole runs in
+virtual time against a fake fleet. `steering_run_store::BffPorts` is the production side. A run is one
+JSON row, saved after every step, and one task runs at a time (`SteeringRuntime`). At start-up a run left
+waiting is marked `interrupted` and is not resumed. Undo deletes the event.
+
+Tests:
+- unit tests in each module;
+- `steering_sql_tests.rs` (every steering query against a throwaway Postgres, ignored unless
+  `STEERING_TEST_DATABASE_URL` names a `steering_test` database);
+- `tests/features/fleet_steering.feature`;
+- the UI tests named in `SYSTEM-USE-CASES.md` UC 16.
 ---
 
 ## 4. OpenADR Message Sequences
