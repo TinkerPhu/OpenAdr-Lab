@@ -77,11 +77,26 @@ export function shortNames(names: (string | null)[]): (string | null)[] {
   return names.map((n) => (n === null ? null : n.slice(cut) || n));
 }
 
+/** The band whose interval holds `atMs`, if any. */
+export function bandInForce(bands: SignalBand[], atMs: number): SignalBand | undefined {
+  return bands.find((b) => Date.parse(b.from) <= atMs && atMs < Date.parse(b.to));
+}
+
+/**
+ * The value of one line at `atMs`, as the kind says a value holds: a limit only inside its band; a
+ * price also after it, until the next one is announced (the rule the tariff chart draws by).
+ */
+export function heldValue(bands: SignalBand[], atMs: number, kind: SignalKind): number | null {
+  const inForce = bandInForce(bands, atMs);
+  if (inForce || kind.holds === "within-band") return inForce?.value ?? null;
+  const before = bands.filter((b) => Date.parse(b.from) <= atMs);
+  return before.length ? before[before.length - 1].value : null;
+}
+
 /** The import band's event name in force at `atMs`, else the first import band's: one name per group. */
 function winningEventName(bands: SignalBand[], atMs: number, importType: string): string | null {
   const prices = bands.filter((b) => b.payloadType === importType);
-  const inForce = prices.find((b) => Date.parse(b.from) <= atMs && atMs < Date.parse(b.to));
-  return (inForce ?? prices[0])?.eventName ?? null;
+  return (bandInForce(prices, atMs) ?? prices[0])?.eventName ?? null;
 }
 
 const venCount = (n: number) => `${n} VEN${n === 1 ? "" : "s"}`;
@@ -199,10 +214,7 @@ export function bandLineRows(lines: TariffLine[], tMin: number, tMax: number): T
     .map((ts) => ({
       ts,
       values: Object.fromEntries(
-        lines.map((line) => {
-          const band = line.bands.find((b) => Date.parse(b.from) <= ts && ts < Date.parse(b.to));
-          return [line.key, band?.value ?? null];
-        }),
+        lines.map((line) => [line.key, bandInForce(line.bands, ts)?.value ?? null]),
       ),
     }));
 }

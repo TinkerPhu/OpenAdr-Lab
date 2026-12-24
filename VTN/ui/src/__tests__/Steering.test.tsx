@@ -26,6 +26,12 @@ vi.mock("../components/TargetEditor", () => ({
     return <div data-testid="target-stub" />;
   },
 }));
+vi.mock("../components/AdvisorPanel", () => ({
+  AdvisorPanel: (p: { vens: string[] }) => {
+    seen.target.push(p.vens);
+    return <div data-testid="advisor-stub" />;
+  },
+}));
 vi.mock("../components/SignalWorkbench", () => ({
   SignalWorkbench: (p: { kind: { id: string }; idPrefix: string }) => {
     seen.workbench.push([p.kind.id, p.idPrefix]);

@@ -27,6 +27,7 @@ import {
   draftFromPattern,
   eventPayloadTypes,
   newDraft,
+  replacedPriorities,
   toEventInput,
   validateDraft,
   type SignalDraft,
@@ -157,13 +158,8 @@ export function SignalWorkbench({
     setPublishedAt(null);
   }
 
-  const replacedPriorities = useMemo(
-    () =>
-      draft
-        ? events
-            .filter((e) => eventPayloadTypes(e.intervals).some((t) => draft.types.includes(t)))
-            .map((e) => e.priority)
-        : [],
+  const replaced = useMemo(
+    () => (draft ? replacedPriorities(events, draft.types) : []),
     [draft, events],
   );
 
@@ -362,7 +358,7 @@ export function SignalWorkbench({
             open={publishOpen}
             draft={draft}
             registry={registry}
-            replacedPriorities={replacedPriorities}
+            replacedPriorities={replaced}
             onClose={() => setPublishOpen(false)}
             onPublished={() => setPublishedAt(Date.now())}
           />

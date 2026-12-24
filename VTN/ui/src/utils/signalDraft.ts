@@ -307,6 +307,16 @@ export function validateDraft(draft: SignalDraft, registry: SignalRegistry): Dra
  * replaces. Lower number wins; an absent priority is the lowest of all; at 0 the
  * newer `createdDateTime` breaks the tie (BL-02, `rate_schedule.rs`).
  */
+/** The priorities a new event carrying `types` must beat: every event carrying one of them. */
+export function replacedPriorities(
+  events: { intervals?: unknown; priority?: number | null }[],
+  types: string[],
+): (number | null | undefined)[] {
+  return events
+    .filter((e) => eventPayloadTypes(e.intervals).some((t) => types.includes(t)))
+    .map((e) => e.priority);
+}
+
 export function supersedePriority(replaced: (number | null | undefined)[]): number {
   const numbers = replaced.filter((p): p is number => typeof p === "number");
   return numbers.length === 0 ? 0 : Math.max(0, Math.min(...numbers) - 1);

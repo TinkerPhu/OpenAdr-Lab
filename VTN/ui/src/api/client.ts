@@ -1,4 +1,4 @@
-import type { EventInput, FleetHistory, FleetLive, FleetPlan, FleetService, PlanAccuracy, PlanChange, SteeringGapResponse, SteeringTarget, TargetSlot, FleetReactions, FleetSignals, HealthStatus, PatternInterval, Program, ProgramInput, Report, SignalPreview, Ven, VenPlan, VtnEvent, WireSignalFacts } from "./types";
+import type { EventInput, FleetHistory, FleetLive, FleetPlan, FleetService, AdvisorRun, AdvisorStart, PlanAccuracy, PlanChange, SteeringGapResponse, SteeringTarget, TargetSlot, FleetReactions, FleetSignals, HealthStatus, PatternInterval, Program, ProgramInput, Report, SignalPreview, Ven, VenPlan, VtnEvent, WireSignalFacts } from "./types";
 import { debugLog } from "@lab/ui/debugLog";
 
 let reqCounter = 0;
@@ -262,5 +262,23 @@ export class BffApi {
     const r = await this.getReq(`/api/fleet/plan-accuracy${q}`);
     if (!r.ok) throw new Error(`plan accuracy ${r.status}`);
     return r.json();
+  }
+
+  /** The newest advisor run (or null) and whether a round is running. */
+  async steeringRun(): Promise<{ run: AdvisorRun | null; busy: boolean }> {
+    const r = await this.getReq("/api/steering/runs/current");
+    if (!r.ok) throw new Error(`steering run ${r.status}`);
+    return r.json();
+  }
+
+  /** Start, accept, run N rounds, stop or undo; the BFF's refusal comes back as the error. */
+  async steeringRunAction(path: string, body?: unknown): Promise<unknown> {
+    const r = await this.jsonReq("POST", `/api/steering/runs${path}`, body ?? {});
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? `steering run ${r.status}`);
+    return r.json();
+  }
+
+  async startSteeringRun(start: AdvisorStart): Promise<AdvisorRun> {
+    return (await this.steeringRunAction("", start)) as AdvisorRun;
   }
 }

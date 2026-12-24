@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::Result;
 use chrono::{DateTime, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 
 use crate::fleet_plan::ContributingPlan;
@@ -28,7 +28,7 @@ pub enum ReplanReference<'a> {
     Seen(&'a BTreeMap<String, DateTime<Utc>>),
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ReplanProgress {
     pub replanned: usize,

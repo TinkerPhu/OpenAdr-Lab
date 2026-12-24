@@ -78,6 +78,7 @@ impl AppCtx {
             fleet_writer: None,
             fleet_commands: None,
             fleet_root: "openadr-lab".into(),
+            steering: Arc::new(Default::default()),
         }
     }
 

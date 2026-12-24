@@ -223,6 +223,16 @@ pub async fn refresh(pool: &PgPool, now: DateTime<Utc>) -> Result<usize> {
     Ok(written)
 }
 
+/// `refresh`, with its outcome logged: the retention loop's call, made after the rollup so the
+/// hours it compares against are complete.
+pub async fn refresh_logged(pool: &PgPool, now: DateTime<Utc>) {
+    match refresh(pool, now).await {
+        Ok(n) if n > 0 => tracing::info!(rows = n, "plan accuracy refreshed"),
+        Ok(_) => {}
+        Err(e) => tracing::warn!(error = %e, "plan accuracy refresh failed"),
+    }
+}
+
 /// Every stored comparison, for `accuracy`.
 pub async fn load(pool: &PgPool) -> Result<Vec<AccuracyRow>> {
     let rows: Vec<(String, DateTime<Utc>, i32, f64, f64)> = sqlx::query_as(

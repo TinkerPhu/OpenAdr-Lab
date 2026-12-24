@@ -15,7 +15,13 @@ mod recorder;
 mod replan_progress;
 mod routes;
 mod signal_workbench;
+mod steering_advice;
+mod steering_event;
 mod steering_gap;
+mod steering_run;
+mod steering_run_store;
+#[cfg(test)]
+mod steering_sql_tests;
 mod steering_target;
 #[cfg(test)]
 mod test_support;
@@ -63,6 +69,8 @@ pub struct AppCtx {
     pub fleet_commands: Option<Arc<dyn fleet_command::CommandPublisher>>,
     /// The topic root the fleet lives under (`FLEET_MQTT_ROOT`).
     pub fleet_root: String,
+    /// The steering advisor's one running task (openspec `fleet-steering-page`).
+    pub steering: Arc<steering_run_store::SteeringRuntime>,
 }
 
 async fn metrics_middleware(State(_ctx): State<AppCtx>, req: Request, next: Next) -> Response {
@@ -158,6 +166,7 @@ async fn main() -> anyhow::Result<()> {
         fleet_writer: telemetry_writer.clone(),
         fleet_commands,
         fleet_root,
+        steering: Arc::new(Default::default()),
     };
 
     // Phase 1 (A-2): VTN recorder, gated on DATABASE_URL being set. Spawning
@@ -177,10 +186,7 @@ async fn main() -> anyhow::Result<()> {
         info!("DATABASE_URL not set — VTN recorder disabled");
     }
 
-    let cors = CorsLayer::new()
-        .allow_origin(Any)
-        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
-        .allow_headers(Any);
+    let cors = cors_layer();
 
     let x_request_id = HeaderName::from_static("x-request-id");
 
@@ -199,6 +205,14 @@ async fn main() -> anyhow::Result<()> {
     info!("BFF listening on {}", cfg.listen_addr);
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+/// Any origin may call the BFF: it serves the lab's own UI on the lab network.
+fn cors_layer() -> CorsLayer {
+    CorsLayer::new()
+        .allow_origin(Any)
+        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
+        .allow_headers(Any)
 }
 
 /// Every route the BFF serves, before state and layers. Kept out of `main` so adding a route does
@@ -259,6 +273,27 @@ fn api_routes() -> Router<AppCtx> {
             post(routes::steering::target_from_plan),
         )
         .route("/api/steering/gap", get(routes::steering::get_gap))
+        .route("/api/steering/runs", post(routes::steering_runs::post_run))
+        .route(
+            "/api/steering/runs/current",
+            get(routes::steering_runs::get_current),
+        )
+        .route(
+            "/api/steering/runs/current/accept",
+            post(routes::steering_runs::post_accept),
+        )
+        .route(
+            "/api/steering/runs/current/auto",
+            post(routes::steering_runs::post_auto),
+        )
+        .route(
+            "/api/steering/runs/current/stop",
+            post(routes::steering_runs::post_stop),
+        )
+        .route(
+            "/api/steering/runs/current/undo",
+            post(routes::steering_runs::post_undo),
+        )
         .route(
             "/api/fleet/plan-accuracy",
             get(routes::steering::get_plan_accuracy),

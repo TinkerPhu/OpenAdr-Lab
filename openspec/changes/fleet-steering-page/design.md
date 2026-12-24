@@ -112,10 +112,15 @@ to it before validating, and refusals and skips are reported as today. `command_
 
 **Each round:** `steering::rewrite_values`:
 - reads the event back;
-- checks with `PayloadReader` that each payload's declared unit is the lab's unit for its type, and refuses
-  otherwise;
+- checks with `PayloadReader` that each price is declared on the event itself in the lab's unit, and
+  refuses otherwise;
 - replaces the values of the hours that changed;
-- `PUT`s the event.
+- `PUT`s it back reduced to the VTN's `EventRequest` fields (`objectType`, `programID`, `eventName`,
+  `duration`, `priority`, `targets`, `reportDescriptors`, `payloadDescriptors`, `intervalPeriod`,
+  `intervals`).
+
+The price range and step come from the editor's `EDITOR_FACTS` entry for PRICE, handed to the run by the
+page, so the BFF keeps no second copy of them.
 
 Descriptors, timing, targets and priority are never written by the BFF.
 
@@ -163,10 +168,7 @@ adopted after its reference instant:
 The advisor waits on the same function. It polls every 10 s, and times out after 5 minutes by default.
 
 ### D9 Runs as a BFF task with stored state
-**Tables:**
-- `lab_recorder.steering_run`: target snapshot, VENs, rounds requested, threshold, event id, state
-  (`suggesting | waiting | done | stopped | undone | interrupted`), stop reason.
-- `lab_recorder.steering_round`: published values, published at, replan progress, gap per hour, mean gap.
+**Storage:** one row per run in `lab_recorder.steering_run`: the state in a column, the whole run (target snapshot, VENs, settings, event id, baseline gap, gains, pending suggestion, rounds with published values, replan progress and gap) as JSON. Every step is saved before the next begins.
 
 **Running:**
 - One tokio task per active run. Clock and sleep are injected (determinism rule), so tests run a whole run

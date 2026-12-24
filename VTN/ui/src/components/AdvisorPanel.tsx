@@ -1,0 +1,309 @@
+import { useMemo, useState } from "react";
+import {
+  Alert,
+  Button,
+  Chip,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
+  TextField,
+  Typography,
+} from "@mui/material";
+import {
+  useEvents,
+  useFleetSignals,
+  usePrograms,
+  useSignalRegistry,
+  useStartSteeringRun,
+  useSteeringGap,
+  useSteeringRun,
+  useSteeringRunAction,
+} from "../api/hooks";
+import type { AdvisorRun, StopReason, SuggestedHour, VtnEvent } from "../api/types";
+import { advisorDraft } from "../utils/advisorDraft";
+import { replacedPriorities, toEventInput } from "../utils/signalDraft";
+import { TARIFF_KIND } from "../utils/signalKinds";
+
+/** The tariff ahead the advisor starts from: as far as the longest target reaches. */
+const SIGNALS_AHEAD_MINUTES = 48 * 60;
+
+const STOP_WORDS: Record<StopReason, string> = {
+  target_reached: "target reached: the mean gap fell below the threshold",
+  no_improvement: "stopped: two rounds without the gap falling",
+  rounds_used: "the rounds asked for are used",
+  nothing_to_steer: "nothing to steer: no hour has every steered VEN planned",
+};
+
+const hhmm = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const eur = (v: number | null) => (v === null ? "—" : v.toFixed(2));
+const kw = (v: number | null | undefined) => (v === null || v === undefined ? "—" : `${v.toFixed(1)} kW`);
+
+function SuggestionTable({ hours }: { hours: SuggestedHour[] }) {
+  const changed = hours.filter((h) => h.from.importEurPerKwh !== h.to.importEurPerKwh);
+  if (changed.length === 0) {
+    return <Typography variant="body2">No hour has a gap the price step can act on.</Typography>;
+  }
+  return (
+    <Table size="small" data-testid="advisor-suggestion">
+      <TableHead>
+        <TableRow>
+          <TableCell>Hour</TableCell>
+          <TableCell>Gap</TableCell>
+          <TableCell>Import EUR/kWh</TableCell>
+          <TableCell>Export EUR/kWh</TableCell>
+        </TableRow>
+      </TableHead>
+      <TableBody>
+        {changed.map((h) => (
+          <TableRow key={h.start} data-testid={`advisor-hour-${hhmm(h.start)}`}>
+            <TableCell>{hhmm(h.start)}</TableCell>
+            <TableCell>{kw(h.gapKw)}</TableCell>
+            <TableCell>
+              {eur(h.from.importEurPerKwh)} → {eur(h.to.importEurPerKwh)}
+              {h.limited && <Chip size="small" label="limited" sx={{ ml: 1 }} />}
+            </TableCell>
+            <TableCell>
+              {eur(h.from.exportEurPerKwh)} → {eur(h.to.exportEurPerKwh)}
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+function RoundsTable({ run }: { run: AdvisorRun }) {
+  const means = [run.baseline.meanAbsGapKw, ...run.rounds.map((r) => r.gap?.meanAbsGapKw ?? null)];
+  return (
+    <Stack spacing={1}>
+      <Typography variant="body2" data-testid="advisor-trend">
+        Mean gap: {means.map((m) => kw(m)).join(" → ")}
+      </Typography>
+      {run.rounds.length > 0 && (
+        <Table size="small" data-testid="advisor-rounds">
+          <TableHead>
+            <TableRow>
+              <TableCell>Round</TableCell>
+              <TableCell>Published</TableCell>
+              <TableCell>Hours changed</TableCell>
+              <TableCell>Replans</TableCell>
+              <TableCell>Mean gap</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {run.rounds.map((r) => (
+              <TableRow key={r.n} data-testid={`advisor-round-${r.n}`}>
+                <TableCell>{r.n}</TableCell>
+                <TableCell>{new Date(r.publishedAt).toLocaleTimeString()}</TableCell>
+                <TableCell>{r.changes.length}</TableCell>
+                <TableCell>
+                  {r.replan?.label ?? "waiting…"}
+                  {r.partial && <Chip size="small" color="warning" label="partial" sx={{ ml: 1 }} />}
+                </TableCell>
+                <TableCell>{r.gap ? kw(r.gap.meanAbsGapKw) : "—"}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </Stack>
+  );
+}
+
+/**
+ * The steering advisor: start a run that tunes the tariff of the steered VENs toward the target,
+ * accept its suggestions one at a time or let a few rounds run, and stop or undo it at any time.
+ * The run is the BFF's (`steering_run`): this panel starts it, shows it and sends commands; every
+ * number shown is the BFF's.
+ */
+export function AdvisorPanel({ vens, nowMs }: { vens: string[]; nowMs: number }) {
+  const runQuery = useSteeringRun();
+  const action = useSteeringRunAction();
+  const startRun = useStartSteeringRun();
+  const gap = useSteeringGap(vens);
+  const signals = useFleetSignals(60, SIGNALS_AHEAD_MINUTES);
+  const events = useEvents();
+  const registry = useSignalRegistry();
+  const programs = usePrograms();
+  const [thresholdKw, setThresholdKw] = useState(2);
+  const [rounds, setRounds] = useState(3);
+  const [k0, setK0] = useState(0.005);
+  const [maxStep, setMaxStep] = useState(0.1);
+
+  const run = runQuery.data?.run ?? null;
+  const busy = runQuery.data?.busy ?? false;
+  const open = run !== null && (run.state === "suggesting" || run.state === "waiting");
+  const allEvents: VtnEvent[] = useMemo(() => events.data ?? [], [events.data]);
+
+  const draft = useMemo(() => {
+    if (!registry.data) return { ok: false as const, reason: "Reading the signal registry…" };
+    return advisorDraft({
+      target: gap.data?.target.slots ?? [],
+      vens,
+      signals: signals.data,
+      events: allEvents,
+      registry: registry.data,
+      nowMs,
+      fallbackProgramID: programs.data?.[0]?.id ?? "",
+    });
+  }, [registry.data, gap.data, vens, signals.data, allEvents, nowMs, programs.data]);
+
+  function start() {
+    if (!draft.ok || !registry.data) return;
+    const price = registry.data[TARIFF_KIND.types[0]];
+    startRun.mutate({
+      event: toEventInput(draft.draft, registry.data, replacedPriorities(allEvents, draft.draft.types)),
+      start: {
+        vens,
+        thresholdKw,
+        settings: {
+          k0EurPerKwhPerKw: k0,
+          maxStepEurPerKwh: maxStep,
+          damping: 0.7,
+          priceMinEurPerKwh: price.min,
+          priceMaxEurPerKwh: price.max,
+          priceStepEurPerKwh: price.step,
+        },
+      },
+    });
+  }
+  const post = (path: string, body?: unknown) => action.mutate({ path, body });
+  const error = (action.error ?? startRun.error) as Error | null;
+
+  if (runQuery.isError) {
+    return (
+      <Alert severity="info" data-testid="advisor-unavailable">
+        The steering store is not connected, so the advisor cannot run.
+      </Alert>
+    );
+  }
+
+  return (
+    <Stack spacing={1} data-testid="advisor-panel">
+      {error && (
+        <Alert severity="warning" data-testid="advisor-error">
+          {error.message}
+        </Alert>
+      )}
+
+      {!open && (
+        <Stack spacing={1}>
+          <Stack direction="row" spacing={1} alignItems="center">
+            <TextField
+              size="small"
+              type="number"
+              label="Stop below (kW)"
+              value={thresholdKw}
+              onChange={(e) => setThresholdKw(Number(e.target.value))}
+              inputProps={{ "data-testid": "advisor-threshold", step: 0.5, min: 0 }}
+              sx={{ width: 140 }}
+            />
+            <TextField
+              size="small"
+              type="number"
+              label="Gain (EUR/kWh per kW)"
+              value={k0}
+              onChange={(e) => setK0(Number(e.target.value))}
+              inputProps={{ "data-testid": "advisor-gain", step: 0.001, min: 0 }}
+              sx={{ width: 180 }}
+            />
+            <TextField
+              size="small"
+              type="number"
+              label="Max change per round"
+              value={maxStep}
+              onChange={(e) => setMaxStep(Number(e.target.value))}
+              inputProps={{ "data-testid": "advisor-max-step", step: 0.01, min: 0 }}
+              sx={{ width: 170 }}
+            />
+            <Button
+              variant="contained"
+              disabled={!draft.ok || startRun.isPending}
+              onClick={start}
+              data-testid="advisor-start"
+            >
+              Start advisor
+            </Button>
+          </Stack>
+          {!draft.ok && (
+            <Typography variant="body2" color="text.secondary" data-testid="advisor-cannot-start">
+              {draft.reason}
+            </Typography>
+          )}
+          {draft.ok && (
+            <Typography variant="body2" color="text.secondary" data-testid="advisor-starts-from">
+              Starts from {draft.fromTariff}, as one event of its own for{" "}
+              {vens.length === 0 ? "every VEN" : vens.join(", ")}.
+              {draft.mixed && " The steered VENs are on more than one tariff; all start from this one."}
+            </Typography>
+          )}
+        </Stack>
+      )}
+
+      {run && (
+        <Stack spacing={1} data-testid="advisor-run">
+          <Stack direction="row" spacing={1} alignItems="center">
+            <Chip label={`Run ${run.id}: ${run.state}`} data-testid="advisor-state" />
+            {run.stopReason && (
+              <Typography variant="body2" data-testid="advisor-stop-reason">
+                {STOP_WORDS[run.stopReason]}
+              </Typography>
+            )}
+            {run.note && (
+              <Typography variant="body2" color="warning.main" data-testid="advisor-note">
+                {run.note}
+              </Typography>
+            )}
+          </Stack>
+
+          {run.state === "suggesting" && !busy && (
+            <>
+              <SuggestionTable hours={run.suggestion} />
+              <Stack direction="row" spacing={1} alignItems="center">
+                <Button variant="contained" onClick={() => post("/current/accept")} data-testid="advisor-accept">
+                  Accept and publish
+                </Button>
+                <TextField
+                  size="small"
+                  type="number"
+                  label="Rounds"
+                  value={rounds}
+                  onChange={(e) => setRounds(Number(e.target.value))}
+                  inputProps={{ "data-testid": "advisor-rounds-count", min: 1, max: 10 }}
+                  sx={{ width: 90 }}
+                />
+                <Button variant="outlined" onClick={() => post("/current/auto", { rounds })} data-testid="advisor-auto">
+                  Run {rounds} rounds
+                </Button>
+              </Stack>
+            </>
+          )}
+          {(run.state === "waiting" || busy) && (
+            <Typography variant="body2" data-testid="advisor-waiting">
+              Round {run.rounds.length} published; waiting for the VENs to replan
+              {run.rounds[run.rounds.length - 1]?.replan ? ` (${run.rounds[run.rounds.length - 1].replan?.label})` : ""}.
+            </Typography>
+          )}
+
+          <Stack direction="row" spacing={1}>
+            {open && (
+              <Button onClick={() => post("/current/stop")} data-testid="advisor-stop">
+                Stop
+              </Button>
+            )}
+            {run.state !== "undone" && (
+              <Button color="warning" onClick={() => post("/current/undo")} data-testid="advisor-undo">
+                Undo (delete its event)
+              </Button>
+            )}
+          </Stack>
+
+          <RoundsTable run={run} />
+        </Stack>
+      )}
+    </Stack>
+  );
+}

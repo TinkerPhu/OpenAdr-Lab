@@ -1,0 +1,165 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AdvisorPanel } from "../components/AdvisorPanel";
+import { buildSignalRegistry } from "../utils/signalRegistry";
+import type { AdvisorRun, SteeringGap } from "../api/types";
+
+const H = (h: number) => `2026-12-24T${String(h).padStart(2, "0")}:00:00.000Z`;
+const REGISTRY = buildSignalRegistry([{ payloadType: "PRICE", units: "KWH", currency: "EUR" }]);
+const GAP: SteeringGap = { rows: [], meanAbsGapKw: 8, completeRows: 1, steeredVens: 3 };
+
+let runData: { run: AdvisorRun | null; busy: boolean } = { run: null, busy: false };
+const post = vi.fn();
+const start = vi.fn();
+vi.mock("../api/hooks", () => ({
+  useSteeringRun: () => ({ data: runData, isError: false }),
+  useSteeringRunAction: () => ({ mutate: post, error: null }),
+  useStartSteeringRun: () => ({ mutate: start, isPending: false, error: null }),
+  useSteeringGap: () => ({
+    data: { target: { version: 1, updatedAt: H(9), slots: [{ start: H(17), end: H(18), targetKw: 44 }] } },
+  }),
+  useFleetSignals: () => ({
+    data: {
+      from: H(9),
+      to: H(23),
+      rejectedEvents: 0,
+      vens: [
+        {
+          venName: "ven-4",
+          bands: [{ from: H(16), to: H(20), eventID: "ev-tou", eventName: "tou", payloadType: "PRICE", value: 0.3 }],
+        },
+      ],
+    },
+  }),
+  useEvents: () => ({ data: [{ id: "ev-tou", programID: "prog-1", eventName: "tou", priority: 3, intervals: [{ payloads: [{ type: "PRICE" }] }] }] }),
+  useSignalRegistry: () => ({ data: REGISTRY }),
+  usePrograms: () => ({ data: [{ id: "prog-1" }] }),
+}));
+
+const hour = (from: number, to: number) => ({
+  start: H(17),
+  end: H(18),
+  gapKw: 8,
+  gain: 0.005,
+  from: { start: H(17), end: H(18), importEurPerKwh: from, exportEurPerKwh: null },
+  to: { start: H(17), end: H(18), importEurPerKwh: to, exportEurPerKwh: null },
+  limited: false,
+});
+function run(over: Partial<AdvisorRun>): AdvisorRun {
+  return {
+    id: 4,
+    createdAt: H(9),
+    eventId: "ev-steer",
+    vens: ["ven-4"],
+    target: [],
+    settings: {
+      k0EurPerKwhPerKw: 0.005,
+      maxStepEurPerKwh: 0.1,
+      damping: 0.7,
+      priceMinEurPerKwh: -1,
+      priceMaxEurPerKwh: 5,
+      priceStepEurPerKwh: 0.01,
+    },
+    thresholdKw: 2,
+    roundsAsked: 0,
+    state: "suggesting",
+    stopReason: null,
+    note: null,
+    baseline: GAP,
+    hours: [H(17)],
+    gains: [0.005],
+    suggestion: [hour(0.3, 0.34)],
+    rounds: [],
+    ...over,
+  };
+}
+
+describe("AdvisorPanel", () => {
+  beforeEach(() => {
+    post.mockClear();
+    start.mockClear();
+    runData = { run: null, busy: false };
+  });
+
+  it("starts a run on the steered VENs' tariff, with the editor's price range", () => {
+    render(<AdvisorPanel vens={["ven-4"]} nowMs={Date.parse(H(9))} />);
+    expect(screen.getByTestId("advisor-starts-from")).toHaveTextContent("ven-4");
+    fireEvent.click(screen.getByTestId("advisor-start"));
+    const { event, start: req } = start.mock.calls[0][0];
+    expect(event.targets).toEqual(["ven-4"]);
+    expect(event.priority).toBe(2);
+    expect(event.intervals[0].payloads[0]).toEqual({ type: "PRICE", values: [0.3] });
+    expect(req.settings).toMatchObject({ priceMinEurPerKwh: -1, priceMaxEurPerKwh: 5, priceStepEurPerKwh: 0.01 });
+    expect(req.thresholdKw).toBe(2);
+  });
+
+  it("shows the suggestion hour by hour, and accepts it or runs N rounds", () => {
+    runData = { run: run({}), busy: false };
+    render(<AdvisorPanel vens={["ven-4"]} nowMs={Date.parse(H(9))} />);
+    expect(screen.getByTestId("advisor-suggestion")).toHaveTextContent("0.30 → 0.34");
+    fireEvent.click(screen.getByTestId("advisor-accept"));
+    fireEvent.click(screen.getByTestId("advisor-auto"));
+    expect(post.mock.calls).toEqual([[{ path: "/current/accept", body: undefined }], [{ path: "/current/auto", body: { rounds: 3 } }]]);
+    expect(screen.queryByTestId("advisor-start")).toBeNull();
+  });
+
+  it("while a round waits it offers only stop and undo, and says how far the replans are", () => {
+    runData = {
+      run: run({
+        state: "waiting",
+        rounds: [
+          {
+            n: 1,
+            publishedAt: H(10),
+            changes: [hour(0.3, 0.34)],
+            replan: { replanned: 2, total: 3, settled: false, pending: ["ven-6"], label: "2 of 3 VENs replanned" },
+            partial: false,
+            measuredAt: null,
+            gap: null,
+          },
+        ],
+      }),
+      busy: true,
+    };
+    render(<AdvisorPanel vens={["ven-4"]} nowMs={Date.parse(H(10))} />);
+    expect(screen.getByTestId("advisor-waiting")).toHaveTextContent("2 of 3 VENs replanned");
+    expect(screen.queryByTestId("advisor-accept")).toBeNull();
+    fireEvent.click(screen.getByTestId("advisor-stop"));
+    fireEvent.click(screen.getByTestId("advisor-undo"));
+    expect(post.mock.calls.map((c) => c[0].path)).toEqual(["/current/stop", "/current/undo"]);
+  });
+
+  it("a finished run says why it stopped, shows the gap trend and still offers undo", () => {
+    runData = {
+      run: run({
+        state: "done",
+        stopReason: "target_reached",
+        suggestion: [],
+        rounds: [
+          {
+            n: 1,
+            publishedAt: H(10),
+            changes: [hour(0.3, 0.34)],
+            replan: { replanned: 3, total: 3, settled: true, pending: [], label: "3 of 3 VENs replanned" },
+            partial: true,
+            measuredAt: H(10),
+            gap: { ...GAP, meanAbsGapKw: 1.5 },
+          },
+        ],
+      }),
+      busy: false,
+    };
+    render(<AdvisorPanel vens={["ven-4"]} nowMs={Date.parse(H(11))} />);
+    expect(screen.getByTestId("advisor-stop-reason")).toHaveTextContent("target reached");
+    expect(screen.getByTestId("advisor-trend")).toHaveTextContent("8.0 kW → 1.5 kW");
+    expect(screen.getByTestId("advisor-round-1")).toHaveTextContent("partial");
+    expect(screen.getByTestId("advisor-undo")).toBeInTheDocument();
+    expect(screen.getByTestId("advisor-start")).toBeInTheDocument();
+  });
+
+  it("an undone run offers no undo", () => {
+    runData = { run: run({ state: "undone", suggestion: [] }), busy: false };
+    render(<AdvisorPanel vens={[]} nowMs={Date.parse(H(11))} />);
+    expect(screen.queryByTestId("advisor-undo")).toBeNull();
+  });
+});

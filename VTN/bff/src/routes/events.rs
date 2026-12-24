@@ -43,7 +43,7 @@ pub async fn get_events(
     Ok(Json(data))
 }
 
-async fn invalidate_events_cache(ctx: &AppCtx) {
+pub(crate) async fn invalidate_events_cache(ctx: &AppCtx) {
     ctx.cache.invalidate("events").await;
     ctx.cache.invalidate("events?active=true").await;
     ctx.cache.invalidate("events?active=false").await;

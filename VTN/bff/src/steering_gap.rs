@@ -23,7 +23,7 @@ pub struct TargetSlot {
     pub target_kw: f64,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct GapRow {
     pub start: DateTime<Utc>,
@@ -39,7 +39,7 @@ pub struct GapRow {
     pub complete: bool,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Gap {
     pub rows: Vec<GapRow>,

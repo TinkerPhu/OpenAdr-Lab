@@ -61,16 +61,16 @@
 
 ## 6. Advisor (D6, D7, D9)
 
-- [ ] 6.1 `steering::suggest` as a pure function. Tests: plan above target raises both prices; range and
+- [x] 6.1 `steering::suggest` as a pure function. Tests: plan above target raises both prices; range and
   Δmax clamp and mark the hour; incomplete hours unchanged; the sensitivity update only with a valid sign.
-- [ ] 6.2 `steering::rewrite_values`: reads the event, checks declared units with `PayloadReader`, changes
+- [x] 6.2 `steering::rewrite_values`: reads the event, checks declared units with `PayloadReader`, changes
   only values, and PUTs. Tests: a unit mismatch is refused; descriptors, timing, targets and priority stay
   byte-identical.
-- [ ] 6.3 Run tables, the run task with injected clock and sleep, the stop rules, interrupted-on-start, and
+- [x] 6.3 Run tables, the run task with injected clock and sleep, the stop rules, interrupted-on-start, and
   the routes (`runs`, `current`, `accept`, `stop`, `undo`). A virtual-time test runs a 3-round run against a
   mock VTN and a mock replan source: it converges, a timeout gives a partial round, and undo deletes the
   event.
-- [ ] 6.4 Advisor panel on the Steering page: start a run (unfold the live tariff into the hourly draft
+- [x] 6.4 Advisor panel on the Steering page: start a run (unfold the live tariff into the hourly draft
   through the preview, publish with `toEventInput`, create the run), the suggestion per hour, accept, run N
   rounds, stop, undo, the round table and the gap trend. UI unit tests.
 

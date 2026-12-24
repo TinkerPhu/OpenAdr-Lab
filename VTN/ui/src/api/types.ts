@@ -391,3 +391,71 @@ export type PlanAccuracy = {
   bands: BandAccuracy[];
 };
 
+/** The advisor's tuning knobs (`steering_advice::AdvisorSettings`). */
+export type AdvisorSettings = {
+  k0EurPerKwhPerKw: number;
+  maxStepEurPerKwh: number;
+  damping: number;
+  priceMinEurPerKwh: number;
+  priceMaxEurPerKwh: number;
+  priceStepEurPerKwh: number;
+};
+
+export type HourPrices = {
+  start: string;
+  end: string;
+  importEurPerKwh: number;
+  exportEurPerKwh: number | null;
+};
+
+/** One hour of a suggestion: its gap, its gain, and the prices from and to. */
+export type SuggestedHour = {
+  start: string;
+  end: string;
+  gapKw: number | null;
+  gain: number;
+  from: HourPrices;
+  to: HourPrices;
+  limited: boolean;
+};
+
+export type RunState = "suggesting" | "waiting" | "done" | "stopped" | "undone" | "interrupted";
+export type StopReason = "target_reached" | "no_improvement" | "rounds_used" | "nothing_to_steer";
+
+export type AdvisorRound = {
+  n: number;
+  publishedAt: string;
+  changes: SuggestedHour[];
+  replan: ReplanProgress | null;
+  partial: boolean;
+  measuredAt: string | null;
+  gap: SteeringGap | null;
+};
+
+/** An advisor run as the BFF keeps it (`steering_run::Run`). */
+export type AdvisorRun = {
+  id: number;
+  createdAt: string;
+  eventId: string;
+  vens: string[];
+  target: TargetSlot[];
+  settings: AdvisorSettings;
+  thresholdKw: number;
+  roundsAsked: number;
+  state: RunState;
+  stopReason: StopReason | null;
+  note: string | null;
+  baseline: SteeringGap;
+  hours: string[];
+  gains: number[];
+  suggestion: SuggestedHour[];
+  rounds: AdvisorRound[];
+};
+
+export type AdvisorStart = {
+  eventId: string;
+  vens: string[];
+  thresholdKw: number;
+  settings: AdvisorSettings;
+};
+

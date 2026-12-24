@@ -25,7 +25,7 @@
   "VEN/src/tasks/poll_events/mod.rs::spawn_event_poll": 157,
   "VEN/src/tasks/sim_tick/tick.rs::tick_once": 147,
   "VEN/src/vtn_reports.rs::upsert_report": 102,
-  "VTN/bff/src/main.rs::main": 117
+  "VTN/bff/src/main.rs::main": 115
  },
  "test_duplicated_windows": {
   "VEN/src/controller/milp_planner/tests": 156

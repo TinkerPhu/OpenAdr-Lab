@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBffContext } from "./bffContext";
-import type { EventInput, PlanChange, ProgramInput, TargetSlot } from "./types";
+import type { AdvisorStart, EventInput, PlanChange, ProgramInput, TargetSlot } from "./types";
 import { debugLog } from "@lab/ui/debugLog";
 import { buildSignalRegistry } from "../utils/signalRegistry";
 
@@ -325,6 +325,46 @@ export function usePlanAccuracy(vens: string[]) {
     queryFn: () => api.planAccuracy(vens),
     refetchInterval: 15 * 60_000,
     retry: false,
+  });
+}
+
+/** The advisor run as it stands; read often while a round waits for the fleet. */
+export function useSteeringRun() {
+  const { api } = useBffContext();
+  return useQuery({
+    queryKey: ["steering", "run"],
+    queryFn: () => api.steeringRun(),
+    refetchInterval: 5_000,
+    retry: false,
+  });
+}
+
+/** One advisor action: `/current/accept`, `/current/auto` ({rounds}), `/current/stop`, `/current/undo`. */
+export function useSteeringRunAction() {
+  const { api } = useBffContext();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ path, body }: { path: string; body?: unknown }) => api.steeringRunAction(path, body),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["steering"] });
+      qc.invalidateQueries({ queryKey: ["events"] });
+    },
+  });
+}
+
+/** Publish the advisor's starting event, then start the run on it. */
+export function useStartSteeringRun() {
+  const { api } = useBffContext();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ event, start }: { event: EventInput; start: Omit<AdvisorStart, "eventId"> }) => {
+      const created = await api.createEvent(event);
+      return api.startSteeringRun({ ...start, eventId: created.id });
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["steering"] });
+      qc.invalidateQueries({ queryKey: ["events"] });
+    },
   });
 }
 
