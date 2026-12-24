@@ -10,6 +10,7 @@ const vens = ["ven-4", "ven-5", "ven-6"].map((venName) => ({
 }));
 vi.mock("../api/hooks", () => ({
   useFleetPower: () => ({ data: { vens, fleet: {} }, isError: false }),
+  usePlanAccuracy: () => ({ data: undefined }),
 }));
 const seen: Record<string, unknown[]> = { objective: [], target: [], workbench: [] };
 const last = (k: string) => seen[k][seen[k].length - 1];

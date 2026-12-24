@@ -1,4 +1,4 @@
-import type { EventInput, FleetHistory, FleetLive, FleetPlan, FleetService, PlanChange, SteeringGapResponse, SteeringTarget, TargetSlot, FleetReactions, FleetSignals, HealthStatus, PatternInterval, Program, ProgramInput, Report, SignalPreview, Ven, VenPlan, VtnEvent, WireSignalFacts } from "./types";
+import type { EventInput, FleetHistory, FleetLive, FleetPlan, FleetService, PlanAccuracy, PlanChange, SteeringGapResponse, SteeringTarget, TargetSlot, FleetReactions, FleetSignals, HealthStatus, PatternInterval, Program, ProgramInput, Report, SignalPreview, Ven, VenPlan, VtnEvent, WireSignalFacts } from "./types";
 import { debugLog } from "@lab/ui/debugLog";
 
 let reqCounter = 0;
@@ -253,6 +253,14 @@ export class BffApi {
     const q = vens.length > 0 ? `?vens=${encodeURIComponent(vens.join(","))}` : "";
     const r = await this.getReq(`/api/steering/gap${q}`);
     if (!r.ok) throw new Error(`steering gap ${r.status}`);
+    return r.json();
+  }
+
+  /** How far the summed plan of these VENs (empty: every VEN) has been from what they did. */
+  async planAccuracy(vens: string[]): Promise<PlanAccuracy> {
+    const q = vens.length > 0 ? `?vens=${encodeURIComponent(vens.join(","))}` : "";
+    const r = await this.getReq(`/api/fleet/plan-accuracy${q}`);
+    if (!r.ok) throw new Error(`plan accuracy ${r.status}`);
     return r.json();
   }
 }

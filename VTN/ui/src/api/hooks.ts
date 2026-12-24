@@ -317,3 +317,14 @@ export function useSteeringTargetFromPlan() {
   });
 }
 
+/** The plan's historical error for these VENs, per lead time; it changes by the hour. */
+export function usePlanAccuracy(vens: string[]) {
+  const { api } = useBffContext();
+  return useQuery({
+    queryKey: ["fleet", "plan-accuracy", vens],
+    queryFn: () => api.planAccuracy(vens),
+    refetchInterval: 15 * 60_000,
+    retry: false,
+  });
+}
+

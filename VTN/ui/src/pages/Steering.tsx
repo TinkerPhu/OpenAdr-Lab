@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Alert, Paper, Stack, Typography } from "@mui/material";
-import { useFleetPower } from "../api/hooks";
+import { useFleetPower, usePlanAccuracy } from "../api/hooks";
+import { PlanAccuracyNote } from "../components/PlanAccuracyNote";
+import { errorHalfWidth } from "../utils/planAccuracy";
 import { ObjectiveControl } from "../components/ObjectiveControl";
 import { SignalWorkbench } from "../components/SignalWorkbench";
 import { TargetEditor } from "../components/TargetEditor";
@@ -30,6 +32,7 @@ export function SteeringPage() {
   const nowMs = useMinuteClock();
   const [selected, setSelected] = useState<string[]>([]);
   const vens = live.data?.vens ?? [];
+  const accuracy = usePlanAccuracy(selected);
 
   return (
     <Stack spacing={2}>
@@ -54,7 +57,12 @@ export function SteeringPage() {
           Net power, positive = import, summed over {selected.length === 0 ? "every VEN" : "the ticked VENs"}.
           Drag the green line or use the arrows.
         </Typography>
-        <TargetEditor vens={selected} nowMs={nowMs} />
+        <TargetEditor
+          vens={selected}
+          nowMs={nowMs}
+          bandKw={accuracy.data ? errorHalfWidth(accuracy.data, nowMs) : undefined}
+        />
+        {accuracy.data && <PlanAccuracyNote accuracy={accuracy.data} />}
       </Paper>
 
       <SignalWorkbench kind={TARIFF_KIND} idPrefix="steer-tariff" />

@@ -10,6 +10,7 @@ mod fleet_reactions;
 mod fleet_service;
 mod fleet_signals;
 mod fleet_store;
+mod plan_accuracy;
 mod recorder;
 mod replan_progress;
 mod routes;
@@ -258,6 +259,10 @@ fn api_routes() -> Router<AppCtx> {
             post(routes::steering::target_from_plan),
         )
         .route("/api/steering/gap", get(routes::steering::get_gap))
+        .route(
+            "/api/fleet/plan-accuracy",
+            get(routes::steering::get_plan_accuracy),
+        )
         .route("/api/reports/:id", delete(routes::reports::delete_report))
         .route("/api/metrics", get(routes::metrics::get_metrics))
 }

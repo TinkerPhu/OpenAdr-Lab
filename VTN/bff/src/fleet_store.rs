@@ -318,6 +318,7 @@ pub async fn init_schema(pool: &PgPool) -> Result<()> {
     .execute(pool)
     .await?;
     crate::steering_target::init_schema(pool).await?;
+    crate::plan_accuracy::init_schema(pool).await?;
     Ok(())
 }
 
@@ -471,6 +472,12 @@ async fn retention_loop(pool: PgPool) {
         tick.tick().await;
         if let Err(e) = run_retention(&pool).await {
             warn!(error = %e, "fleet telemetry retention pass failed");
+        }
+        // After the rollup, so the hour it compares against is complete.
+        match crate::plan_accuracy::refresh(&pool, Utc::now()).await {
+            Ok(n) if n > 0 => info!(rows = n, "plan accuracy refreshed"),
+            Ok(_) => {}
+            Err(e) => warn!(error = %e, "plan accuracy refresh failed"),
         }
     }
 }

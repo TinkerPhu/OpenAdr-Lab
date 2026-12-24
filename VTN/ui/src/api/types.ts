@@ -371,3 +371,23 @@ export type SteeringGap = {
 /** `GET /api/steering/gap`: the target, its gap and the plan it was measured on. */
 export type SteeringGapResponse = { target: SteeringTarget; gap: SteeringGap; plan: FleetPlan };
 
+/** How far the summed plan was from the measured power for plans made this far ahead. */
+export type BandAccuracy = {
+  fromHours: number;
+  toHours: number;
+  label: string;
+  meanAbsErrorKw: number | null;
+  biasKw: number | null;
+  hours: number;
+  /** Enough hours behind it to be a figure; otherwise the figures are null. */
+  enough: boolean;
+};
+
+/** `GET /api/fleet/plan-accuracy` (`plan_accuracy::accuracy`). */
+export type PlanAccuracy = {
+  windowFrom: string | null;
+  windowTo: string | null;
+  vens: number;
+  bands: BandAccuracy[];
+};
+

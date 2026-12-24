@@ -143,6 +143,25 @@ pub async fn get_gap(
     Ok(Json(json!({ "target": target, "gap": gap, "plan": plan })))
 }
 
+/// `GET /api/fleet/plan-accuracy?vens=`: how far the summed plan of those VENs (absent: every
+/// VEN) has been from their measured power, per lead-time band (`plan_accuracy::accuracy`).
+pub async fn get_plan_accuracy(
+    State(ctx): State<AppCtx>,
+    Query(q): Query<GapQuery>,
+) -> Result<Json<Value>, RouteError> {
+    let pool = store(&ctx).await?;
+    let rows = crate::plan_accuracy::load(&pool)
+        .await
+        .map_err(|e| failed("plan accuracy read", e))?;
+    let vens = ven_list(q.vens.as_deref());
+    let vens = if vens.is_empty() {
+        ctx.fleet.read().await.keys().cloned().collect()
+    } else {
+        vens
+    };
+    Ok(Json(json!(crate::plan_accuracy::accuracy(&rows, &vens))))
+}
+
 #[cfg(test)]
 mod tests {
     use axum::http::{Method, StatusCode};
@@ -178,6 +197,7 @@ mod tests {
         for (method, uri, body) in [
             (Method::GET, "/api/steering/target", None),
             (Method::GET, "/api/steering/gap?vens=ven-1", None),
+            (Method::GET, "/api/fleet/plan-accuracy", None),
             (
                 Method::PUT,
                 "/api/steering/target",

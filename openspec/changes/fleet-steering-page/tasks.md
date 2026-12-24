@@ -50,11 +50,11 @@
 
 ## 5. Plan accuracy and error band (D10)
 
-- [ ] 5.1 `plan_accuracy::refresh` (incremental, hourly, 30-day retention) and its table. Test with a
+- [x] 5.1 `plan_accuracy::refresh` (incremental, hourly, 30-day retention) and its table. Test with a
   fixture of plans and 1-minute means whose MAE and bias per lead are known by hand.
-- [ ] 5.2 `GET /api/fleet/plan-accuracy?vens=` with tests: VEN subset, a band below 24 hours reported as not
+- [x] 5.2 `GET /api/fleet/plan-accuracy?vens=` with tests: VEN subset, a band below 24 hours reported as not
   enough history.
-- [ ] 5.3 The error band on the fleet plan chart (per-slot lead band, legend with window and hours, and a
+- [x] 5.3 The error band on the fleet plan chart (per-slot lead band, legend with window and hours, and a
   note when there is no history). UI unit tests.
 - [ ] 5.4 After deploy only, with the user's go: compare the page's figures for all VENs except ven-1 with
   the 2026-12-21 analysis (1 h ≈ 2.8 kW, 24 h ≈ 4.3 kW). Record the comparison in the journal.
