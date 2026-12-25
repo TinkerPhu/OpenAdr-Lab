@@ -78,7 +78,7 @@ TICKET="$(ssh "$CI_HOST" "bash -s -- $(printf '%q ' create \
     "RESUME_DIR=$RESUME_DIR" "WORKTREE=$WORKTREE" "${DEPLOY_FIELDS[@]}")" < "$HERE/board.sh")"
 
 echo "handed off: $TICKET"
-echo "  $BRANCH @ ${SHA:0:8}, tiers $TIERS, kind $KIND${ALL_SUITES/#yes/, all suites}"
+echo "  $BRANCH @ ${SHA:0:8}, tiers $TIERS, kind $KIND$([ "$ALL_SUITES" = yes ] && echo ", all suites")"
 echo "  The runner picks it up within a minute. To be woken with the verdict, run in the background:"
 echo "    bash ci/ci-wait.sh $TICKET --ack"
 echo "  Or close this session: 'bash ci/ci-next.sh' resumes it with the result (--all shows the board)."

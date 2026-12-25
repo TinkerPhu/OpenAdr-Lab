@@ -61,6 +61,7 @@ check "it names the branch"                 "BRANCH=fix/example" "$(grep ^BRANCH
 check "it names the resume directory"       "RESUME_DIR=/resume/here" "$(grep ^RESUME_DIR= "$BOARD_DIR/$TICKET/request.env")"
 check "the ticket name starts with the session" 1 "$(echo "$TICKET" | grep -c '_2e1cc119_fix-example$')"
 check "a plain hand-off selects suites by its changes" "ALL_SUITES=no" "$(grep ^ALL_SUITES= "$BOARD_DIR/$TICKET/request.env")"
+check "its summary line ends with the kind"  1 "$(echo "$OUT" | grep -c 'tiers quick,full, kind merge$')"
 
 echo "ci-next.sh"
 check "nothing finished yet"                "no finished CI results waiting" "$(bash "$HERE/ci-next.sh")"
@@ -92,7 +93,8 @@ check "it names origin/main's sha"           "$(git rev-parse origin/main)" "$(b
 
 echo "all suites"
 git checkout -qb fix/all-suites; git push -q origin fix/all-suites   # a ticket name of its own
-A="$(bash "$HERE/ci-handoff.sh" --kind check --all-suites 2>&1 | sed -n 's/^handed off: //p')"
+AOUT="$(bash "$HERE/ci-handoff.sh" --kind check --all-suites 2>&1)"; A="$(echo "$AOUT" | sed -n 's/^handed off: //p')"
+check "its summary line names all suites"    1 "$(echo "$AOUT" | grep -c 'kind check, all suites$')"
 check "--all-suites is kept on the ticket"   yes     "$(board_get_field "$A" ALL_SUITES)"
 
 [ "$FAILS" -eq 0 ] && echo "all passed" || { echo "$FAILS failed"; exit 1; }
