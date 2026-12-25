@@ -24,9 +24,9 @@ Key source files:
 | Phase 2 solver | `VEN/src/controller/milp_planner/solver_phase2.rs` |
 | Shared model skeleton | `VEN/src/controller/milp_planner/model_skeleton.rs` |
 | Plan translation | `VEN/src/controller/milp_planner/results.rs` (`translate_to_plan` assembles `plan_slots`, `plan_warnings`, `plan_horizon`; `allocation`, the one pricing rule), `plan_economics.rs` (the summary, the cost breakdown and `slot_energy_cost_eur`, the one "what the grid flows cost" formula, which the forecast plan's `objective_eur` also uses) |
-| Planning loop | `VEN/src/tasks/planning.rs` |
-| Acceptance gate | `VEN/src/services/planning.rs` |
-| Config | `VEN/src/profile.rs` → `PlannerConfig` |
+| Planning loop | `VEN/src/tasks/planning/` |
+| Acceptance gate | `VEN/src/services/planning/` |
+| Config | `VEN/src/profile/` → `PlannerConfig` |
 
 **One skeleton, three solves.** Phase 1, phase 2 and the marginal-cost pass (§9) solve the same
 economic model. `ModelSkeleton::declare` builds it once — grid variables, penalty slacks, each
@@ -153,8 +153,8 @@ Three distinct "now" concepts coexist in the system. Each has a specific role; m
 
 | Name | Where set | Value | Used for |
 |---|---|---|---|
-| `wall_now` | `tasks/planning.rs`, top of loop | `Utc::now()` | `Plan.created_at`; post-solve operations (gate decay, envelope, status report) |
-| `now` (aligned) | `tasks/planning.rs`, immediately after | `align_to_step(wall_now, step_s)` | All slot timestamps, tariff sampling, deadlines, heater anchor, MILP inputs |
+| `wall_now` | `tasks/planning/cycle.rs`, top of loop | `Utc::now()` | `Plan.created_at`; post-solve operations (gate decay, envelope, status report) |
+| `now` (aligned) | `tasks/planning/cycle.rs`, immediately after | `align_to_step(wall_now, step_s)` | All slot timestamps, tariff sampling, deadlines, heater anchor, MILP inputs |
 | request `now` | `routes/timeline.rs`, per HTTP request | `Utc::now()` at handler entry | Timeline now-point `ts`; grid window boundaries |
 
 Derived values that consumers observe:
@@ -170,7 +170,7 @@ Derived values that consumers observe:
 `evaluate_acceptance_gate` computes `elapsed_s = (now_arg − current.created_at)`. `current.created_at` is a wall-clock time. If `now_arg` is the aligned time and `step_s > replan_interval_s` (e.g. step_s=600, replan=300), the aligned time does not advance every cycle. Consecutive calls would give `elapsed_s ≤ 0`, clamped to zero — the gate decay would be permanently disabled for those cycles. The post-solve calls therefore always pass `wall_now`:
 
 ```rust
-// tasks/planning.rs — after spawn_blocking returns:
+// tasks/planning/cycle.rs — after spawn_blocking returns:
 plan.created_at = wall_now;                          // real age for gate decay
 adopt_if_warranted(..., wall_now).await;             // gate uses wall time
 compute_site_headroom(&sim_guard, wall_now);         // headroom ts = real time
@@ -183,7 +183,7 @@ let wall_now = Utc::now();
 let now = align_to_step(wall_now, planner.plan_step_s);
 ```
 
-`align_to_step` is a pure free function in `tasks/planning.rs`:
+`align_to_step` is a pure free function in `tasks/planning/cycle.rs`:
 ```rust
 fn align_to_step(raw: DateTime<Utc>, step_s: u64) -> DateTime<Utc> {
     let ts = raw.timestamp();
@@ -202,9 +202,9 @@ fn align_to_step(raw: DateTime<Utc>, step_s: u64) -> DateTime<Utc> {
 pub struct PlanZone { pub step_s: u64, pub slots: usize }
 ```
 
-`PlanningHorizon` carries `zones: Vec<PlanZone>` (`#[serde(default)]` — stored plans without the field deserialise as `vec![]`). The zone list drives the whole grid: `n_slots = Σ zone.slots`, and per-slot durations come from each zone's `step_s` (`services/planning.rs`). Production profiles carry the 3-tier list; single-zone lists produce a uniform grid (used by test profiles).
+`PlanningHorizon` carries `zones: Vec<PlanZone>` (`#[serde(default)]` — stored plans without the field deserialise as `vec![]`). The zone list drives the whole grid: `n_slots = Σ zone.slots`, and per-slot durations come from each zone's `step_s` (`services/planning/`). Production profiles carry the 3-tier list; single-zone lists produce a uniform grid (used by test profiles).
 
-**Architecture note:** `profile::PlannerConfig.plan_zones` also uses `Vec<PlanZone>` — it imports the same type from `entities/plan`. There is no separate profile-layer zone type and no mapping step. This is the correct dependency direction: infra (`profile.rs`) imports domain (`entities/plan.rs`), never the reverse.
+**Architecture note:** `profile::PlannerConfig.plan_zones` also uses `Vec<PlanZone>` — it imports the same type from `entities/plan`. There is no separate profile-layer zone type and no mapping step. This is the correct dependency direction: infra (`profile/`) imports domain (`entities/plan.rs`), never the reverse.
 
 ### 2.4 Cumulative slot times
 

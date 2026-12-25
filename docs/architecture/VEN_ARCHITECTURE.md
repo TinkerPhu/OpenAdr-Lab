@@ -13,7 +13,7 @@ The VEN is a Rust/Axum application. It runs as a Docker container and communicat
 via the OpenADR 3 REST API. Internally it has two major subsystems: the **HEMS Controller**
 (planner-based, multi-step scheduling) and the **Simulator** (physics-based device models).
 
-Each VEN instance loads a per-VEN YAML profile (`profile.rs`) declaring its assets and their
+Each VEN instance loads a per-VEN YAML profile (`profile/`) declaring its assets and their
 physical parameters. The profile is validated on startup, before any task is spawned: an invalid
 profile (out-of-range numeric fields, an absorber referencing an undeclared asset, an empty asset
 list, an asset id used twice) exits with every violation listed at once, rather than starting
@@ -101,13 +101,24 @@ VEN/src/
                          serve.rs owns the router and the shutdown-persist path, and mod.rs
                          holds `World`, the assembled state both stages read
   routes/              — HTTP handlers, one module per resource (adapter ring)
-  tasks/                — background loops (sim_tick, planning, poll_*, obligation) (adapter ring)
-  services/            — planning/user-request/obligation application logic
-  controller/          — dispatcher, monitor, openadr_interface, milp_planner, reporter, timeline, envelope, trace
-  entities/            — asset, capacity, device_session, plan, tariff_snapshot, site_meter, user_request
-  assets/              — Asset trait implementations (Battery, EvCharger, Heater, PvInverter, BaseLoad)
-  simulator/           — SimState, persist, power_model
-  reactor/             — REMOVED (see §3.3)
+  tasks/               — background loops: sim_tick, planning, poll_events, poll_resources
+                         (programs, reports), obligation, history, persistence, fleet bridges
+                         (adapter ring)
+  services/            — application logic: planning, user requests, objective, obligation,
+                         forecasts, history sampling, heuristics, notifications
+  controller/          — domain: dispatcher, arbiter, monitor, openadr_interface, milp_planner,
+                         reporter, timeline, trace, comms_loss, and the ports (*_port.rs)
+  entities/            — domain types: plan, user_request, device_session, tariff_snapshot,
+                         planner_params, sim_inject, units, error, ...
+  state/               — AppState: the locked sections and bounded logs, persistence
+  assets/              — the asset kinds (Battery, EvCharger, Heater, PvInverter, BaseLoad, Grid,
+                         ShiftableLoad): physics, forecasts, MILP declarations
+  simulator/           — SimState: tick, history, site headroom, persist
+  profile/             — YAML profile loading and validation; domain_params.rs turns it into
+                         typed parameter structs
+  history_store/       — SQLite HistoryPort adapter
+  vtn.rs, vtn_reports.rs, weather.rs, forecast_feed.rs, measurement.rs, fleet_telemetry.rs
+                       — the other outbound adapters (VTN HTTP, MQTT feeds, lab broker)
 ```
 
 See `docs/BACKLOG.md §Refactoring` for any pending layout migrations.
@@ -353,7 +364,7 @@ A heater session's deadline is a firm target with a shortfall slack (`s_short_kw
 `HEATER_SHORTFALL_PENALTY_EUR_KWH`), the shape R-93 gave the EV: a target the heater cannot
 reach in time — the latch holds it off, or power and time are too short — still solves, and the
 plan carries a `HEATER_TARGET_UNMET` warning read from the solved slack
-(`milp_planner/heater_diagnostics.rs`). Before, such a target made the whole site's solve
+(`assets/heater_declared.rs`). Before, such a target made the whole site's solve
 infeasible. Tests: `heater.rs` (`forced_kw_ahead_*`, `absorb_keeps_heating_through_temp_max_from_below`),
 `heater_pins.rs`, `heater_milp.rs::from_state_pins_the_slots_a_ceiling_latch_holds_off`,
 `milp_planner/tests/heater.rs` (the R-94 block).
@@ -484,7 +495,7 @@ reaches the plan within a poll interval (`tests/features/ven_rate_system.feature
 ### 2.3 Planning Algorithm
 
 The Planner is a **3-tier, two-phase MILP solver** (`controller/milp_planner/`), reached
-through the `SolverPort` trait (`controller/solver_port.rs`) — `services/planning.rs` is
+through the `SolverPort` trait (`controller/solver_port.rs`) — `services/planning/` is
 the only caller of `SolverPort::solve`, so nothing outside the planner module touches
 HiGHS or `run_planner` directly.
 
@@ -697,10 +708,8 @@ Deliberately **not** the stateful, persisted billing-period tracker sketched in
 `entities::design_vocabulary::PenaltyRule` (rolling averages,
 `breached_this_period` surviving restarts, non-peak `PenaltyCondition`
 variants) — each solve re-evaluates its own horizon fresh, with no
-cross-restart state. See
-`openspec/changes/penalty-threshold-check/design.md` (archived once merged;
-`docs/history/project_journal.md` has the resolution summary) for the full
-set of decisions and rejected alternatives.
+cross-restart state. The decisions and the rejected alternatives are in
+`docs/history/project_journal.md` (penalty-threshold-check).
 
 #### 2.3.3 The opportunistic objective: a forecast instead of a solve
 
@@ -1294,7 +1303,7 @@ session's departure reach the simulator per asset (`TickInputs::heater_emergency
 `ev_departure_by_asset`). A VTN dispatch window is met by the ranked storage levers under
 `DISPATCH_POLICY` (`controller/arbiter/dispatch.rs`), and the comms-loss fail-safe clamps every asset
 declaring a lever to its percentage of the declared rated range. Tests: `arbiter_tests.rs` (W5a
-section: a battery with another id, two batteries, two EVs, two heaters), `dispatch_override.rs`
+section: a battery with another id, two batteries, two EVs, two heaters), `arbiter/stages.rs`
 (`dispatch_steers_a_battery_named_otherwise`, `apply_comms_loss_clamp_caps_every_ev`),
 `simulator/tests.rs` (`lever_declaration_tests`, `per_asset_tick_input_tests`). A shiftable
 load enters the roster through `SimState::add_shiftable`, built by `AssetEntry::new`; no caller
@@ -1974,7 +1983,7 @@ impl TimeSeries {
   sessions, usage forecast). The persisted one-minute history (`tick_samples`) records the
   same `plugged` as a window mean, `NULL` for assets that report none.
 
-**Time windows** (`entities/time_window.rs`, R-83): every window-shaped thing in the VEN —
+**Time windows** (`lab-core/src/time_window.rs`, R-83): every window-shaped thing in the VEN —
 alert/SIMPLE/dispatch windows, capacity and tariff segments, an event's timed intervals, a
 plan's slots — spans a half-open `[start, end)` and answers "in force?" through one trait.
 A type supplies `start()`/`end()` and inherits `covers(t)`, `overlaps(from, to)` and

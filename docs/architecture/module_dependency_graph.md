@@ -33,6 +33,9 @@ graph TB
               T_PROGRAMS["spawn_program_poll()"]
               T_HISTORY["spawn_history_sampler()"]
               T_HEURISTICS["spawn_heuristics_job()"]
+              T_RESPOLL["spawn_resource_poll()
+one loop for programs + reports,
+stored as the VTN sent them"]
               T_BACKOFF["spawn_backoff_poll()"]
               T_PROGRESS["spawn_progress_ticker()"]
               T_FLEETTRACE["fleet_trace::spawn()\npublishes controller trace"]
@@ -130,7 +133,9 @@ graph TB
       T_SIMTICK --> SIM_HEADROOM
       T_EVENTS --> C_OAADR
       T_EVENTS --> C_PORT_VTN
-      T_REPORTS --> C_REPORTER
+      T_REPORTS & T_PROGRAMS --> T_RESPOLL
+      T_RESPOLL --> C_PORT_VTN
+      T_RESPOLL --> T_BACKOFF
       T_OBLIG --> SVC_OBLIG
       T_SIMTICK --> C_DISPATCH
 
@@ -142,10 +147,10 @@ graph TB
       T_FLEETTRACE --> C_PORT_TELEM
       T_FLEETPLAN --> C_PORT_TELEM
       FLEET_PUB -. "impl TelemetryPort" .-> C_PORT_TELEM
-      C_REPORTER --> C_ACCUM
-      C_ACCUM --> RPTWIN
-      SVC_OBLIG --> VTN_REPORTS
-      VTN_REPORTS --> C_PORT_VTN
+      SVC_OBLIG --> C_REPORTER
+      RPTWIN --> C_ACCUM
+      R_REPORTS --> RPTWIN
+      VTN_REPORTS -. "impl VtnPort (report upsert)" .-> C_PORT_VTN
       C_OAADR --> LABCORE
       C_REPORTER --> LABCORE
 
@@ -174,7 +179,7 @@ graph TB
       class C_PORT_SIM,C_PORT_VTN,C_PORT_MILP,C_PORT_TELEM,ASSETS_MOD port
       class E_PLAN,E_ASSET,E_CAP,E_SESSION,E_TARIFF,E_PARAMS entity
       class SIM_STATE,VTN_CLIENT,PROFILE,HSTORE,LABCORE,FLEET_PUB,VTN_REPORTS,A_BAT,A_EV,A_HTR,A_PV,A_BASE,A_GRID infra
-      class R_HEMS,R_SIM,R_TL,R_ASSETS,R_REPORTS,R_TRACE,T_EVENTS,T_REPORTS,T_OBLIG,T_PERSIST,T_PROGRAMS,T_HISTORY,T_HEURISTICS,T_BACKOFF,T_PROGRESS,T_FLEETTRACE,T_FLEETPLAN,T_SUPERVISE,T_BASELOAD adapter
+      class R_HEMS,R_SIM,R_TL,R_ASSETS,R_REPORTS,R_TRACE,T_EVENTS,T_REPORTS,T_OBLIG,T_PERSIST,T_PROGRAMS,T_HISTORY,T_HEURISTICS,T_RESPOLL,T_BACKOFF,T_PROGRESS,T_FLEETTRACE,T_FLEETPLAN,T_SUPERVISE,T_BASELOAD adapter
 ```
 
 ## Module import graph (generated)
@@ -209,6 +214,7 @@ graph LR
     M_config["config.rs"]
     M_domain_params["domain_params.rs"]
     M_fleet_telemetry["fleet_telemetry.rs"]
+    M_forecast_feed["forecast_feed.rs"]
     M_history_store["history_store/"]
     M_ids["ids.rs"]
     M_main["main.rs"]
@@ -233,6 +239,7 @@ graph LR
   M_boot --> M_controller
   M_boot --> M_domain_params
   M_boot --> M_entities
+  M_boot --> M_forecast_feed
   M_boot --> M_planner_events
   M_boot --> M_profile
   M_boot --> M_services
@@ -254,13 +261,12 @@ graph LR
   M_fleet_telemetry --> M_controller
   M_fleet_telemetry --> M_entities
   M_fleet_telemetry --> M_lab_core
+  M_forecast_feed --> M_state
   M_history_store --> M_controller
   M_history_store --> M_entities
   M_measurement --> M_controller
-  M_measurement_translation --> M_controller
   M_planner_events --> M_entities
   M_profile --> M_entities
-  M_profile --> M_ids
   M_profile --> M_services
   M_routes --> M_app_ctx
   M_routes --> M_controller
@@ -272,6 +278,7 @@ graph LR
   M_services --> M_controller
   M_services --> M_controller_milp_planner
   M_services --> M_entities
+  M_services --> M_ids
   M_services --> M_lab_core
   M_services --> M_planner_events
   M_services --> M_state

@@ -1064,117 +1064,122 @@ ports and the channels — which the remaining two stages read. `boot::backgroun
 supervised task loop; `boot::serve` builds `AppCtx` (cloned by Axum per request), wires the
 router, and owns the SIGTERM/SIGINT shutdown that persists simulator state.
 
-#### `src/state.rs` — AppState
-Thread-safe container with three independently locked sections:
+#### `src/state/` — AppState
+`AppState` (`state/mod.rs`) is the VEN's runtime state, cloned into every task and handler. Three
+large sections are each behind their own lock:
 
 | Section | Contents |
 |---------|----------|
 | `PollingState` | Programs, events, reports from VTN polls |
-| `ControllerSimState` | Asset snapshots, simulation state, injection overrides, controller trace ring buffer |
+| `ControllerSimState` | Asset snapshots, simulation state, injection overrides, controller trace |
 | `HemsState` | Active plan, tariffs, capacity limits, asset ledger, user requests, device sessions |
+
+Smaller pieces with their own lock or bounded log sit beside them, one file each in `state/`:
+notifications, the event log, report windows and submissions, flexibility history, comfort
+overrides, diagnostics. `state/persistence.rs` serialises what survives a restart.
 
 **Invariant:** No function may hold more than one section lock at a time.
 
 #### `src/entities/` — Domain types
-Pure data: no I/O, no async, no framework imports.
-
-- `plan.rs` — `Plan`, `PlanTimeSlot`, `AssetAllocation`, `CostBreakdown`, `PlanWarning`
-- `asset.rs` — `AssetType`, `PlanTrigger`, `CompletionPolicy`, `UserRequestMode`
-- `asset_params.rs` — `AssetParams` (per-type physics configuration)
-- `capacity.rs` — `OadrCapacityState`, `OadrReportObligation`
-- `device_session.rs` — `EvSession`, `HeaterTarget`, `ShiftableLoad`, `BaselineOverride`
-- `user_request.rs` — `UserRequest`, `UserRequestStatus`, `SessionType`
-- `tariff_snapshot.rs` — `TariffTimeSeries` (import/export prices, CO₂)
-- `planner_params.rs` — `PlannerObjective`, `PlannerParams`
+Pure data and the rules that belong to it: no I/O, no async, no framework imports. One file per
+concept, for example `plan.rs` (`Plan`, `PlanTimeSlot`, `AssetAllocation`), `user_request.rs`,
+`device_session.rs` (`EvSession`, `HeaterTarget`, `ShiftableLoad`), `tariff_snapshot.rs`,
+`planner_params.rs` (`PlannerParams`, `PlannerObjective`, each default written once),
+`sim_inject.rs` (the simulator's override defaults), `units.rs` (the only place units are
+converted) and `error.rs` (`DomainError`). `ls VEN/src/entities/` is the full list.
 
 #### `src/assets/` — Asset physics
-One file per asset type. Each implements `capability()` (current kW bounds) and `step()` (ODE advance). Physics constants are injected as typed `*Params` structs constructed in the infra layer — no direct profile imports.
+One file per asset kind (battery, EV, heater, PV, base load, grid). Each asset is the one authority
+on its own state and forecast (VEN_ARCHITECTURE.md §3.0d). Physics constants are injected as
+typed `*Params` structs built in the infra layer; no asset imports the profile.
 
 #### `src/simulator/` — Simulation engine
-Manages the collection of `AssetEntry` objects; advances physics each tick; maintains 3600-row per-asset history ring buffers (`VecDeque`); persists state to disk.
-
-**On history / forecast ownership and the dual-simulator idea:**
-
-The observation is architecturally sound. Currently `simulator/` owns both the physics step (state update) and the history ring buffers. The `forecast()` method lives on each asset type in `assets/`, which is the right location — it reuses the same ODE but runs forward in time without side effects. The history buffer placement in `simulator/` is a pragmatic colocation choice (the simulator already holds `AssetEntry` per asset, which is the natural place to accumulate history), not a clean domain boundary.
-
-The two-simulator split you describe maps to:
-- **Device state simulator** — the current `simulator/` + `assets/*/step()`: advances physics, tracks live state, persists to disk. Replaces real hardware sensors and actuators in the lab context.
-- **Device forecast simulator** — the current `assets/*/forecast()` + `controller/timeline.rs`: projects asset state forward under planned setpoints. Required by the MILP planner and the timeline API.
-
-These are already separated at the *code* level (different functions, no shared mutable state). They are not separated at the *module* level — the history buffer lives in the state simulator even though it is read by the forecast path indirectly via snapshots. A future refactor could move `AssetHistoryBuffer` into `assets/` alongside `forecast()`, making the boundary explicit. This would be a clean improvement but is low-priority as long as the current architecture correctly enforces the dependency rule (simulator/ does not import controller/).
+`SimState` holds the assets, advances their physics each tick, keeps the per-asset history ring
+buffers and the site headroom (`site_headroom.rs`, `capacity_headroom.rs`), and persists itself to
+disk (`persist.rs`). The rest of the VEN reaches it only through ports (VEN_ARCHITECTURE.md §3.0e).
 
 #### `src/controller/` — Control domain
-The largest domain package. Sub-modules:
+The largest domain package. Main modules:
 
-| Sub-module | Responsibility |
+| Module | Responsibility |
 |------------|---------------|
 | `milp_planner/` | HiGHS MILP formulation, two-phase solve, result translation |
 | `dispatcher.rs` | Translate plan allocations → per-asset setpoints each tick |
 | `arbiter.rs`, `arbiter/` | Real-time deviation correction by ranked marginal-cost levers; returns a residual |
-| `site_headroom.rs` | Compute site flexibility envelope |
-| `capacity_headroom.rs` | Per-asset capability aggregated into the site's headroom band |
-| `telemetry_port.rs` | `TelemetryPort` — fleet telemetry publishing with its own cadence |
+| `monitor.rs` | Per-asset energy, cost and CO₂ ledger |
+| `openadr_interface.rs`, `rate_schedule.rs` | Parse VTN event signals, tariffs and capacity schedules into domain types |
+| `reporter.rs`, `report_intervals.rs`, `report_payload.rs` | Build report payloads and their declared meaning |
 | `report_accumulator.rs` | Append report intervals to a bounded per-(event, payload) window |
 | `timeline.rs` | Extrapolate per-asset planned trajectories (SoC, temperature, power) |
-| `reporter.rs` | Compute interval report payloads |
-| `trace.rs` | `ControllerTrace` — 500-entry ring buffer of controller events |
-| `openadr_interface.rs` | Parse VTN event signals into domain types |
-| `vtn_port.rs` | `VtnPort` trait |
-| `simulator_port.rs` | `SimulatorPort` trait + `SimSnapshot` / `GridSnapshot` types |
+| `user_request.rs` | Validate a user request (its params are also the `POST /user-requests` body) |
+| `comms_loss.rs` | What the VEN does while it cannot reach its VTN |
+| `trace.rs` | `ControllerTrace` — ring buffer of controller events |
+| `*_port.rs`, `sim_snapshot.rs` | The ports to the outer rings (`VtnPort`, `SolverPort`, `SimReadPort`, `SimRosterPort`, `HeadroomPort`, `HistoryPort`, `MeasurementPort`, `TelemetryPort`, `AssetMilpContext`, ...) and the `SimSnapshot` the simulator hands in |
 
 **Opportunistic load location:** The opportunistic EV surplus-charging overlay lives in `controller/dispatcher.rs` as `apply_surplus_ev_overlay()`, not in `assets/ev.rs`. This is intentional: the surplus calculation requires knowledge of the full site balance (PV output, base load, existing setpoints) which the dispatcher already computes. The `assets/mod.rs` trait defines a `surplus_charge_kw()` method as a per-asset capability hook, but the orchestration belongs in the dispatcher where the site-level surplus is known. For a heater opportunistic pre-heat overlay, the same pattern applies: add a `surplus_heat_kw()` hook to the heater asset and call it from `dispatcher.rs` after the EV overlay. A separate `surplus_orchestrator` module would only make sense if the logic grows complex (e.g., cross-asset surplus arbitration with priority weights), which at that point could reuse the arbiter's lever ranking.
 
 #### `src/services/` — Application services
-Stateless orchestration; calls ports, updates state.
+Orchestration: calls ports, updates state, holds no I/O of its own.
 
 | Service | Responsibility |
 |---------|---------------|
-| `planning.rs` | Acceptance gate logic; plan adoption decisions |
-| `hems.rs` | EV session lifecycle; heater target updates |
-| `user_request.rs` | Create / validate / transition user requests |
-| `obligation.rs` | Identify due obligations; mark fulfilled |
+| `planning/` | `PlanningService`: acceptance gate, plan adoption |
+| `user_request.rs`, `request_submission.rs` | Build, submit and cancel user requests |
+| `objective.rs` | The one setter for the planner objective (VEN UI and fleet command) |
+| `obligation.rs` | Find due report obligations, build and send the report |
+| `forecast.rs` | Per-asset forecasts from the adopted plan |
+| `history_sampling.rs`, `heuristics.rs` | Downsample history; learn per-asset heuristics from it |
+| `comfort.rs`, `notify.rs`, `ev_usage_plan.rs` | Comfort-curve overrides, user notifications, the simulated EV usage schedule |
 
-#### `src/tasks/` — Background async loops
-Each loop is a `tokio::spawn`'d future that runs forever:
+#### `src/tasks/` — Background loops
+Every loop is spawned by `boot/background.rs` under `supervised_spawn`, which restarts a loop that
+dies. Loops read the clock once per iteration and decide nothing themselves.
 
-| Task file | What it does |
-|-----------|-------------|
-| `poll_events.rs` | Polls VTN events; parses signals; triggers replan on rate change |
-| `poll_programs.rs` | Polls VTN programs |
-| `poll_reports.rs` | Polls VTN report confirmations |
-| `sim_tick/tick.rs` | Main simulation + dispatch + absorption loop (1 s default) |
-| `planning.rs` | MILP planning loop (5 min default; immediate on hard trigger) |
-| `obligation.rs` | Report obligation fulfillment loop |
-| `state_persist.rs` | Periodic state-to-disk serialisation |
+| Loop (supervised name) | Code | What it does |
+|-----------|------|-------------|
+| `poll_events` | `poll_events/`, `poll_signals.rs` | Polls VTN events; applies grid signals; triggers a replan on change |
+| `poll_programs`, `poll_reports` | `poll_resources.rs` | One loop shape for both: mirror the VTN's programs and reports |
+| `sim_tick` | `sim_tick/` | Simulation, dispatch and arbitration (1 s default) |
+| `planning` | `planning/` | MILP planning (periodic, immediate on a hard trigger) |
+| `obligation_check` | `obligation.rs` | Report obligation fulfilment |
+| `state_persist` | `state_persist.rs` | Periodic AppState-to-disk serialisation (only with `PERSIST_PATH`) |
+| `history_sampler`, `base_load_window`, `heuristics_job` | same names | History downsampling, the base-load window, daily heuristics |
+
+Not supervised, spawned during assembly: `fleet_trace`, `fleet_plan` (bridges from the controller
+broadcast to the lab broker) and `fleet_command` (objective commands from the fleet channel).
 
 #### `src/routes/` — HTTP adapters
-Axum handlers. Extract state from `AppCtx`, delegate to services or state accessors, return JSON. No business logic. Modules mirror the API surface (system, events, sim, hems, assets, timeline, reports, trace).
+Axum handlers. Extract state from `AppCtx`, delegate to services or state accessors, return JSON. No business logic. One module per resource of the API surface.
 
 > **Reference:** [VEN_ARCHITECTURE.md](docs/architecture/VEN_ARCHITECTURE.md)
 
-#### `src/vtn.rs` — VTN HTTP client
-OAuth2 bearer-authenticated `reqwest` client. Implements `VtnPort`. Token cached in `Arc<RwLock<Option<Token>>>` with auto-refresh.
+#### `src/vtn.rs`, `src/vtn_reports.rs` — VTN HTTP client
+OAuth2 bearer-authenticated `reqwest` client (`VtnClient`, split across the two files). Implements `VtnPort`. Every request goes through `lab_core`'s `ClientCredentials::send`.
 
-#### `src/profile.rs` — Configuration / YAML profile
-Loads asset physics parameters, planner weights, poll intervals, and grid limits from a YAML file at startup. Profile values are injected into inner layers as typed structs — never imported directly by domain code.
+#### `src/profile/` — Configuration / YAML profile
+Loads and validates the YAML profile (asset physics, planner settings, polling, grid limits, weather)
+at startup. `domain_params.rs` translates it into the typed parameter structs the inner rings take;
+domain code never imports the profile.
 
-#### `src/common/` — Shared utilities
-`TimeSeries` with `Linear` / `Step` interpolation; `time_weighted_mean`; `Aggregation` enum.
+#### Other infra adapters
+`history_store/` (SQLite `HistoryPort`), `weather.rs`, `forecast_feed.rs` and `measurement.rs`
+(MQTT subscribers), `fleet_telemetry.rs` (publishing to the lab broker), `ui_types.rs` (the UI's
+generated TypeScript types).
 
 ### 4.5 Background Tasks
 
-Seven `tokio::spawn` loops run concurrently:
+How the main loops hand work to each other:
 
 ```
-┌────────────┐   ┌──────────────┐   ┌────────────┐
-│poll_events │   │poll_programs │   │poll_reports│
-│  (30 s)    │   │(30 s default)│   │  (60 s)    │
-└─────┬──────┘   └──────────────┘   └────────────┘
+┌────────────┐   ┌──────────────────────────────┐
+│poll_events │   │poll_programs / poll_reports  │
+│  (30 s)    │   │  (mirror only)               │
+└─────┬──────┘   └──────────────────────────────┘
       │  rate-change / alert signal
       │  → watch channel send
       ▼
 ┌─────────────────────────────────────────────────┐
-│  planning loop  (300 s periodic + hard trigger) │
+│  planning loop  (periodic + hard trigger)       │
 │   1. snapshot state (clone, drop lock)          │
 │   2. solve MILP in blocking thread              │
 │   3. acceptance gate                            │
@@ -1184,30 +1189,24 @@ Seven `tokio::spawn` loops run concurrently:
                      ▼
 ┌─────────────────────────────────────────────────┐
 │  sim_tick loop  (1 s)                           │
-│   Phase 1: apply one-shot injections            │
-│   Phase 2: build setpoints (dispatcher)         │
-│   Phase 3: physics tick (step all assets)       │
-│   Phase 4: update snapshots, history, envelope  │
-│   Phase 5: measurement reports (if due)         │
-│   Phase 6: persist sim state to disk            │
+│   apply injections, build setpoints, arbitrate, │
+│   step all assets, update snapshots, history    │
+│   and headroom, publish telemetry, persist      │
+│   sim state every persist_every_s               │
 └─────────────────────────────────────────────────┘
       ┌──────────────┐
       │obligation    │
-      │check loop    │  → compute report → POST VTN
-      └──────────────┘
-      ┌──────────────┐
-      │state_persist │  → serialize AppState (events,
-      │ (if enabled) │    programs, sensor) to JSON
+      │check loop    │  → compute report → send to VTN
       └──────────────┘
 ```
 
-Note: `state_persist` is only spawned when `PERSIST_PATH` is set. Sim physics state is persisted inside the tick loop (Phase 8), using the same directory.
+The tick's phases, in order, are in `tasks/sim_tick/tick.rs`.
 
 > **Reference:** [VEN_ARCHITECTURE.md](docs/architecture/VEN_ARCHITECTURE.md)
 
 ### 4.6 State Management & Locking
 
-`AppState` wraps three `Arc<RwLock<…>>` sections. The locking protocol is strict:
+`AppState` wraps three main `Arc<RwLock<…>>` sections (4.4). The locking protocol is strict:
 
 1. **Never hold two locks simultaneously** — prevents deadlock by design
 2. **Snapshot-and-release** — for expensive operations (MILP solve, report computation):

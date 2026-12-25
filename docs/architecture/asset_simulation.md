@@ -124,7 +124,7 @@ The dispatcher is stateless; all scheduling intelligence lives in the planner.
 
 ## 1. Battery
 
-**Source**: `VEN/src/simulator/assets/battery.rs`
+**Source**: `VEN/src/assets/battery.rs`
 
 ### Physics
 
@@ -175,7 +175,7 @@ No Behaviour C fields. Battery scheduling is fully planner-driven.
 
 ## 2. EV Charger
 
-**Source**: `VEN/src/simulator/assets/ev.rs`
+**Source**: `VEN/src/assets/ev.rs`
 
 ### Physics
 
@@ -235,7 +235,7 @@ No Behaviour C fields. Battery scheduling is fully planner-driven.
 
 ## 3. Heater
 
-**Source**: `VEN/src/simulator/assets/heater.rs`
+**Source**: `VEN/src/assets/heater.rs`
 
 ### Physics
 
@@ -303,7 +303,7 @@ No Behaviour C fields. Battery scheduling is fully planner-driven.
 
 ## 4. PV Inverter
 
-**Source**: `VEN/src/simulator/assets/pv.rs`
+**Source**: `VEN/src/assets/pv.rs`
 
 ### Physics
 
@@ -405,7 +405,7 @@ the offset a second time. Tests: `uncurtailed_power_kw_at_adds_the_fading_offset
 
 ## 5. Base Load
 
-**Source**: `VEN/src/simulator/assets/base_load.rs`
+**Source**: `VEN/src/assets/base_load.rs`
 
 ### Physics
 
@@ -436,7 +436,7 @@ None. Output is entirely determined by profile / active inject.
 
 ## 6. Grid (Virtual Asset)
 
-**Source**: `VEN/src/simulator/assets/grid.rs` / `VEN/src/entities/capacity.rs`
+**Source**: `VEN/src/assets/grid.rs` / `VEN/src/entities/capacity.rs`
 
 ### Physics
 
@@ -492,9 +492,7 @@ limit, because an unbounded one would be a number meaning "none"; the limits in 
 | `grid_export_limit_kw` | f64 | C | Grid | No snap-back; VTN event takes precedence |
 
 Sending a field as **absent** = no change. Sending **`null`** = release override.
-See `docs/architecture/asset_simulation_override_redesign.md` → deleted; full inject API
-reference is in `VEN/src/routes/sim.rs` and `docs/architecture/` (now removed — see git history
-or `asset_simulation_override_redesign.md` at `fa70a3b~1`).
+The full inject API is `VEN/src/routes/sim.rs`.
 
 > **Inject API quick reference**: `GET /sim/inject` — read state. `POST /sim/inject` — partial
 > merge. `POST /sim/inject/reset` — release all.
@@ -509,7 +507,6 @@ or `asset_simulation_override_redesign.md` at `fa70a3b~1`).
 | `VEN/profiles/ven-1.yaml` | EV + PV + Battery + Base Load | VEN-1 instance (residential prosumer) |
 | `VEN/profiles/ven-2.yaml` | Heater + PV + Base Load | VEN-2 instance (commercial building) |
 | `VEN/profiles/ven-3.yaml` | EV + Heater + PV + Base Load | VEN-3 instance (full mix) |
-| `VEN/profiles/policy_test.yaml` | Same as test.yaml + `flexibility_policy` reserve | Policy BDD tests |
 
 ---
 

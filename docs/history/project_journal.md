@@ -17634,3 +17634,33 @@ GB-74: the host state stays on the host anyway, the docker-host lock would rest 
 mount that can silently split, and the runner would depend on the daemon it drives. The real risk, losing
 Node3, is covered by the check, the backup and the rebuild steps. The branch is pushed to GitHub; its
 worktree is removed.
+
+## Recurring checks, 2026-12-25 (chore/recurring-checks-2026-12)
+
+All seven `jobs.json` checks were overdue (the last runs 2026-09-23 and 2026-10-23).
+
+- **full-suite-main.** The documented recipe (a check ticket of a branch equal to main) came back
+  green with no suite run: suite selection keys on the changed paths, and there were none. New
+  `ci-handoff.sh --all-suites` writes `ALL_SUITES=yes` on the ticket and the runner's
+  `select_suites` then runs every suite (`ci/test_runner.sh`, `ci/test_handoff.sh`, both red
+  first). The real full run of main waits for this to merge and the runner to be reinstalled.
+- **architecture-invariants.** The scripted rules pass. The module diagram missed
+  `spawn_resource_poll` (the one loop behind the program and report polls) and its generated graph
+  was stale; four hand-drawn edges were wrong (see the job's notes).
+- **docs-drift.** DOCUMENTATION.md section 4.4/4.5 and VEN_ARCHITECTURE.md's source layout were
+  rewritten from the code; stale paths fixed in `asset_simulation.md`, `ven_milp_planner.md` and
+  VEN_ARCHITECTURE.md. `docs/milp_planner_config.md` (an analysis whose ten actions are all
+  implemented, its profile table long out of date) is deleted; `ven_milp_planner.md` describes the
+  zones, the switch weighting and the settings.
+- **dependency-audit.** Rust: 0 vulnerabilities; the unsound `tokio`, `rustix`, `event-listener` and
+  the yanked `serde`, `pin-project-lite`, `chacha20`, `yoke-derive` cleared by `cargo update` within
+  the declared ranges in all five lockfiles. npm: 18 findings, 15 cleared by `npm audit fix` (no
+  major bump; `react-router` the only production one); 3 moderate in vitest 4 need vitest 5 (GB-76).
+- **base-image-digests.** `python:3.12-slim` moved; `tests/Dockerfile` repinned (the E2E suite
+  rebuilds and tests it).
+- **openspec-version.** 2.4.2 is out against our 1.14.3, a major release: filed GB-75, not updated.
+- **step-definitions.** Clean.
+
+**Not checked:** the UI unit tests after the npm update were left to CI (type checks pass in both
+UIs). `ci/test_install.sh` fails under Git Bash (its rsync cannot read a process substitution); it
+passes under WSL and on Node3, where it runs.
