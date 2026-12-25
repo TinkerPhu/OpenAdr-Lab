@@ -17661,6 +17661,9 @@ All seven `jobs.json` checks were overdue (the last runs 2026-09-23 and 2026-10-
   and Playwright's bundled Node needs it on arm64 (`playwright install --with-deps` runs that Node
   before it installs anything, so it fails with exit 127). The apt layer now installs it; checked
   on Node2 (arm64) with the new base before handing off again.
+- **CI, second run.** Red again, this time on the resilience lane's 60-minute limit: after the
+  lockfile update every crate recompiled on Node2 and the VEN image was still building at 58 min.
+  Filed GB-77 (the limit counts the build); handed off again on the warm cache.
 - **openspec-version.** 2.4.2 is out against our 1.14.3, a major release: filed GB-75, not updated.
 - **step-definitions.** Clean.
 
