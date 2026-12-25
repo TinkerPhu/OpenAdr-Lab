@@ -15,7 +15,7 @@
 # python:3.12-slim` prints the current index digest). Pin the multi-arch index
 # digest, never a per-platform one — the docker hosts here are arm64 while local
 # WSL is x86_64, and a single-platform digest would break one of them.
-FROM python:3.12-slim@sha256:dddfd7e07f9d15aeeca61529320492139d21cac7f0070c00609243e51e4e0016
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     postgresql-client curl ca-certificates gnupg \
