@@ -17,8 +17,11 @@
 # WSL is x86_64, and a single-platform digest would break one of them.
 FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
+# libatomic1: Playwright's bundled Node needs libatomic.so.1 on arm64, and the base image stopped
+# carrying it (the 2026-12-25 repin). `playwright install --with-deps` runs that Node first, so it
+# cannot install the library itself.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    postgresql-client curl ca-certificates gnupg \
+    postgresql-client curl ca-certificates gnupg libatomic1 \
     && install -m 0755 -d /etc/apt/keyrings \
     && curl -fsSL https://download.docker.com/linux/debian/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg \
     && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/debian $(. /etc/os-release && echo $VERSION_CODENAME) stable" > /etc/apt/sources.list.d/docker.list \

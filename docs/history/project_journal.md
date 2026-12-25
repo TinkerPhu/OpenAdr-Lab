@@ -17656,8 +17656,11 @@ All seven `jobs.json` checks were overdue (the last runs 2026-09-23 and 2026-10-
   the yanked `serde`, `pin-project-lite`, `chacha20`, `yoke-derive` cleared by `cargo update` within
   the declared ranges in all five lockfiles. npm: 18 findings, 15 cleared by `npm audit fix` (no
   major bump; `react-router` the only production one); 3 moderate in vitest 4 need vitest 5 (GB-76).
-- **base-image-digests.** `python:3.12-slim` moved; `tests/Dockerfile` repinned (the E2E suite
-  rebuilds and tests it).
+- **base-image-digests.** `python:3.12-slim` moved; `tests/Dockerfile` repinned. The first CI run
+  went red on exactly the risk the job's notes name: the new base no longer carries `libatomic1`,
+  and Playwright's bundled Node needs it on arm64 (`playwright install --with-deps` runs that Node
+  before it installs anything, so it fails with exit 127). The apt layer now installs it; checked
+  on Node2 (arm64) with the new base before handing off again.
 - **openspec-version.** 2.4.2 is out against our 1.14.3, a major release: filed GB-75, not updated.
 - **step-definitions.** Clean.
 
