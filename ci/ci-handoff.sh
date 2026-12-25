@@ -8,6 +8,8 @@
 #   bash ci/ci-handoff.sh                    # test everything, merge if green
 #   bash ci/ci-handoff.sh --kind check       # test only, never merge
 #   bash ci/ci-handoff.sh --tiers quick      # audits/fmt/clippy/cargo test only (never merges code)
+#   bash ci/ci-handoff.sh --kind check --all-suites   # every suite, whatever the branch changes
+#       (a branch equal to main changes nothing, so suite selection alone would run none)
 #   bash ci/ci-handoff.sh --deploy Node1 VEN "ven-2 ven-3"     # ONLY after the user said so:
 #       the runner builds release images of origin/main, ships them to Node1 and switches the
 #       services over (--rollback in addition: back to the previous images). No branch is involved.
@@ -24,6 +26,7 @@ KIND=merge
 RESUME_DIR=""
 DEPLOY=()            # target stack services
 ROLLBACK=no
+ALL_SUITES=no
 
 die() { echo "ci-handoff: $*" >&2; exit 1; }
 
@@ -33,8 +36,9 @@ while [ $# -gt 0 ]; do
         --kind)       KIND="${2:?--kind needs merge or check}"; shift 2 ;;
         --deploy)     DEPLOY=("${2:?--deploy needs target, stack and services}" "${3:?--deploy needs a stack}" "${4:?--deploy needs the services, quoted}"); KIND=deploy; shift 4 ;;
         --rollback)   ROLLBACK=yes; shift ;;
+        --all-suites) ALL_SUITES=yes; shift ;;
         --resume-dir) RESUME_DIR="${2:?--resume-dir needs a directory}"; shift 2 ;;
-        *) sed -n '2,17p' "$0"; exit 1 ;;
+        *) sed -n '2,18p' "$0"; exit 1 ;;
     esac
 done
 case "$KIND" in merge|check|deploy) ;; *) die "--kind is merge or check" ;; esac
@@ -70,11 +74,11 @@ WORKTREE="$(git rev-parse --show-toplevel)"
 # board script itself goes over stdin, which needs no copy of the repository on the host.
 # shellcheck disable=SC2029
 TICKET="$(ssh "$CI_HOST" "bash -s -- $(printf '%q ' create \
-    "SESSION_ID=$SESSION_ID" "BRANCH=$BRANCH" "SHA=$SHA" "TIERS=$TIERS" "KIND=$KIND" \
+    "SESSION_ID=$SESSION_ID" "BRANCH=$BRANCH" "SHA=$SHA" "TIERS=$TIERS" "KIND=$KIND" "ALL_SUITES=$ALL_SUITES" \
     "RESUME_DIR=$RESUME_DIR" "WORKTREE=$WORKTREE" "${DEPLOY_FIELDS[@]}")" < "$HERE/board.sh")"
 
 echo "handed off: $TICKET"
-echo "  $BRANCH @ ${SHA:0:8}, tiers $TIERS, kind $KIND"
+echo "  $BRANCH @ ${SHA:0:8}, tiers $TIERS, kind $KIND${ALL_SUITES/#yes/, all suites}"
 echo "  The runner picks it up within a minute. To be woken with the verdict, run in the background:"
 echo "    bash ci/ci-wait.sh $TICKET --ack"
 echo "  Or close this session: 'bash ci/ci-next.sh' resumes it with the result (--all shows the board)."

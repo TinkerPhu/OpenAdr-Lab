@@ -54,6 +54,12 @@ check "tiers quick: e2e and resilience stay unrun" "e2e resilience" "$SUITES_UNR
 check "the deciding path is listed"       "VEN/src/a.rs -> cargo e2e resilience" "$CHANGED_WHY"
 change_on VEN/ui/a.tsx; select_suites
 check "tiers quick: the UI unit tier runs, e2e stays unrun" "e2e" "$SUITES_UNRUN"
+TIERS=quick,full; ALL_SUITES=yes
+git checkout -q --detach origin/main; TESTED_SHA="$(git rev-parse HEAD)"; select_suites
+check "all suites: a ticket equal to main runs every suite" "cargo ui e2e resilience rust-vtn" "$SUITES_RUN"
+check "all suites: nothing is skipped"     "" "$SUITES_SKIPPED"
+check "all suites: the reason is named"    "(all suites requested)" "$CHANGED_WHY"
+ALL_SUITES=""
 
 echo "suite_flags"
 check "rust-vtn is --rust"                "--rust" "$(suite_flags 'rust-vtn')"

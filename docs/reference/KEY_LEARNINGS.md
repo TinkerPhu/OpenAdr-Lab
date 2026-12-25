@@ -137,6 +137,8 @@
 
 ## Infrastructure
 
+- **A green check that ran nothing is not a check.** The `full-suite-main` job handed off a branch equal to main; CI's suite selection runs the suites the changed paths need, and an unchanged branch changes no path, so the ticket came back green with `run: (none)` after only the audits. A recurring check needs its recipe verified once against what it reports (here: result.md's `run:` line must list every suite), and a selection mechanism needs an explicit "all" for the case where nothing changed (`ci-handoff.sh --all-suites`).
+
 - **A bash loop or function that ends in `[ test ] && action` returns 1 when the test is false.** `ci/runner.sh` ended its ticket loop with `[ "$(board_status "$t")" = queued ] && break`, so every run that finished a ticket exited 1 and systemd logged `ci-runner.service` as failed, merged tickets included, which hid real runner failures. End such a body with `if ...; then ...; fi`, give `main` an explicit `return 0`, and pin the exit code with a test (`ci/test_runner.sh` "main").
 
 - **Windows SSH PATH issue** — Git Bash SSH (`C:\Program Files\Git\usr\bin\ssh.exe`) takes PATH precedence over Windows OpenSSH and cannot find `C:\Users\<user>\.ssh\config`. Use full path `"C:/Windows/System32/OpenSSH/ssh.exe"` in Claude Code Bash commands when SSH connections fail silently.

@@ -195,12 +195,17 @@ test_and_merge() {
 
 # select_suites - from the paths this ticket changes, set SUITES_RUN (to run), SUITES_SKIPPED (the map
 # says the change cannot affect them), SUITES_UNRUN (selected but outside the ticket's tiers, so
-# the commit may not merge) and CHANGED_WHY (path -> suites, for result.md).
+# the commit may not merge) and CHANGED_WHY (path -> suites, for result.md). ALL_SUITES=yes (the
+# ticket's `--all-suites`) runs every suite whatever changed: a check of main itself changes nothing.
 select_suites() {
     local changed s
-    changed="$(git -C "$CI_REPO" diff --name-only "origin/main..$TESTED_SHA")"
-    CHANGED_WHY="$(board_suites_why <<<"$changed")"
-    SUITES_RUN="$(board_suites <<<"$changed" | tr '\n' ' ' | sed 's/ $//')"
+    if [ "${ALL_SUITES:-}" = yes ]; then
+        CHANGED_WHY="(all suites requested)"; SUITES_RUN="$BOARD_ALL_SUITES"
+    else
+        changed="$(git -C "$CI_REPO" diff --name-only "origin/main..$TESTED_SHA")"
+        CHANGED_WHY="$(board_suites_why <<<"$changed")"
+        SUITES_RUN="$(board_suites <<<"$changed" | tr '\n' ' ' | sed 's/ $//')"
+    fi
     SUITES_SKIPPED=""; SUITES_UNRUN=""
     for s in $BOARD_ALL_SUITES; do
         [[ " $SUITES_RUN " == *" $s "* ]] || SUITES_SKIPPED="${SUITES_SKIPPED:+$SUITES_SKIPPED }$s"
@@ -226,7 +231,7 @@ process_ticket() {
     TICKET_DIR="$BOARD_DIR/$t"; TICKET_NAME="$t"; STEPS=(); FAILED_STEP=""; VERDICT=""; NOTE=""; TESTED_SHA=""; unset CHANGED_WHY; SUITES_RUN=""; SUITES_SKIPPED=""; SUITES_UNRUN=""
     BRANCH="$(board_get "$t" BRANCH)"; SHA="$(board_get "$t" SHA)"
     TIERS="$(board_get "$t" TIERS)"; KIND="$(board_get "$t" KIND)"
-    TIERS="${TIERS:-quick,full}"; KIND="${KIND:-merge}"
+    TIERS="${TIERS:-quick,full}"; KIND="${KIND:-merge}"; ALL_SUITES="$(board_get "$t" ALL_SUITES)"
     rm -f "$TICKET_DIR/lanes" "$TICKET_DIR"/lane.*   # a retry starts without the last attempt's lanes
     attempt=$(board_bump_attempt "$t")
     board_set_status "$t" running

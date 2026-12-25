@@ -60,6 +60,7 @@ check "it names the commit"                 "SHA=$(git rev-parse HEAD)" "$(grep 
 check "it names the branch"                 "BRANCH=fix/example" "$(grep ^BRANCH= "$BOARD_DIR/$TICKET/request.env")"
 check "it names the resume directory"       "RESUME_DIR=/resume/here" "$(grep ^RESUME_DIR= "$BOARD_DIR/$TICKET/request.env")"
 check "the ticket name starts with the session" 1 "$(echo "$TICKET" | grep -c '_2e1cc119_fix-example$')"
+check "a plain hand-off selects suites by its changes" "ALL_SUITES=no" "$(grep ^ALL_SUITES= "$BOARD_DIR/$TICKET/request.env")"
 
 echo "ci-next.sh"
 check "nothing finished yet"                "no finished CI results waiting" "$(bash "$HERE/ci-next.sh")"
@@ -88,5 +89,10 @@ check "the ticket is a deploy"               deploy  "$(board_get_field "$D" KIN
 check "target, stack and services are kept"  "Node1 VEN ven-2 ven-3" "$(board_get_field "$D" TARGET) $(board_get_field "$D" STACK) $(board_get_field "$D" SERVICES)"
 check "the rollback flag is kept"            yes     "$(board_get_field "$D" ROLLBACK)"
 check "it names origin/main's sha"           "$(git rev-parse origin/main)" "$(board_get_field "$D" SHA)"
+
+echo "all suites"
+git checkout -qb fix/all-suites; git push -q origin fix/all-suites   # a ticket name of its own
+A="$(bash "$HERE/ci-handoff.sh" --kind check --all-suites 2>&1 | sed -n 's/^handed off: //p')"
+check "--all-suites is kept on the ticket"   yes     "$(board_get_field "$A" ALL_SUITES)"
 
 [ "$FAILS" -eq 0 ] && echo "all passed" || { echo "$FAILS failed"; exit 1; }

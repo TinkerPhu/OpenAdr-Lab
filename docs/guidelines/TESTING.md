@@ -247,6 +247,7 @@ git push -f origin HEAD:<branch>
 bash ci/ci-handoff.sh                    # test everything, merge if green
 bash ci/ci-handoff.sh --kind check       # test only, never merge (A/B runs, experiments)
 bash ci/ci-handoff.sh --tiers quick      # audits, fmt, clippy, cargo test only; never merges code
+bash ci/ci-handoff.sh --kind check --all-suites   # every suite, whatever the branch changes
 ```
 
 The ticket records the session id and the directory the session was started in. The session can
@@ -275,7 +276,8 @@ drives them in a browser). The audits and the CI mechanism's own tests (`ci/test
 `result.md` and the CI board show, per ticket, the suites run, the suites skipped and the paths that
 decided it. A `--tiers quick` ticket that selected `e2e`, `resilience` or `rust-vtn` is `green`, not
 merged: a suite the change needs did not run. Because a wrong skip would pass unnoticed, the
-`full-suite-main` job in `jobs.json` runs the full suite on `main` every 7 days.
+`full-suite-main` job in `jobs.json` runs the full suite on `main` every 7 days, with `--all-suites`:
+a branch equal to main changes no path, so suite selection alone would run nothing.
 `run_all_tests.sh` prints the seconds each suite took on its verdict line; read them from `full.log`
 to see what a skipped suite would have cost. Behaviour is pinned by `ci/test_board.sh` (map and
 selection), `ci/test_runner.sh` (runner and `result.md`) and `ci/test_web.py` (board).
