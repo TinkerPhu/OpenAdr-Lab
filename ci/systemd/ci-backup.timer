@@ -1,0 +1,11 @@
+[Unit]
+Description=Mirror the CI host's state every night
+
+[Timer]
+OnCalendar=*-*-* 03:30
+# A night the host was off is made up for at the next boot.
+Persistent=true
+Unit=ci-backup.service
+
+[Install]
+WantedBy=timers.target

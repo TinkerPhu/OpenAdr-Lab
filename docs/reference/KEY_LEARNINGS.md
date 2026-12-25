@@ -137,6 +137,8 @@
 
 ## Infrastructure
 
+- **A bash loop or function that ends in `[ test ] && action` returns 1 when the test is false.** `ci/runner.sh` ended its ticket loop with `[ "$(board_status "$t")" = queued ] && break`, so every run that finished a ticket exited 1 and systemd logged `ci-runner.service` as failed, merged tickets included, which hid real runner failures. End such a body with `if ...; then ...; fi`, give `main` an explicit `return 0`, and pin the exit code with a test (`ci/test_runner.sh` "main").
+
 - **Windows SSH PATH issue** — Git Bash SSH (`C:\Program Files\Git\usr\bin\ssh.exe`) takes PATH precedence over Windows OpenSSH and cannot find `C:\Users\<user>\.ssh\config`. Use full path `"C:/Windows/System32/OpenSSH/ssh.exe"` in Claude Code Bash commands when SSH connections fail silently.
 - SSH to Pi has no interactive terminal — git credentials must be written directly to `~/.git-credentials`
 - **BFF token refresh after VTN restart** — VTN regenerates JWT keys on restart; BFF's cached OAuth token becomes stale. BFF restart needed (or wait for token refresh)

@@ -41,9 +41,38 @@ Nothing here needs a second host. Using one is opt-in:
 
 ## CI host
 
-On a machine with docker, git, python3 and an ssh key that may push to `origin/main`:
+On a machine with docker, git, python3, rsync and an ssh key that may push to `origin/main`:
 `bash ci/install.sh` (idempotent). It copies this directory to `/srv/ci/bin/ci/`, so a ticket that
-changes the runner is tested by the previous version, enables the runner timer and `ci-web.service`.
+changes the runner is tested by the previous version, and enables the runner timer, `ci-web.service`
+and the nightly backup timer.
+
+`bash ci/install.sh --check` changes nothing: it lists, one `DIFFERS:` line each, every way the host
+differs from what the install leaves (installed runner, units, timers enabled and active, state files,
+venv requirements, the checkout's push settings and sparse folders, deploy key and ssh aliases, lane
+hosts reachable) and exits 1 if anything differs. The install ends with it. Pinned by
+`ci/test_install.sh`.
+
+The runner's exit code says whether the runner worked, not what a ticket's verdict was: a red ticket
+still ends a successful run, so `systemctl status ci-runner` shows a failure only when the runner broke.
+
+### Backup
+
+`ci-backup.timer` runs `ci/backup.sh` every night at 03:30 (a night the host was off is made up at
+boot). It mirrors `/srv/ci` to `CI_BACKUP_TARGET` from `/srv/ci/runner.env` (an rsync destination,
+`Node2:ci-backup/Node3` in this lab, relative to that user's home): board, archive, `runner.env`,
+`web.env` and the public keys. It leaves out what the install rebuilds (`bin/`, `venv/`), the lock and
+the private push key. It is a mirror, not a history: what is cleared on the host is cleared in the
+copy. Without `CI_BACKUP_TARGET` it copies nothing.
+
+### Rebuilding the CI host
+
+1. Install the OS with docker, git, python3, rsync; the runner user in group `docker`.
+2. Clone the repository to `CI_REPO` (`/srv/docker/openadr_lab`) as a sparse checkout, on `main`.
+3. Restore the state: `rsync -a Node2:ci-backup/Node3/ /srv/ci/` (board, archive, settings).
+4. `bash ci/install.sh`. It makes a new push key and a new deploy ssh key and prints both: register
+   the push key as a write-enabled deploy key on GitHub (remove the old one), add the deploy key to
+   `~/.ssh/authorized_keys` on Node1 and Node2.
+5. `bash ci/install.sh --check` reports nothing; hand off a `--kind check` ticket to see a run.
 
 ## The web board
 

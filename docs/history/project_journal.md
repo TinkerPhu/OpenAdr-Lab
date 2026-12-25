@@ -17611,3 +17611,26 @@ energy by roughly 50–65 kWh. Not filed: the lab VENs' forecasts are simulated,
 figure all the time.
 
 **Backfill on Node1.** The first refresh after the deploy filled the seven days in about four minutes.
+
+## CI host: runner exit code, `install.sh --check`, nightly backup; CI containers parked (fix/ci-runner-exit-and-recovery)
+
+**What.**
+- `ci/runner.sh` exits 0 after a run that worked through the board, whatever the verdicts. Its ticket
+  loop ended in `[ ... = queued ] && break`, which returned 1 after every finished ticket, so systemd marked
+  `ci-runner.service` failed after merged tickets too (seen on 2026-12-24 after both merges). Pinned in
+  `ci/test_runner.sh`.
+- `ci/install.sh --check` lists every way the CI host differs from what the install leaves, and changes
+  nothing. Install and check read one declaration of the units, enabled timers, sparse folders, push
+  settings and deploy hosts. The install ends with the check. Run read-only on Node3 from this branch
+  before the merge: only the new backup units and the older installed runner differed.
+- `ci/backup.sh` with `ci-backup.timer` mirrors `/srv/ci` nightly to `CI_BACKUP_TARGET` (Node2 in this
+  lab), without what the install rebuilds and without the private push key.
+- `ci/README.md` gained the steps to rebuild the CI host.
+- `ci/test_install.sh` (new, in the quick tier) pins the check and the backup against a fake host.
+
+**Why.** The branch `refactor/ci-container` (2026-10-25, never tried on a host) wanted the runner in
+containers so a rebuilt Node3 needs only Docker. Assessed with the user on 2026-12-25 and parked as
+GB-74: the host state stays on the host anyway, the docker-host lock would rest on a single-file bind
+mount that can silently split, and the runner would depend on the daemon it drives. The real risk, losing
+Node3, is covered by the check, the backup and the rebuild steps. The branch is pushed to GitHub; its
+worktree is removed.

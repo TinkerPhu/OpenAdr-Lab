@@ -463,7 +463,11 @@ tested by the previous version.
 - Pause: `sudo systemctl stop ci-runner.timer` (a running ticket finishes). Is it alive:
   `systemctl is-active ci-runner.timer`; timer log: `journalctl -u ci-runner`.
 - Push access: `/srv/ci/deploy_key` is a write-enabled deploy key for this repository only.
+- Is it installed as the checkout says: `bash ci/install.sh --check` (lists every difference, changes nothing).
+- Backup and rebuild: `ci-backup.timer` mirrors `/srv/ci` nightly to `CI_BACKUP_TARGET`; the steps
+  to rebuild Node3 are in `ci/README.md` "Rebuilding the CI host".
 - Tests of the mechanism: `ci/test_board.sh`, `ci/test_handoff.sh`, `ci/test_wait.sh`, `ci/test_deploy.sh`,
+  `ci/test_install.sh`,
   `tests/test_retry_failed.sh`,
   `ci/locks/test_lease_lock.sh`.
 

@@ -84,7 +84,7 @@ quick_tier() { # $1 = the selected suites (board_suites); the audits and self-te
         run_step "$s" "$PY" "ci/audits/$s.py" >>"$TICKET_DIR/quick.log" 2>&1 || return 1
     done
     # The CI mechanism has no other test: a change to it skips the suites, so these always run.
-    for s in test_board test_runner test_lanes test_handoff test_wait test_deploy test_web; do
+    for s in test_board test_runner test_lanes test_handoff test_wait test_deploy test_web test_install; do
         run_step "ci/$s" bash "ci/$s.sh" >>"$TICKET_DIR/quick.log" 2>&1 || return 1
     done
     # Flaky versus red is decided by tests/retry_failed.sh inside the E2E image; its test needs no stack.
@@ -269,8 +269,11 @@ main() {
     while t="$(board_next_queued)"; [ -n "$t" ]; do
         process_ticket "$t"
         # A requeued ticket waits for the next timer tick instead of spinning on a busy lock.
-        [ "$(board_status "$t")" = queued ] && break
+        if [ "$(board_status "$t")" = queued ]; then break; fi
     done
+    # A ticket's verdict is in its result.md, not in this exit code: a run that worked through the
+    # board succeeded, whatever it decided, so systemd marks a failure only when the runner broke.
+    return 0
 }
 
 if [ "${RUNNER_NO_MAIN:-}" != 1 ]; then main "$@"; fi

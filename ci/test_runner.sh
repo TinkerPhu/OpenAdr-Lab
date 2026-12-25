@@ -70,4 +70,23 @@ check "result.md lists the suites run"    "1" "$(grep -c '^- run: e2e ui$' "$TIC
 check "result.md lists the suites skipped" "1" "$(grep -c '^- skipped: cargo resilience rust-vtn$' "$TICKET_DIR/result.md")"
 check "result.md names the deciding path" "1" "$(grep -c 'VEN/ui/a.tsx -> ui e2e' "$TICKET_DIR/result.md")"
 
+echo "main"
+# One queued ticket that finishes (merged): the run ended normally, so the timer's service must not
+# be marked failed. Before the fix the loop's last test (`queued && break`) made main exit 1.
+main_exit_after() { # $1 = the status the processed ticket ends with
+    (
+        QUEUE="$TMP/queue"; echo t1 > "$QUEUE"
+        board_running() { :; }
+        board_next_queued() { head -n1 "$QUEUE"; sed -i 1d "$QUEUE"; }
+        process_ticket() { :; }
+        board_status() { echo "$END_STATUS"; }
+        END_STATUS="$1" main
+    ) >/dev/null 2>&1
+    echo $?
+}
+mkdir -p "$CI_ROOT"
+check "a run whose ticket merged exits 0"        "0" "$(main_exit_after merged)"
+check "a run whose ticket went red exits 0"      "0" "$(main_exit_after red)"
+check "a run that requeues a ticket exits 0"     "0" "$(main_exit_after queued)"
+
 [ "$FAILS" -eq 0 ] && echo "all passed" || { echo "$FAILS failed"; exit 1; }

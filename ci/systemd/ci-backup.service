@@ -1,0 +1,12 @@
+[Unit]
+Description=OpenADR Lab CI: mirror /srv/ci to the backup target (ci/backup.sh)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+# CI_BACKUP_TARGET (see ci/README.md); without it the run copies nothing
+EnvironmentFile=-/srv/ci/runner.env
+ExecStart=/srv/ci/bin/ci/backup.sh
+TimeoutStartSec=30min
