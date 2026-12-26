@@ -3949,3 +3949,11 @@ VEN counts once the plan it works to was adopted after its first `OpenAdrArrived
 the change. A version edited in place is traced again, so this also holds for the advisor's in-place updates
 (`replan_progress.rs`).
 
+
+## A time limit measures one thing (GB-77, 2026-12-26)
+
+The suites' hang guard counted the image build and the tests under one clock. It was set from a run
+with a cold build, so it looked generous, until a lockfile update made the build alone longer than the
+limit and the suite went red with no test run, twice. A limit meant to catch a hung test must start
+when the tests start; the build gets a limit of its own (`ci/lanes.sh`: `suite_build_timeout_s`, then
+`suite_timeout_s`).

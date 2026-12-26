@@ -17670,3 +17670,40 @@ All seven `jobs.json` checks were overdue (the last runs 2026-09-23 and 2026-10-
 **Not checked:** the UI unit tests after the npm update were left to CI (type checks pass in both
 UIs). `ci/test_install.sh` fails under Git Bash (its rsync cannot read a process substitution); it
 passes under WSL and on Node3, where it runs.
+
+## GB-77, GB-76, GB-75: build clock, vitest 5, openspec 2 (refactor/gb75-76-77)
+
+Decided by the user 2026-12-26: GB-77 as recommended (start the suite's clock after the build), GB-75
+and GB-76 now.
+
+- **GB-77.** A suite's time limit counted its image builds, so a lockfile update that recompiled
+  every crate took the resilience suite's whole hour on Node2, twice, before a test ran. Each lane
+  now runs `run_all_tests.sh <flags> --build-only` first under `suite_build_timeout_s` (3 h: three
+  times the slowest measured cold build, 3664 s, the R-127 rule), then the suite under its
+  unchanged limit; the suite's own build then finds every layer cached. A build timeout is named
+  "image build timed out" in the ticket. `run_all_tests.sh` gained `--build-only`, one
+  `sync_host_tree` in place of two copies of the host pull, and names its two compose files once.
+  Red first in `ci/test_lanes.sh`; checked `--build-only` against a stub docker (both compose
+  files built, no PASS line, a failed build exits 1). Takes effect on Node3 after `ci/install.sh`.
+- **GB-76.** vitest and `@vitest/coverage-v8` to ^5.1.2 in both UIs: npm audit 0 (the three dev-only
+  `@vitest/mocker` advisories were the last). vitest 5 needs Node >= 22.12, so the UI unit-test
+  image and both UI build images moved from `node:20-alpine` (end of life since 2026-04) to
+  `node:24-alpine`. Local: eslint, tsc, vitest green in both UIs (835 + 425), coverage unchanged,
+  no deprecation warnings. npm now marks eslint 9 unsupported: filed GB-78.
+- **GB-75.** openspec 1.14.3 to 2.4.2. Release notes read (2.0 to 2.4.2): skills move to a shared
+  `.agents/skills/` with links for Claude Code (copies here: `core.symlinks` is false), the
+  `/opsx:*` commands are removed, 2.2 adds the `openspec` router skill, lifecycle actions and
+  presets are opt-in. Ran the update from the standalone 2.4.2 binary (SHA256 checked), because the
+  npm package needs Node >= 22.20 and this laptop has 22.12. Kept: `openspec`, `openspec-propose`,
+  `openspec-explore` (now with `references/`), `openspec-apply-change`; deleted again:
+  `openspec-archive-change`, `openspec-sync-specs`; removed: `.claude/commands/opsx/`. `.agents/`
+  is git-ignored (identical copies nothing here reads); `openspec/config.yaml` records
+  `skillsScope: project`. The new skills call `openspec instructions create` and fall back to
+  `openspec context` on an older CLI, so they work with either. The 2.x skills no longer record
+  `generatedBy`, which `scripts/check_openspec_version.py` read: it now reads
+  `openspec/.cli-version` (checked: missing, malformed, behind, current). The update is
+  idempotent except for the two skills deleted on purpose.
+
+**Not checked:** the UI images on node:24 are built first by CI. The laptop's global openspec is
+still 1.14.3 (it needs Node >= 22.20 first). `openspec validate --all` reports one failure, the
+in-progress change `opportunistic-objective` without spec deltas, identically under 1.14.3.

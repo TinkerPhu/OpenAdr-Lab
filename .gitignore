@@ -87,3 +87,6 @@ openspec/changes/pv-self-consumption-reward/*
 
 # Local profile copies carrying the real site coordinates (see VEN/.env.example)
 VEN/profiles-local/
+
+# openspec 2.x shared skill store; Claude Code reads the committed copies in .claude/skills/
+.agents/
