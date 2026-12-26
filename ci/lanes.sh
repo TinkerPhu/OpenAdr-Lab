@@ -160,11 +160,12 @@ lane_plan() {
 
 # ── One lane ─────────────────────────────────────────────────────────────────
 
-# suite_timeout_s <suite> - how long a suite may run before it counts as hung [s]: about three times
-# its slowest measured time on a Node2 lane (R-127, rule decided by the user 2026-12-19). Measured
-# 2026-12-20 with cold builds: rust-vtn 3356 s (its test images compiled from scratch, R-160),
-# resilience 1232 s, e2e 5189 s. A suite past it is stopped and fails its ticket, with no retry: a
-# hang held the single lane until the service limit before.
+# suite_timeout_s <suite> - how long a suite's tests may run before they count as hung [s]: about
+# three times its slowest measured time on a Node2 lane (R-127, rule decided by the user 2026-12-19).
+# Measured 2026-12-20 with cold builds: rust-vtn 3356 s (its test images compiled from scratch,
+# R-160), resilience 1232 s, e2e 5189 s. Since GB-77 the images are built first under a limit of
+# their own (suite_build_timeout_s), so these now leave headroom. A suite past it is stopped and
+# fails its ticket, with no retry: a hang held the single lane until the service limit before.
 suite_timeout_s() {
     case "$1" in
         rust-vtn)   echo 10800 ;;
@@ -172,6 +173,11 @@ suite_timeout_s() {
         *)          echo 14400 ;;   # e2e, and any suite added without a limit of its own
     esac
 }
+
+# suite_build_timeout_s - how long building a suite's images may take [s]: three times the slowest
+# measured cold build (R-127's rule; Node2, 2026-12-25: 3664 s after a lockfile update recompiled
+# every crate). The same for every suite: they build from the same Dockerfiles (GB-77, user 2026-12-26).
+suite_build_timeout_s() { echo 10800; }
 
 # run_with_limit <seconds> <command...> - the command under GNU timeout: TERM at the limit, KILL
 # LANE_KILL_AFTER_S later; exit 124 when it ran out of time. Started in the background and waited
@@ -184,16 +190,30 @@ run_with_limit() {
     wait "$LANE_SUITE_PID"
 }
 
-# lane_run_suite <host> <suite> <logfile> - run_all_tests.sh for one suite, within the suite's time
-# limit; its exit code (124: timed out)
-lane_run_suite() {
-    local h="$1" flag limit; flag="$(suite_flags "$2")"; limit="$(suite_timeout_s "$2")"
+# lane_all_tests <host> <seconds> <logfile> <run_all_tests.sh args...> - run_all_tests.sh against a
+# lane's host under a time limit; its exit code (124: timed out)
+lane_all_tests() {
+    local h="$1" limit="$2" log="$3"; shift 3
     cd "$CI_REPO" || return 1
     if [ "$(lane_target "$h")" = localhost ]; then
-        run_with_limit "$limit" env -u DOCKER_HOST OPENADR_LAB_HOST=localhost LOCK_HELD_BY_CALLER=1 bash run_all_tests.sh $flag >>"$3" 2>&1
+        run_with_limit "$limit" env -u DOCKER_HOST OPENADR_LAB_HOST=localhost LOCK_HELD_BY_CALLER=1 bash run_all_tests.sh "$@" >>"$log" 2>&1
     else
-        run_with_limit "$limit" env DOCKER_HOST="$h" LOCK_HELD_BY_CALLER=1 TREE_PREPARED_BY_CALLER=1 bash run_all_tests.sh $flag >>"$3" 2>&1
+        run_with_limit "$limit" env DOCKER_HOST="$h" LOCK_HELD_BY_CALLER=1 TREE_PREPARED_BY_CALLER=1 bash run_all_tests.sh "$@" >>"$log" 2>&1
     fi
+}
+
+# lane_run_suite <host> <suite> <logfile> - one suite: its images built first, under the build limit,
+# then its tests under the suite's own limit, so that a cold build cannot use up the time the tests
+# are given (GB-77). The suite's own build then finds every layer cached. Sets LANE_PHASE (build or
+# test) to the step it ended in; its exit code (124: that step timed out)
+lane_run_suite() {
+    local h="$1" s="$2" log="$3" flag; flag="$(suite_flags "$s")"
+    LANE_PHASE=build
+    # shellcheck disable=SC2086  # $flag is one or more flags
+    lane_all_tests "$h" "$(suite_build_timeout_s)" "$log" $flag --build-only || return
+    LANE_PHASE=test
+    # shellcheck disable=SC2086
+    lane_all_tests "$h" "$(suite_timeout_s "$s")" "$log" $flag
 }
 
 # lane_close <host> <rows file> - on every way out of a lane job: no test container left, an extra
@@ -222,11 +242,13 @@ run_lane() {
     fi
     for s in "$@"; do
         before="$(grep -cE "$LANE_PASS_RE" "$log" 2>/dev/null)"; before="${before:-0}"
-        t0=$(date +%s); why=""
+        t0=$(date +%s); why=""; LANE_PHASE=test
         lane_run_suite "$h" "$s" "$log"; rc=$?
         kind=ok
         if [ "$rc" -ne 0 ]; then
-            case "$rc" in 124) kind=test; why="timed out after $(( $(suite_timeout_s "$s") / 60 )) min" ;;
+            case "$rc" in 124) kind=test
+                               if [ "$LANE_PHASE" = build ]; then why="image build timed out after $(( $(suite_build_timeout_s) / 60 )) min"
+                               else why="timed out after $(( $(suite_timeout_s "$s") / 60 )) min"; fi ;;
                           3) kind=infra; why="pre-flight: capacity" ;; 4) kind=infra; why="pre-flight: checkout incomplete" ;;
                           5) kind=infra; why="pre-flight: compose" ;; 255) kind=infra; why="ssh failed" ;; *) kind=test ;; esac
         elif [ "$(grep -cE "$LANE_PASS_RE" "$log" 2>/dev/null)" -le "$before" ]; then

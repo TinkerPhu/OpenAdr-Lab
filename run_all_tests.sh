@@ -8,6 +8,9 @@
 #   bash run_all_tests.sh --e2e        # E2E behave tests only
 #   bash run_all_tests.sh --resilience # resilience tests only
 #   bash run_all_tests.sh --rust       # openleadr-rs cargo tests only
+#   bash run_all_tests.sh --e2e --build-only  # only build the images the named suites run on
+#                                       # (CI builds first, so a suite's time limit
+#                                       # measures its tests, not a cold build: GB-77)
 #   bash run_all_tests.sh --coverage   # VEN cargo-tarpaulin coverage report only (opt-in,
 #                                       # GB-30 in docs/BACKLOG.md — never runs as part of
 #                                       # the bare/no-flag "everything" invocation: it's a
@@ -46,6 +49,8 @@ set -euo pipefail
 # `-` not `:-`: an explicitly empty DOCKER_HOST means "local", as documented above.
 TEST_HOST="${DOCKER_HOST-${OPENADR_LAB_HOST:-localhost}}"  # default: docker on this machine; remote hosts are opt-in
 DOCKER_DIR="/srv/docker/openadr_lab"  # repo path on the docker host
+STACK_COMPOSE="tests/docker-compose.test.yml"           # the E2E and resilience suites' stack
+OPENLEADR_COMPOSE="tests/docker-compose.openleadr-test.yml"  # the openleadr-rs cargo tests
 
 # Auto-detect: if DOCKER_HOST is empty, "localhost", or matches this machine's
 # hostname, docker commands run locally without SSH.
@@ -65,6 +70,15 @@ run_docker_cmd() {
         bash -c "$1"
     else
         ssh "$TEST_HOST" "$1"
+    fi
+}
+
+# sync_host_tree  — a remote host's checkout pulls the latest code, unless the caller prepared it
+# (the CI lanes put the host on the ticket's commit) or docker runs here (this tree is what is tested)
+sync_host_tree() {
+    if ! $_DOCKER_IS_LOCAL && [[ "${TREE_PREPARED_BY_CALLER:-}" != 1 ]]; then
+        echo "  Syncing latest code to $_DOCKER_LABEL..."
+        run_docker_cmd "cd $DOCKER_DIR && git pull --recurse-submodules" 2>&1
     fi
 }
 
@@ -124,6 +138,7 @@ RUN_E2E=true
 RUN_RESILIENCE=true
 RUN_RUST=true
 RUN_COVERAGE=false   # opt-in only — never enabled by the bare/no-flag "everything" run
+BUILD_ONLY=false     # --build-only: build the named suites' images, run nothing
 
 if [[ $# -gt 0 ]]; then
     RUN_LOCAL=false; RUN_E2E=false; RUN_RESILIENCE=false; RUN_RUST=false
@@ -134,8 +149,10 @@ if [[ $# -gt 0 ]]; then
             --resilience) RUN_RESILIENCE=true ;;
             --rust)       RUN_RUST=true ;;
             --coverage)   RUN_COVERAGE=true ;;
+            --build-only) BUILD_ONLY=true ;;
             --help|-h)
-                echo "Usage: bash run_all_tests.sh [--local] [--e2e] [--resilience] [--rust] [--coverage]"
+                echo "Usage: bash run_all_tests.sh [--local] [--e2e] [--resilience] [--rust] [--coverage] [--build-only]"
+                echo "  --build-only builds the images of the named docker suites and runs no test."
                 echo "  --local runs on this machine: both UI suites and the VEN's Rust"
                 echo "          tests (the latter in WSL; skipped loudly without it)."
                 echo "  No flags = run all except --coverage (opt-in only). Flags can be combined."
@@ -230,6 +247,28 @@ if ! "$_PY" "$SCRIPT_DIR/scripts/audit_compose_env.py"; then
     exit 5
 fi
 
+# ── Image builds only (--build-only) ─────────────────────────────────────────
+#
+# The same `docker compose build` each suite starts with, and nothing after it. The CI lanes run
+# this first under a build limit of its own, so the suite's limit then measures its tests: a
+# lockfile update that recompiles every crate took the whole hour once (GB-77).
+
+if $BUILD_ONLY; then
+    header "Image builds only (docker: $_DOCKER_LABEL)"
+    BUILD_FILES=()
+    { $RUN_E2E || $RUN_RESILIENCE; } && BUILD_FILES+=("$STACK_COMPOSE")
+    $RUN_RUST && BUILD_FILES+=("$OPENLEADR_COMPOSE")
+    can_reach_docker || { echo "  cannot reach $_DOCKER_LABEL"; exit 1; }
+    sync_host_tree
+    for f in "${BUILD_FILES[@]}"; do
+        if ! run_docker_cmd "cd $DOCKER_DIR && docker compose -f $f build 2>&1"; then
+            echo -e "  ${RED}BUILD FAILED${NC}  $f"; exit 1
+        fi
+        echo "  built  $f"   # deliberately no PASS line: a lane counts PASS lines as suite results
+    done
+    exit 0
+fi
+
 # ── 1. Local UI Unit Tests ───────────────────────────────────────────────────
 
 if $RUN_LOCAL; then
@@ -310,7 +349,7 @@ if $RUN_RUST; then
     # run against VEN images eleven hours stale.
     header "4. openleadr-rs Cargo Tests (docker: $_DOCKER_LABEL)"
     if can_reach_docker; then
-        RUST_CMD="cd $DOCKER_DIR && docker compose -f tests/docker-compose.openleadr-test.yml build 2>&1 && docker compose -f tests/docker-compose.openleadr-test.yml run --rm cargo-test 2>&1; RESULT=\$?; docker compose -f tests/docker-compose.openleadr-test.yml down 2>&1; exit \$RESULT"
+        RUST_CMD="cd $DOCKER_DIR && docker compose -f $OPENLEADR_COMPOSE build 2>&1 && docker compose -f $OPENLEADR_COMPOSE run --rm cargo-test 2>&1; RESULT=\$?; docker compose -f $OPENLEADR_COMPOSE down 2>&1; exit \$RESULT"
         if run_docker_cmd "$RUST_CMD"; then
             pass "openleadr-rs cargo tests"
         else
@@ -328,10 +367,7 @@ fi
 if $RUN_COVERAGE; then
     header "VEN Coverage (cargo-tarpaulin, docker: $_DOCKER_LABEL)"
     if can_reach_docker; then
-        if ! $_DOCKER_IS_LOCAL && [[ "${TREE_PREPARED_BY_CALLER:-}" != 1 ]]; then
-            echo "  Syncing latest code to $_DOCKER_LABEL..."
-            run_docker_cmd "cd $DOCKER_DIR && git pull --recurse-submodules" 2>&1
-        fi
+        sync_host_tree
         echo "  Building and running instrumented coverage build (first run ~20 min; separate cache from the normal unit-test build)..."
         COV_CMD="cd $DOCKER_DIR && docker compose -f tests/docker-compose.ven-unit-test.yml build 2>&1 && docker compose -f tests/docker-compose.ven-unit-test.yml run --rm ven-coverage 2>&1; RESULT=\$?; docker compose -f tests/docker-compose.ven-unit-test.yml down 2>&1; exit \$RESULT"
         if run_docker_cmd "$COV_CMD"; then
@@ -350,10 +386,7 @@ fi
 if $RUN_E2E; then
     header "5. E2E Integration Tests (behave, docker: $_DOCKER_LABEL)"
     if can_reach_docker; then
-        if ! $_DOCKER_IS_LOCAL && [[ "${TREE_PREPARED_BY_CALLER:-}" != 1 ]]; then
-            echo "  Syncing latest code to $_DOCKER_LABEL..."
-            run_docker_cmd "cd $DOCKER_DIR && git pull --recurse-submodules" 2>&1
-        fi
+        sync_host_tree
 
         echo "  Building and running test stack (this may take a few minutes)..."
         # Tear down before *and* after: an interrupted prior run (e.g. a dropped SSH
@@ -361,7 +394,7 @@ if $RUN_E2E; then
         # compose run` reuses already-running dependencies rather than recreating them —
         # so a stale retained MQTT reading or cached measurement state can silently carry
         # into this run otherwise (see real_measurement_mqtt.feature flakiness).
-        E2E_CMD="cd $DOCKER_DIR && docker compose -f tests/docker-compose.test.yml down -v 2>&1; docker compose -f tests/docker-compose.test.yml build 2>&1 && docker compose -f tests/docker-compose.test.yml run --rm test-runner 2>&1; RESULT=\$?; docker compose -f tests/docker-compose.test.yml down -v 2>&1; exit \$RESULT"
+        E2E_CMD="cd $DOCKER_DIR && docker compose -f $STACK_COMPOSE down -v 2>&1; docker compose -f $STACK_COMPOSE build 2>&1 && docker compose -f $STACK_COMPOSE run --rm test-runner 2>&1; RESULT=\$?; docker compose -f $STACK_COMPOSE down -v 2>&1; exit \$RESULT"
         if run_docker_cmd "$E2E_CMD"; then
             pass "E2E behave tests"
         else
@@ -379,7 +412,7 @@ if $RUN_RESILIENCE; then
     if can_reach_docker; then
         echo "  Building and running resilience tests..."
         # Pre-run teardown: same interrupted-prior-run rationale as the E2E suite above.
-        RES_CMD="cd $DOCKER_DIR && docker compose -f tests/docker-compose.test.yml down -v 2>&1; docker compose -f tests/docker-compose.test.yml build 2>&1 && docker compose -f tests/docker-compose.test.yml run --rm test-runner --tags=@resilience 2>&1; RESULT=\$?; docker compose -f tests/docker-compose.test.yml down -v 2>&1; exit \$RESULT"
+        RES_CMD="cd $DOCKER_DIR && docker compose -f $STACK_COMPOSE down -v 2>&1; docker compose -f $STACK_COMPOSE build 2>&1 && docker compose -f $STACK_COMPOSE run --rm test-runner --tags=@resilience 2>&1; RESULT=\$?; docker compose -f $STACK_COMPOSE down -v 2>&1; exit \$RESULT"
         if run_docker_cmd "$RES_CMD"; then
             pass "Resilience tests"
         else

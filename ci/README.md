@@ -8,7 +8,7 @@ Node1/Node2/Node3 are one lab's deployment, named only through environment varia
 |---|---|
 | `runner.sh`, `board.sh` | the runner (rebase, quick tier, full tier, fast-forward main) and the handoff board it works through |
 | `ci-handoff.sh`, `ci-wait.sh`, `ci-next.sh` | a session hands a branch over / waits for the verdict in the background / picks it up later by hand (`CI_HOST` required; `ci-lib.sh` is what they share) |
-| `lanes.sh` | the full tier on several hosts: lane planning, the sessions' lock, cancel on red, a time limit per suite (`suite_timeout_s`: rust-vtn 3 h, resilience 1 h, e2e 4 h; a suite past it fails the ticket, its row says "timed out") (sourced by `runner.sh`) |
+| `lanes.sh` | the full tier on several hosts: lane planning, the sessions' lock, cancel on red, a time limit per suite: its images are built first (`run_all_tests.sh --build-only`, `suite_build_timeout_s`: 3 h), then its tests run (`suite_timeout_s`: rust-vtn 3 h, resilience 1 h, e2e 4 h), so a cold build cannot use up the tests' time (GB-77); a suite past either fails the ticket, its row says "image build timed out" or "timed out" (sourced by `runner.sh`) |
 | `deploy.sh` | build release images of `origin/main` and switch a production host over |
 | `install.sh`, `systemd/` | install the runner timer and the web board on the CI host |
 | `web/` | read-only JSON API and single-page view of the board (`ci_web.py`, stdlib only) |

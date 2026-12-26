@@ -189,6 +189,7 @@ echo "suite time limits (R-127)"
 check "rust-vtn: 3 h"        10800 "$(suite_timeout_s rust-vtn)"
 check "resilience: 1 h"      3600  "$(suite_timeout_s resilience)"
 check "e2e: 4 h"             14400 "$(suite_timeout_s e2e)"
+check "image builds: 3 h (GB-77)" 10800 "$(suite_build_timeout_s)"
 LANE_KILL_AFTER_S=1
 run_with_limit 1 sleep 30; check "a command past its limit is stopped with 124" 124 "$?"
 run_with_limit 5 true;     check "a command within its limit keeps its exit code" 0 "$?"
@@ -197,10 +198,24 @@ TICKET_DIR="$TMP/to"; mkdir -p "$TICKET_DIR"; : > "$CALLS"
 ( run_lane Node3 "$TICKET_DIR/lane.Node3" resilience e2e )
 check "a timed-out suite is a test failure naming its limit, and the lane stops"     "resilience|124|test|timed out after 60 min"     "$(cut -d'|' -f1,2,4,5 "$TICKET_DIR/lane.Node3" | tr '
 ' ';' | sed 's/;$//')"
+lane_run_suite() { LANE_PHASE=build; return 124; }
+( run_lane Node3 "$TICKET_DIR/lane.build" resilience )
+check "a build past its own limit is named as the build"     "resilience|124|test|image build timed out after 180 min"     "$(cut -d'|' -f1,2,4,5 "$TICKET_DIR/lane.build")"
 lane_run_suite() { run_with_limit 60 sleep 30; }
 ( run_lane Node3 "$TICKET_DIR/lane.stop" e2e ) & stop_pid=$!
 sleep 1; kill -TERM "$stop_pid"; wait "$stop_pid"
 check "stopping a lane stops the suite under its limit" 0 "$(pgrep -f 'sleep 30' | wc -l | tr -d ' ')"
+
+echo "lane_run_suite: the build first, then the suite, each under its own limit (GB-77)"
+source "$SCRIPT_DIR/lanes.sh"   # the real lane_run_suite again (the tests above replaced it)
+lane_all_tests() { echo "all_tests $1 limit=$2 ${*:4}" >> "$CALLS"; [ "${BUILD_RC:-0}" = 0 ] || [ "${*: -1}" != --build-only ] || return "$BUILD_RC"; }
+: > "$CALLS"; BUILD_RC=0; lane_run_suite Node2 resilience "$TMP/lrs.log"; rc=$?
+check "the build, then the tests, each with its limit"     "all_tests Node2 limit=10800 --resilience --build-only|all_tests Node2 limit=3600 --resilience|0|test"     "$(tr '
+' '|' < "$CALLS")$rc|$LANE_PHASE"
+: > "$CALLS"; BUILD_RC=124; lane_run_suite Node2 resilience "$TMP/lrs.log"; rc=$?
+check "a failed build stops before the tests and says it was the build"     "all_tests Node2 limit=10800 --resilience --build-only|124|build" "$(tr '
+' '|' < "$CALLS")$rc|$LANE_PHASE"
+BUILD_RC=0
 
 echo "result.md"
 TICKET_DIR="$TMP/res"; mkdir -p "$TICKET_DIR"
