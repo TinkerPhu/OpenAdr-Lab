@@ -50,8 +50,8 @@ Feature: Fleet telemetry (fleet-monitor phase 0)
     # `rows.length == 0` (FleetPowerChart.tsx), so its data is a precondition
     # rather than something to race. Two things establish it:
     #   - the history wait, so the store is not empty;
-    #   - the "15 min" window, because the page *opens* on 24 h at 900 s steps
-    #     (Fleet.tsx `useState(3)`), and a store holding a few minutes of
+    #   - the "15 min" window, because the page *opens* on 48 h at 900 s steps
+    #     (Fleet.tsx `DEFAULT_WINDOW_INDEX`), and a store holding a few minutes of
     #     telemetry resamples to zero 900 s buckets. That is why this scenario
     #     used to fail early in a run and pass minutes later untouched, and why
     #     waiting on the 10 min / 5 s probe alone was never sufficient: it is a
@@ -65,9 +65,9 @@ Feature: Fleet telemetry (fleet-monitor phase 0)
     Then the fleet chart has a line for every reporting VEN
     And hiding a VEN in the legend removes its line
 
-  # R-99. The page opens on 24 h at 900 s steps, so a freshly started store has
+  # R-99. The page opens on 48 h at 900 s steps, so a freshly started store has
   # no complete bucket and the chart used to say "No telemetry stored for the
-  # last 1440 minutes" while VENs were reporting. It now draws, or says it is
+  # last N minutes" while VENs were reporting. It now draws, or says it is
   # still collecting; which of the two depends on the store's age, so the
   # scenario asserts only that the false claim is gone.
   @ui

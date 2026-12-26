@@ -98,6 +98,15 @@ describe("FleetPlanChart", () => {
     expect(last[PLANNED_IMPORT_KEY]).toBeCloseTo(4 / 12);
   });
 
+  // The Fleet page draws the planned tariffs above this chart; both must span the same time.
+  it("spans the window it is given, in both quantities", () => {
+    const window = { tMin: T0 + 60_000, tMax: T0 + 48 * 3_600_000 };
+    render(<FleetPlanChart plan={plan()} nowMs={T0} window={window} />);
+    expect(chartProps[0]).toMatchObject(window);
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
+    expect(chartProps[chartProps.length - 1]).toMatchObject(window);
+  });
+
   it("spans the plan, to the end of its last slot", () => {
     render(<FleetPlanChart plan={plan()} nowMs={T0} />);
     expect(chartProps[0].tMin).toBe(T0);

@@ -24,4 +24,6 @@ Feature: The Fleet page shows the tariff each VEN is under (GB-64)
     When I wait for the fleet signals of the last 10 minutes to show both PRICE events
     And I navigate to the Fleet page
     Then the Fleet tariff card lists a tariff of "tg-override" for the first reporting VEN
+    # The event runs on for most of an hour, so it is also among the tariffs the plan answers.
+    And the Fleet plan card lists a tariff of "tg-override" for the first reporting VEN
     And the Fleet tariff card says it shows the VTN's events as of now

@@ -250,7 +250,7 @@ live out of how many are known, and the age of the last message. The VEN UI
 diagnostics shows that VEN's own publisher.
 
 The Fleet page (`/fleet`) draws **one line per VEN plus the fleet total** on a
-shared time axis, over a window you pick (15 min / 1 h / 6 h / 24 h). The
+shared time axis, over a window you pick (15 min / 1 h / 6 h / 24 h / 48 h). The
 legend toggles individual VENs in and out, which is how you isolate two sites
 worth comparing out of twenty. Each VEN keeps the same colour across refreshes
 because it is derived from the name, not from position in the list.
@@ -259,7 +259,7 @@ The curves come from the **live telemetry** the BFF stored — lossy by design,
 5 s resolution — not from the VTN's reports. The chart says which resolution
 it drew (raw samples, or 1-minute means once the raw rows have aged out).
 
-The page opens on 24 h, so on a freshly started VTN the store holds less than one
+The page opens on 48 h, so on a freshly started VTN the store holds less than one
 bucket of it. The chart then says **"N VENs are reporting, but the store is still
 collecting"** rather than claiming there is no telemetry; "No telemetry stored"
 means no VEN is reporting at all. Pinned by the scenario "The fleet page does not
@@ -303,7 +303,10 @@ event carries it — each labelled with the short event name and the number of
 VENs (`g3 · 6 VENs`) and listing the VENs on hover. A split of the fleet over
 several tariffs (a staggering experiment) is shown, never reported as
 disagreement. The card draws the VTN's events as they stand now, so hours
-before a tariff change are drawn with the new tariff (GB-66). Pinned by
+before a tariff change are drawn with the new tariff (GB-66). The same curves
+for the **next 48 hours** sit above the Fleet plan chart as **Planned tariffs**,
+and both charts span now to 48 hours ahead (the VENs' default plan horizon), so a
+price step sits over the plan change it caused. Pinned by
 `tests/features/fleet_tariff_groups.feature`.
 
 **What to test:**

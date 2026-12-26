@@ -70,9 +70,13 @@ vi.mock("../components/FleetPowerChart", () => ({
 }));
 
 vi.mock("../components/FleetTariffGroupsChart", () => ({
-  FleetTariffGroupsChart: ({ windowMinutes }: { windowMinutes: number }) => (
-    <div data-testid="fleet-tariff-stub">{windowMinutes}</div>
-  ),
+  // The same chart serves the past (Fleet response) and the announced future (Fleet plan).
+  FleetTariffGroupsChart: ({ windowMinutes, aheadMinutes = 0 }: { windowMinutes: number; aheadMinutes?: number }) =>
+    aheadMinutes > 0 ? (
+      <div data-testid="fleet-planned-tariff-stub">{aheadMinutes}</div>
+    ) : (
+      <div data-testid="fleet-tariff-stub">{windowMinutes}</div>
+    ),
 }));
 
 const mockPlan = {
@@ -102,8 +106,20 @@ const useFleetPlanMock = vi.fn<
 );
 
 vi.mock("../components/FleetPlanChart", () => ({
-  FleetPlanChart: ({ plan, reference }: { plan: { points: unknown[] }; reference?: { at: string } }) => (
-    <div data-testid="fleet-plan-chart-stub" data-reference={reference?.at ?? ""}>
+  FleetPlanChart: ({
+    plan,
+    reference,
+    window,
+  }: {
+    plan: { points: unknown[] };
+    reference?: { at: string };
+    window?: { tMin: number; tMax: number };
+  }) => (
+    <div
+      data-testid="fleet-plan-chart-stub"
+      data-reference={reference?.at ?? ""}
+      data-span-minutes={window ? (window.tMax - window.tMin) / 60_000 : ""}
+    >
       {plan.points.length}
     </div>
   ),
@@ -192,7 +208,7 @@ describe("FleetPage", () => {
 
   it("draws the per-VEN chart over the selected window", () => {
     renderFleet();
-    expect(screen.getByTestId("fleet-chart-stub")).toHaveTextContent("1440");
+    expect(screen.getByTestId("fleet-chart-stub")).toHaveTextContent("2880");
   });
 
   /* The window picker is what makes "did it react" and "what did today look
@@ -214,8 +230,25 @@ describe("FleetPage", () => {
 
   it("moves both charts with one window selector", () => {
     renderFleet();
-    expect(screen.getByTestId("fleet-tariff-stub")).toHaveTextContent("1440");
-    expect(screen.getByTestId("fleet-chart-stub")).toHaveTextContent("1440");
+    expect(screen.getByTestId("fleet-tariff-stub")).toHaveTextContent("2880");
+    expect(screen.getByTestId("fleet-chart-stub")).toHaveTextContent("2880");
+  });
+
+  // Two days back: yesterday's evening peak next to today's.
+  it("opens on the last 48 hours", () => {
+    renderFleet();
+    expect(screen.getByTestId("fleet-window-select")).toHaveValue("4");
+  });
+
+  // The plans reach 48 h ahead; the tariffs they answer are drawn above them, on the same span.
+  it("draws the tariffs announced for the next 48 hours above the fleet plan, on one span", () => {
+    renderFleet();
+    const card = within(screen.getByTestId("fleet-plan-card"));
+    const tariff = card.getByTestId("fleet-planned-tariff-stub");
+    const plan = card.getByTestId("fleet-plan-chart-stub");
+    expect(tariff).toHaveTextContent("2880");
+    expect(plan).toHaveAttribute("data-span-minutes", "2880");
+    expect(tariff.compareDocumentPosition(plan)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it("offers the operator a window to choose", async () => {

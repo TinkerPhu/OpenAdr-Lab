@@ -17707,3 +17707,24 @@ and GB-76 now.
 **Not checked:** the UI images on node:24 are built first by CI. The laptop's global openspec is
 still 1.14.3 (it needs Node >= 22.20 first). `openspec validate --all` reports one failure, the
 in-progress change `opportunistic-objective` without spec deltas, identically under 1.14.3.
+
+## Fleet page: 48 hours back and 48 hours ahead (fix/fleet-48h)
+
+**What:** the Fleet response card gains a 48-hour window and opens on it (tariffs and per-VEN
+power, 900 s steps, 192 points). The Fleet plan card gets a **Planned tariffs** chart above the
+plan chart: the same per-group tariff curves (`FleetTariffGroupsChart`, new `aheadMinutes`) for
+the next 48 hours, read with `useFleetSignals(0, 2880)`. Both charts get one span, now to now + 48 h
+(`fleetChartWindow`, new `FleetPlanChart` `window` prop, passed through `PlanComparison`), so a price
+step sits over the plan change it caused. 48 h is the VENs' default `plan_horizon_h`.
+
+**Why:** the operator asked for two days of history and the plans' full horizon, with the prices
+those plans answer. Until now the plan chart spanned each plan's own extent and the tariffs were
+drawn only for the past.
+
+**Checked:** nothing caps 48 h (the BFF takes any `from`/`to`, raw telemetry is kept 7 days).
+Tests first, red then green: Fleet page (default window, planned tariffs above the plan on one
+span), tariff chart (look-ahead span, "announced for the next 48 hours" empty state), plan chart
+(given span in both quantities). VTN UI 45 files / 430 tests, eslint, tsc, step audit, duplication,
+file sizes and debt gate pass. The `@ui` scenario "The Fleet page lists the targeted tariff with its
+VEN" now also reads the planned-tariffs chart; the R-99 notes in `fleet_telemetry.feature` and
+`fleet_steps.py` name the new default window (the diagnosis probes 2880 min).

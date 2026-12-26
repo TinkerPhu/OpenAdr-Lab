@@ -83,10 +83,14 @@ export function FleetPlanChart({
   reference,
   nowMs,
   tickMinutes = 180,
+  window,
 }: {
   plan: FleetPlan;
   reference?: FleetPlan;
   nowMs: number;
+  /** The time to span instead of the plans' own extent: the Fleet page's look-ahead, shared with
+   *  the planned-tariff chart above so a price step sits over the plan change it caused. */
+  window?: Span;
   /** Tick spacing; the plan runs ahead for a day, so hours, not minutes. */
   tickMinutes?: number;
 }) {
@@ -96,10 +100,10 @@ export function FleetPlanChart({
     const all = [plan, reference].filter((p): p is FleetPlan => !!p && p.points.length > 0);
     return {
       rows,
-      ...(rows.length ? QUANTITIES[quantity].span(rows, all, nowMs) : { tMin: nowMs, tMax: nowMs }),
+      ...(window ?? (rows.length ? QUANTITIES[quantity].span(rows, all, nowMs) : { tMin: nowMs, tMax: nowMs })),
       values: rows.flatMap((r) => Object.values(r.values ?? {})),
     };
-  }, [plan, reference, nowMs, quantity]);
+  }, [plan, reference, nowMs, quantity, window]);
   const declared = QUANTITIES[quantity];
 
   if (rows.length === 0) {

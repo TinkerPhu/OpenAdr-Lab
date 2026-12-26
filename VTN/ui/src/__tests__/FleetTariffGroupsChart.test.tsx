@@ -110,6 +110,23 @@ describe("FleetTariffGroupsChart", () => {
     expect(screen.getByTestId("fleet-tariff-source")).toHaveTextContent("2 of 3 VENs priced");
   });
 
+  // The Fleet plan card draws what is announced ahead, on the plans' own span.
+  it("runs from now to the end of the look-ahead when asked to look ahead", () => {
+    render(
+      <FleetTariffGroupsChart signals={fleetOf([2])} windowMinutes={0} aheadMinutes={90} tickMinutes={10} nowMs={NOW} />,
+    );
+    const imports = chartOf("fleet-tariff-import-chart");
+    expect(imports.tMin).toBe(NOW);
+    expect(imports.tMax).toBe(NOW + 90 * 60_000);
+  });
+
+  it("says no tariff is announced ahead, not that none was in the past", () => {
+    render(<FleetTariffGroupsChart windowMinutes={0} aheadMinutes={2880} tickMinutes={360} nowMs={NOW} />);
+    expect(screen.getByTestId("fleet-tariff-empty")).toHaveTextContent(
+      "No tariff is announced to the fleet for the next 48 hours.",
+    );
+  });
+
   it("explains an unpriced window instead of drawing an empty chart", () => {
     renderChart({ ...fleetOf([1]), vens: [{ venName: "ven-1", bands: [] }] });
     expect(screen.getByTestId("fleet-tariff-empty")).toBeVisible();

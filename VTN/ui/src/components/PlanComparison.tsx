@@ -38,6 +38,8 @@ export function PlanComparison({
   targets,
   eventId,
   nowMs,
+  window,
+  tickMinutes,
 }: {
   /** When the change happened (ISO 8601). */
   changedAt: string;
@@ -48,6 +50,9 @@ export function PlanComparison({
   /** The event the change published; a VEN then counts as replanned only after it saw it. */
   eventId?: string;
   nowMs: number;
+  /** Passed to the chart: the span to draw instead of the plans' own (see `FleetPlanChart`). */
+  window?: { tMin: number; tMax: number };
+  tickMinutes?: number;
 }) {
   const changedMs = Date.parse(changedAt);
   const reference = useFleetPlan(instantBefore(changedAt));
@@ -92,7 +97,13 @@ export function PlanComparison({
           The change below is not final: it is part way there until every targeted VEN has replanned.
         </Alert>
       )}
-      <FleetPlanChart plan={result.data} reference={reference.data} nowMs={nowMs} />
+      <FleetPlanChart
+        plan={result.data}
+        reference={reference.data}
+        nowMs={nowMs}
+        window={window}
+        tickMinutes={tickMinutes}
+      />
       {delta.window && (
         <Table size="small">
           <TableHead>

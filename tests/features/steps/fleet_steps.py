@@ -155,7 +155,7 @@ def step_navigate_fleet(context):
 def step_select_fleet_window(context, label):
     """Drive the page's own window selector (R-99).
 
-    The Fleet page opens on `WINDOWS[3]` — 24 h at 900 s steps — and the
+    The Fleet page opens on `WINDOWS[DEFAULT_WINDOW_INDEX]` — 48 h at 900 s steps — and the
     chart renders `fleet-chart-empty` *instead of itself* until that query
     returns rows. A store holding only a few minutes of telemetry resamples
     to zero 900 s buckets, so on a young stack the chart cannot appear, and
@@ -177,7 +177,7 @@ def step_select_fleet_window(context, label):
     page.wait_for_selector('li[role="option"]', state="detached", timeout=10000)
 
 
-def _fleet_chart_diagnosis(page, minutes=1440, step_seconds=900):
+def _fleet_chart_diagnosis(page, minutes=2880, step_seconds=900):
     """Why the chart is not there, asked of the browser rather than guessed.
 
     R-99: this scenario failed three times with nothing but "selector not
@@ -191,10 +191,10 @@ def _fleet_chart_diagnosis(page, minutes=1440, step_seconds=900):
       means VENs are reporting but the store has no complete bucket yet. Both
       absent means the component never rendered at all.
     - what the page's own `/api/fleet/power` fetch returns, asked with the
-      page's own parameters. `Fleet.tsx` opens on `WINDOWS[3]`
-      (`useState(3)`) = **24 h at 900 s steps** -- not the 15 min at 5 s that
+      page's own parameters. `Fleet.tsx` opens on `WINDOWS[DEFAULT_WINDOW_INDEX]`
+      = **48 h at 900 s steps** -- not the 15 min at 5 s that
       R-99's text records. The probe step waits on 10 min at 5 s, so it and
-      the chart ask questions 144x apart in window and 180x apart in step,
+      the chart ask questions 288x apart in window and 180x apart in step,
       which is why a passing probe never implied a rendered chart. The probe
       also talks to the BFF directly while the browser goes through nginx;
       running the fetch *in the page* settles both differences at once.
@@ -265,7 +265,7 @@ def step_fleet_chart_has_a_line_per_ven(context):
 
 @then("the fleet page does not say there is no telemetry while VENs are reporting")
 def step_fleet_page_does_not_deny_reporting_vens(context):
-    """R-99: on the default 24 h window a young store has no complete bucket, and the chart used to
+    """R-99: on the default 48 h window a young store has no complete bucket, and the chart used to
     answer "No telemetry stored" with VENs reporting. It must now draw, or say it is collecting.
 
     Whichever of those two the store's age produces is not the point, so the step accepts both and

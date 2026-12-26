@@ -25,6 +25,7 @@ import { formatKwOrDash } from "@lab/ui/unitFormat";
 import { byVenName } from "../utils/venOrder";
 import { WindowSelect } from "../components/WindowSelect";
 import { ObjectiveControl } from "../components/ObjectiveControl";
+import { fleetChartWindow } from "../components/fleetChartWindow";
 
 /**
  * Windows an operator actually asks for, each with a bucket width that keeps
@@ -36,7 +37,16 @@ const WINDOWS = [
   { minutes: 60, stepSeconds: 60, tickMinutes: 10, label: "1 hour" },
   { minutes: 360, stepSeconds: 300, tickMinutes: 60, label: "6 hours" },
   { minutes: 1440, stepSeconds: 900, tickMinutes: 180, label: "24 hours" },
+  { minutes: 2880, stepSeconds: 900, tickMinutes: 360, label: "48 hours" },
 ];
+
+/** Two days back, so yesterday's peak sits next to today's. */
+const DEFAULT_WINDOW_INDEX = 4;
+
+/** How far ahead the Fleet plan card draws plans and the tariffs they answer: the VENs' default
+ *  plan horizon (`plan_horizon_h: 48`), so a full plan fits. */
+const PLAN_AHEAD_MINUTES = 48 * 60;
+const PLAN_TICK_MINUTES = 360;
 
 /** One VEN's objective as it reports it, who set it, and whether the fleet's command is still
  *  on its way (D12). */
@@ -116,18 +126,21 @@ function VenPlanRow({ venName, nowMs }: { venName: string; nowMs: number }) {
 }
 
 export function FleetPage() {
-  const [windowIndex, setWindowIndex] = useState(3);
+  const [windowIndex, setWindowIndex] = useState(DEFAULT_WINDOW_INDEX);
   const [openVen, setOpenVen] = useState<string | null>(null);
   const chosen = WINDOWS[windowIndex];
 
   const live = useFleetPower();
   const history = useFleetHistory(chosen.minutes, chosen.stepSeconds);
   const signals = useFleetSignals(chosen.minutes);
+  const plannedSignals = useFleetSignals(0, PLAN_AHEAD_MINUTES);
   const plan = useFleetPlan();
   // The newest objective switch, compared the way a published tariff is: the plan as it stood just
   // before the first VEN changed against the plan now, with how many VENs have replanned.
   const changedAt = latestObjectiveSwitch(live.data?.vens ?? []);
   const now = new Date();
+  // One span for the planned tariffs and the plan below them, from one clock reading.
+  const planWindow = fleetChartWindow(now.getTime(), 0, PLAN_AHEAD_MINUTES);
   const newestPlan = plan.data?.plans
     .map((p) => p.createdAt)
     .reduce<string | undefined>((a, b) => (a === undefined || b > a ? b : a), undefined);
@@ -224,15 +237,34 @@ export function FleetPage() {
                 {changedAt && <> · objective switched at {new Date(changedAt).toLocaleTimeString()}</>}
               </Typography>
             )}
+            {/* The prices the plans answer, on the plans' span: a price step sits over the
+                plan change it caused. */}
+            <Typography variant="subtitle2" color="text.secondary" sx={{ mt: 1 }}>
+              Planned tariffs
+            </Typography>
+            <FleetTariffGroupsChart
+              signals={plannedSignals.data}
+              windowMinutes={0}
+              aheadMinutes={PLAN_AHEAD_MINUTES}
+              tickMinutes={PLAN_TICK_MINUTES}
+              nowMs={now.getTime()}
+            />
             {changedAt ? (
               <PlanComparison
                 changedAt={changedAt}
                 what="the objective switch"
                 targets={[]}
                 nowMs={now.getTime()}
+                window={planWindow}
+                tickMinutes={PLAN_TICK_MINUTES}
               />
             ) : (
-              <FleetPlanChart plan={plan.data} nowMs={now.getTime()} />
+              <FleetPlanChart
+                plan={plan.data}
+                nowMs={now.getTime()}
+                window={planWindow}
+                tickMinutes={PLAN_TICK_MINUTES}
+              />
             )}
           </>
         )}

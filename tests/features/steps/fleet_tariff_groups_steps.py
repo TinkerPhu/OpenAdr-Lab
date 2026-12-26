@@ -92,10 +92,17 @@ def step_other_bands_include(context, keep, gone):
     assert gone not in seen, f"{gone} is targeted at {target} only but reached another VEN"
 
 
-@then('the Fleet tariff card lists a tariff of "{name}" for the first reporting VEN')
-def step_card_lists_tariff(context, name):
+# The Fleet page draws the tariffs twice: over the past window in the response card, and the next
+# 48 hours above the fleet plan. A word per card, so a scenario says which one it reads.
+_TARIFF_CARDS = {"tariff": "fleet-history-card", "plan": "fleet-plan-card"}
+
+
+@then('the Fleet {card} card lists a tariff of "{name}" for the first reporting VEN')
+def step_card_lists_tariff(context, card, name):
     page = context.ui.page
-    selector = f'[data-testid="fleet-tariff-group"][title*="{name}"]'
+    selector = (
+        f'[data-testid="{_TARIFF_CARDS[card]}"] [data-testid="fleet-tariff-group"][title*="{name}"]'
+    )
     page.wait_for_selector(selector, timeout=90_000)
     title = page.locator(selector).first.get_attribute("title")
     ven = _first_reporting_ven(context)

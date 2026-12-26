@@ -23,19 +23,26 @@ const groupColor = (group: TariffGroup) => venColor(group.vens.join(","));
  *
  * What it draws is the VTN's events as they stand now, resolved per VEN by the BFF with the
  * ranking the VEN uses. It does not know what a VEN adopted at a past time.
+ *
+ * The Fleet page draws it twice: over the past window above the power the fleet drew, and
+ * `aheadMinutes` into the future above the plan the fleet made for those prices.
  */
 export function FleetTariffGroupsChart({
   signals,
   windowMinutes,
   tickMinutes,
   nowMs,
+  aheadMinutes = 0,
 }: {
   signals?: FleetSignals;
+  /** Minutes before now the chart starts. */
   windowMinutes: number;
+  /** Minutes past now it ends; a whole number of hours. */
+  aheadMinutes?: number;
   tickMinutes: number;
   nowMs: number;
 }) {
-  const { tMin, tMax } = fleetChartWindow(nowMs, windowMinutes, 0);
+  const { tMin, tMax } = fleetChartWindow(nowMs, windowMinutes, aheadMinutes);
   const { drawn, hidden, knownVens, unpricedVens, importRows, exportRows } = useMemo(() => {
     const { groups, knownVens, unpricedVens } = tariffGroups(signals, nowMs);
     const drawn = groups.slice(0, MAX_TARIFF_GROUPS);
@@ -57,7 +64,11 @@ export function FleetTariffGroupsChart({
   if (importRows.length === 0 && exportRows.length === 0) {
     return (
       <EmptyState
-        message={`No tariff was announced to the fleet in the last ${windowMinutes} minutes.`}
+        message={
+          aheadMinutes > 0
+            ? `No tariff is announced to the fleet for the next ${aheadMinutes / 60} hours.`
+            : `No tariff was announced to the fleet in the last ${windowMinutes} minutes.`
+        }
         testId="fleet-tariff-empty"
         height={TARIFF_CHART_HEIGHT}
       />
@@ -76,6 +87,7 @@ export function FleetTariffGroupsChart({
       rows={rows}
       series={drawn.map(seriesOf)}
       windowMinutes={windowMinutes}
+      aheadMinutes={aheadMinutes}
       tickMinutes={tickMinutes}
       nowMs={nowMs}
       testId={testId}
