@@ -15,7 +15,7 @@
     "A job with no `command` is a human checklist item: jobs.py reports it as due and",
     "records when it was marked done, but runs nothing."
   ],
-  "next_due": "2026-10-24T00:00:00Z",
+  "next_due": "2027-01-01T21:20:33Z",
   "jobs": [
     {
       "id": "openspec-version",
@@ -76,9 +76,9 @@
       "description": "Does the full suite still pass on main? Suite selection (ci/suites.map) skips suites a change cannot affect; this finds a wrong skip.",
       "command": null,
       "interval_days": 7,
-      "last_run": "2026-10-17T00:00:00Z",
-      "last_status": "not run yet",
-      "notes": "Hand off a branch equal to main as a full check: `git push -f origin HEAD:ci/full-main && bash ci/ci-handoff.sh --kind check --all-suites` from a branch `ci/full-main` at origin/main, then `ci/ci-next.sh`. Without `--all-suites` it runs no suite at all (the branch changes no path, so suite selection skips everything): the 2026-12-25 run was green that way and proved nothing; the flag was added then. Check that result.md says `run: cargo ui e2e resilience rust-vtn`. Red here with every merged ticket green means a skip in ci/suites.map was wrong: fix the map rule first, then the failure."
+      "last_run": "2026-12-26T03:25:30Z",
+      "last_status": "done by hand",
+      "notes": "Hand off a branch equal to main as a full check: `git push -f origin HEAD:ci/full-main && bash ci/ci-handoff.sh --kind check --all-suites` from a branch `ci/full-main` at origin/main, then `ci/ci-next.sh`. Without `--all-suites` it runs no suite at all (the branch changes no path, so suite selection skips everything): the 2026-12-25 run was green that way and proved nothing; the flag was added then. Check that result.md says `run: cargo ui e2e resilience rust-vtn`. Red here with every merged ticket green means a skip in ci/suites.map was wrong: fix the map rule first, then the failure. The 2026-12-26 run counts: ticket 20261226T0210Z (the recurring-checks branch, lockfile changes) ran every suite green on the commit that became main, 81b3a6ca; a merged ticket that ran all suites is a full run of main, so check result.md's `run:` line before handing off a separate one."
     }
   ]
 }
