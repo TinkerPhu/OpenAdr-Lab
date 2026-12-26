@@ -1,7 +1,7 @@
 # The build context is the repo root: this app is one workspace of an npm
 # workspace whose dependencies hoist to the root node_modules, and it imports
 # the shared UI source at lab-ui/. A context of VEN/ui would see neither.
-FROM node:20-alpine AS build
+FROM node:24-alpine AS build
 WORKDIR /repo
 
 # Manifests first, so a source-only change reuses the install layer. Every

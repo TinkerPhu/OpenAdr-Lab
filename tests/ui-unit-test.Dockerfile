@@ -4,7 +4,7 @@
 # --progress=plain` puts every line in the ticket's quick.log. The build context is the repo root,
 # for the same reason as VEN/ui/Dockerfile's: both UIs are workspaces of the root npm workspace and
 # import the shared source at lab-ui/.
-FROM node:20-alpine
+FROM node:24-alpine
 WORKDIR /repo
 
 # Manifests first, so a source-only change reuses the install layer.
