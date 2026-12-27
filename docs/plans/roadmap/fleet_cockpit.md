@@ -1,8 +1,9 @@
 # Plan: the fleet cockpit (experiment with events, watch the replans)
 
 > **Decided by:** the operator, 2026-12-27 (interview; "as recommended" unless noted).
-> **Done:** step 1, the 0..+48 h cockpit axis on the Steering page (UC 16 in
-> `docs/use-cases/SYSTEM-USE-CASES.md`). Each step below is removed once it is implemented.
+> **Done:** step 1, the 0..+48 h cockpit axis on the Steering page, and step 2, the "Flatten" and
+> "Cap" targets (`VTN/bff/src/steering_shape.rs`; UC 16 in `docs/use-cases/SYSTEM-USE-CASES.md`).
+> Each step below is removed once it is implemented.
 
 ## Scope
 - The cockpit is the Steering page. It looks ahead only (now .. +48 h): every chart on it draws one
@@ -14,11 +15,6 @@
 - What-if planning (a VEN previews a plan without adopting it) comes later; publish-and-watch first.
 
 ## Order of work
-2. **Targets.** "Flatten to the mean" (the plan's mean over the window) and "Cap at X kW":
-   min(plan, X), with the shaved energy water-filled into the lowest planned hours of the window (the
-   lowest hours raised evenly, never above the cap), so the target keeps the plan's energy and does
-   not depend on the tariff (operator, as recommended). The hand-drawn curve stays. Both build on
-   `steering_target::from_plan` and the hour grid (`steering_target::hour_grid`) in the BFF.
 3. **Freeze switch and run log.**
    - The freeze applies to the VENs in the run (the VEN picker): a pinned weather forecast and no new
      usage randomness while the run lasts.

@@ -277,3 +277,54 @@ def step_gap_plan_hours(context, ven, hours):
     assert starts[0] in (_next_hour(), _next_hour() - timedelta(hours=1)), starts[0]
     assert all(b - a == timedelta(hours=1) for a, b in zip(starts, starts[1:])), starts
     assert plan_hours[0]["plannedKw"] is not None and plan_hours[0]["complete"], plan_hours[0]
+
+
+def _from_plan(context, ven, hours, shape):
+    r = bff_post(
+        "/api/steering/target/from-plan",
+        json={"expectedVersion": _target()["version"], "hours": hours, "vens": [ven], "shape": shape},
+    )
+    assert r.status_code == 200, r.text
+    context.target = r.json()
+
+
+def _planned_slots(ven):
+    """The saved target's slots paired with the plan hour each one stands on."""
+    body = bff_get("/api/steering/gap", params={"vens": ven}).json()
+    plan = {h["start"]: h["plannedKw"] for h in body["planHours"]}
+    return [(s, plan.get(s["start"])) for s in body["target"]["slots"]]
+
+
+@when('I start the steering target from the plan of "{ven}" for {hours:d} hours capped {below:g} kW below its peak')
+def step_target_capped(context, ven, hours, below):
+    body = bff_get("/api/steering/gap", params={"vens": ven}).json()
+    planned = [h["plannedKw"] for h in body["planHours"] if h["plannedKw"] is not None]
+    assert planned, body["planHours"]
+    context.cap_kw = round(max(planned) - below, 1)
+    # The plan the cap is applied to, read just before: a VEN may replan right after.
+    context.plan_by_start = {h["start"]: h["plannedKw"] for h in body["planHours"]}
+    _from_plan(context, ven, hours, {"kind": "cap", "capKw": context.cap_kw})
+
+
+@then("no target hour is above the cap and the target holds the plan's energy within {kwh:g} kWh")
+def step_target_capped_check(context, kwh):
+    slots = context.target["slots"]
+    pairs = [(s, context.plan_by_start.get(s["start"])) for s in slots]
+    pairs = [(s, p) for s, p in pairs if p is not None]
+    assert pairs, "no target hour stands on a planned hour"
+    assert all(s["targetKw"] <= context.cap_kw + 0.05 for s, _ in pairs), (context.cap_kw, pairs)
+    target_kwh = sum(s["targetKw"] for s, _ in pairs)
+    plan_kwh = sum(p for _, p in pairs)
+    assert abs(target_kwh - plan_kwh) <= kwh, (target_kwh, plan_kwh)
+
+
+@when('I start the steering target flattened from the plan of "{ven}" for {hours:d} hours')
+def step_target_flat(context, ven, hours):
+    _from_plan(context, ven, hours, {"kind": "flatten"})
+    context.steered_ven = ven
+
+
+@then("every target hour the plan covers holds the same value")
+def step_target_flat_check(context):
+    values = {s["targetKw"] for s, p in _planned_slots(context.steered_ven) if p is not None}
+    assert len(values) == 1, values

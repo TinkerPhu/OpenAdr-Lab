@@ -14,6 +14,7 @@ use sqlx::PgPool;
 
 use crate::routes::fleet::ven_list;
 use crate::steering_gap::{gap, plan_hours, steered_plan, TargetSlot};
+use crate::steering_shape::TargetShape;
 use crate::steering_target;
 use crate::AppCtx;
 
@@ -100,10 +101,13 @@ pub struct FromPlanBody {
     /// The steered VENs; empty is every VEN.
     #[serde(default)]
     pub vens: Vec<String>,
+    /// The plan as it is (absent), flattened, or capped (`steering_shape::TargetShape`).
+    #[serde(default)]
+    pub shape: TargetShape,
 }
 
 /// `POST /api/steering/target/from-plan`: a new target that starts as the current fleet plan over
-/// the steered VENs, hour by hour.
+/// the steered VENs, hour by hour, optionally flattened or capped (`shape`).
 pub async fn target_from_plan(
     State(ctx): State<AppCtx>,
     Json(body): Json<FromPlanBody>,
@@ -114,7 +118,7 @@ pub async fn target_from_plan(
     let (plan, _) = steered_plan(&pool, &known, &body.vens, now)
         .await
         .map_err(|e| failed("fleet plan query", e))?;
-    let slots = steering_target::from_plan(&plan, now, body.hours);
+    let slots = steering_target::from_plan(&plan, now, body.hours, body.shape);
     save(&pool, body.expected_version, &slots).await
 }
 

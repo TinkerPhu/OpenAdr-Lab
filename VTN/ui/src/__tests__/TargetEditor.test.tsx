@@ -98,7 +98,22 @@ describe("TargetEditor", () => {
   it("starts a target from the plan for the steered VENs", () => {
     render(<TargetEditor vens={["ven-4"]} nowMs={Date.parse(H(9))} />);
     fireEvent.click(screen.getByTestId("target-from-plan"));
-    expect(fromPlan).toHaveBeenCalledWith({ expectedVersion: 3, hours: 48, vens: ["ven-4"] });
+    expect(fromPlan).toHaveBeenCalledWith({
+      expectedVersion: 3,
+      hours: 48,
+      vens: ["ven-4"],
+      shape: { kind: "plan" },
+    });
+  });
+
+  it("starts a flattened or a capped target from the plan", () => {
+    render(<TargetEditor vens={["ven-4"]} nowMs={Date.parse(H(9))} />);
+    fireEvent.click(screen.getByTestId("target-flatten"));
+    expect(fromPlan.mock.calls[0][0]).toMatchObject({ hours: 48, shape: { kind: "flatten" } });
+    expect(screen.getByTestId("target-cap")).toBeDisabled();
+    fireEvent.change(screen.getByTestId("target-cap-kw"), { target: { value: "40" } });
+    fireEvent.click(screen.getByTestId("target-cap"));
+    expect(fromPlan.mock.calls[1][0]).toMatchObject({ hours: 48, shape: { kind: "cap", capKw: 40 } });
   });
 
   it("hands the chart the plan of the next hours and the cockpit window, also with no target", () => {

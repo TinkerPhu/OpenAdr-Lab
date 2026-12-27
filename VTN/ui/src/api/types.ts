@@ -368,6 +368,12 @@ export type SteeringGap = {
   steeredVens: number;
 };
 
+/**
+ * How a target started from the plan is shaped (`steering_shape::TargetShape`): as planned, flat at
+ * the plan's mean, or capped with the shaved energy moved into the lowest hours.
+ */
+export type TargetShape = { kind: "plan" } | { kind: "flatten" } | { kind: "cap"; capKw: number };
+
 /** The plan of the steered VENs over one hour of the steering grid (`steering_gap::PlanHour`). */
 export type PlanHour = {
   start: string;

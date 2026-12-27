@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBffContext } from "./bffContext";
-import type { AdvisorStart, EventInput, PlanChange, ProgramInput, TargetSlot } from "./types";
+import type { AdvisorStart, EventInput, PlanChange, ProgramInput, TargetShape, TargetSlot } from "./types";
 import { debugLog } from "@lab/ui/debugLog";
 import { buildSignalRegistry } from "../utils/signalRegistry";
 
@@ -311,8 +311,17 @@ export function useSteeringTargetFromPlan() {
   const { api } = useBffContext();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ expectedVersion, hours, vens }: { expectedVersion: number; hours: number; vens: string[] }) =>
-      api.steeringTargetFromPlan(expectedVersion, hours, vens),
+    mutationFn: ({
+      expectedVersion,
+      hours,
+      vens,
+      shape,
+    }: {
+      expectedVersion: number;
+      hours: number;
+      vens: string[];
+      shape: TargetShape;
+    }) => api.steeringTargetFromPlan(expectedVersion, hours, vens, shape),
     onSettled: () => qc.invalidateQueries({ queryKey: ["steering"] }),
   });
 }

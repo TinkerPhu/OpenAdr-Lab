@@ -20,6 +20,7 @@ mod steering_event;
 mod steering_gap;
 mod steering_run;
 mod steering_run_store;
+mod steering_shape;
 #[cfg(test)]
 mod steering_sql_tests;
 mod steering_target;

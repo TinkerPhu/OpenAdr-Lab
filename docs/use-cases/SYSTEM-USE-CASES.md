@@ -474,7 +474,12 @@ above the plan change it causes. What already happened is on the Fleet page.
   VEN that does not accept the objective refuses the command and is named, one that has not
   declared its objectives is skipped and named.
 - **Target curve:** "Start from the plan" makes a target of the next 48 hours that equals the plan of
-  the steered VENs, hour by hour; drag the green line on the chart or press an hour's up and down
+  the steered VENs, hour by hour. "Flatten" makes every planned hour the plan's mean. "Cap" with a
+  value in kW keeps every hour at or below it and moves the energy the plan has above the cap into
+  the lowest hours, raised evenly and never above the cap, so the target asks for the same energy
+  (a fleet can move load but not drop it); with a cap below the plan's mean every hour ends at the
+  cap. Hours the plan does not cover take no part and start at 0. The target is advice for the
+  advisor only; tariffs and limits can still be published by hand. Then drag the green line on the chart or press an hour's up and down
   arrows (step 1, 5 or 10 kW), then save. The BFF keeps the one target, versioned: a save from a
   page that missed another save is refused and shows the current one; clearing saves an empty curve.
 - **Gap:** per hour the planned net power of the steered VENs (positive = import), the target and
@@ -505,9 +510,10 @@ above the plan change it causes. What already happened is on the Fleet page.
 
 **What to test:**
 - `tests/features/fleet_steering.feature`: a group objective, the versioned target and a refused
-  stale save, the plan of the next 48 hours before any target, a target from the plan with no gap, a capacity limit reaching the VEN declared, one
+  stale save, the plan of the next 48 hours before any target, a capped target that keeps the plan's
+  energy, a flattened target, a target from the plan with no gap, a capacity limit reaching the VEN declared, one
   advisor round published in place and measured after the replan, and Undo
-- Unit behaviour: `VTN/bff/src/steering_advice.rs`, `steering_run_tests.rs` (a whole run in
+- Unit behaviour: `VTN/bff/src/steering_shape.rs` (flatten, cap and water-fill), `steering_advice.rs`, `steering_run_tests.rs` (a whole run in
   virtual time), `steering_event.rs`, `steering_gap.rs`, `plan_accuracy.rs`,
   `replan_progress.rs`; the SQL against a throwaway Postgres in `steering_sql_tests.rs`
   (ignored unless `STEERING_TEST_DATABASE_URL` names a `steering_test` database); the UI in

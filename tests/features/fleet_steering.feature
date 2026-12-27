@@ -30,6 +30,18 @@ Feature: Steering the fleet from one page (fleet steering)
     And I wait for the fleet plan to carry the plan the VEN is working to
     Then the steering gap for "ven-1" carries its plan hour by hour for 48 hours from the next full hour
 
+  Scenario: A capped target keeps the plan's energy below the cap
+    Given the steering target is cleared
+    And I wait for the fleet plan to carry the plan the VEN is working to
+    When I start the steering target from the plan of "ven-1" for 48 hours capped 1 kW below its peak
+    Then no target hour is above the cap and the target holds the plan's energy within 2.5 kWh
+
+  Scenario: A flattened target holds the plan's mean in every planned hour
+    Given the steering target is cleared
+    And I wait for the fleet plan to carry the plan the VEN is working to
+    When I start the steering target flattened from the plan of "ven-1" for 48 hours
+    Then every target hour the plan covers holds the same value
+
   Scenario: A capacity limit published as the workbench publishes it reaches the VEN declared
     Given I create a rate-system program and save its ID
     When I publish a 30 kW import limit for "ven-1" over the next hour, as the workbench does

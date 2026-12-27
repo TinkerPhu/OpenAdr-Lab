@@ -17822,3 +17822,20 @@ lever split by flexibility, better advisor control.
 
 **Issues:** none in the code. The Tariff page keeps its window (6 h back, 18 h ahead) and its 24-row
 drafts, so the workbench takes the window and the draft length as separate props.
+
+## The fleet cockpit, step 2: flattened and capped targets (065-steering-target-shapes)
+
+**What:** next to "Start from the plan" the Steering page offers "Flatten" (every planned hour at the
+plan's mean) and "Cap" with a value in kW (no hour above it; the energy above the cap is water-filled
+into the lowest hours, raised evenly and never above the cap). `POST /api/steering/target/from-plan`
+takes an optional `shape` (`{"kind":"plan"|"flatten"}` or `{"kind":"cap","capKw":x}`);
+`VTN/bff/src/steering_shape.rs` shapes the unrounded hourly means before `from_plan` rounds them, and
+hours the plan does not cover take no part.
+
+**Why:** the operator's decisions of 2026-12-27 (docs/plans/roadmap/fleet_cockpit.md): both targets,
+and the cap's energy into the lowest hours rather than the cheapest, because the advisor itself changes
+the prices each round, and a target that only cut the peak would ask for a gap no tariff can close (a
+fleet moves load, it does not drop it). The target stays advice for the advisor; tariffs and limits can
+still be published by hand.
+
+**Issues:** none.

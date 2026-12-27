@@ -13,6 +13,7 @@ use sqlx::PgPool;
 
 use crate::fleet_plan::FleetPlan;
 use crate::steering_gap::{planned_mean, TargetSlot};
+use crate::steering_shape::{self, TargetShape};
 
 /// The longest target, in slots: two days of hours, the longest plan horizon in the lab.
 pub const MAX_SLOTS: usize = 48;
@@ -62,17 +63,25 @@ pub fn hour_grid(now: DateTime<Utc>, hours: usize) -> Vec<(DateTime<Utc>, DateTi
 }
 
 /// A new target: `hours` hourly slots from the next full hour after `now`, each holding the plan's
-/// mean over it (0 where the plan has nothing), so editing starts from what the fleet will do.
-pub fn from_plan(plan: &FleetPlan, now: DateTime<Utc>, hours: usize) -> Vec<TargetSlot> {
-    hour_grid(now, hours)
-        .into_iter()
-        .map(|(start, end)| {
-            let (mean, _, _) = planned_mean(plan, start, end);
-            TargetSlot {
-                start,
-                end,
-                target_kw: mean.map_or(0.0, |kw| (kw * 10.0).round() / 10.0),
-            }
+/// mean over it shaped by `shape` (`steering_shape`), rounded to 0.1 kW, 0 where the plan has
+/// nothing, so editing starts from what the fleet will do.
+pub fn from_plan(
+    plan: &FleetPlan,
+    now: DateTime<Utc>,
+    hours: usize,
+    shape: TargetShape,
+) -> Vec<TargetSlot> {
+    let grid = hour_grid(now, hours);
+    let planned: Vec<Option<f64>> = grid
+        .iter()
+        .map(|&(start, end)| planned_mean(plan, start, end).0)
+        .collect();
+    grid.into_iter()
+        .zip(steering_shape::shape(&planned, shape))
+        .map(|((start, end), kw)| TargetSlot {
+            start,
+            end,
+            target_kw: kw.map_or(0.0, |kw| (kw * 10.0).round() / 10.0),
         })
         .collect()
 }
@@ -209,7 +218,7 @@ mod tests {
             plans: vec![],
             vens_without_plan: vec![],
         };
-        let slots = from_plan(&plan, at(0, 20), 4);
+        let slots = from_plan(&plan, at(0, 20), 4, TargetShape::Plan);
         assert_eq!(slots[0].start, at(1, 0));
         assert_eq!(
             slots.iter().map(|s| s.target_kw).collect::<Vec<_>>(),

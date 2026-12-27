@@ -17,7 +17,7 @@ import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
 import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
 import { Customized } from "recharts";
 import { useSaveSteeringTarget, useSteeringGap, useSteeringTargetFromPlan } from "../api/hooks";
-import type { GapRow } from "../api/types";
+import type { GapRow, TargetShape } from "../api/types";
 import type { EditableSeries } from "../utils/signalDraft";
 import { stepValue } from "../utils/chartEdit";
 import {
@@ -63,6 +63,7 @@ export function TargetEditor({
   const save = useSaveSteeringTarget();
   const fromPlan = useSteeringTargetFromPlan();
   const [stepKw, setStepKw] = useState<number>(5);
+  const [capKw, setCapKw] = useState<string>("");
   const [edited, setEdited] = useState<EditableSeries | null>(null);
 
   const stored = gap.data?.target;
@@ -99,6 +100,12 @@ export function TargetEditor({
   }
 
   const dirty = edited !== null;
+  const cap = Number(capKw);
+  const capValid = capKw.trim() !== "" && Number.isFinite(cap);
+  const startFromPlan = (shape: TargetShape) => {
+    setEdited(null);
+    fromPlan.mutate({ expectedVersion: stored.version, hours: NEW_TARGET_HOURS, vens, shape });
+  };
   const error = (save.error ?? fromPlan.error) as Error | null;
 
   return (
@@ -107,13 +114,38 @@ export function TargetEditor({
         <Button
           size="small"
           variant="outlined"
-          onClick={() => {
-            setEdited(null);
-            fromPlan.mutate({ expectedVersion: stored.version, hours: NEW_TARGET_HOURS, vens });
-          }}
+          onClick={() => startFromPlan({ kind: "plan" })}
           data-testid="target-from-plan"
         >
           Start from the plan
+        </Button>
+        <Button
+          size="small"
+          variant="outlined"
+          onClick={() => startFromPlan({ kind: "flatten" })}
+          data-testid="target-flatten"
+          title="Every planned hour at the plan's mean: the same energy, no peaks"
+        >
+          Flatten
+        </Button>
+        <TextField
+          size="small"
+          label="Cap"
+          value={capKw}
+          onChange={(e) => setCapKw(e.target.value)}
+          inputProps={{ "data-testid": "target-cap-kw", inputMode: "decimal" }}
+          InputProps={{ endAdornment: "kW" }}
+          sx={{ width: 110 }}
+        />
+        <Button
+          size="small"
+          variant="outlined"
+          disabled={!capValid}
+          onClick={() => startFromPlan({ kind: "cap", capKw: cap })}
+          data-testid="target-cap"
+          title="The plan with no hour above the cap; the energy above it moves into the lowest hours"
+        >
+          Cap
         </Button>
         <TextField
           select

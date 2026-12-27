@@ -1,4 +1,4 @@
-import type { EventInput, FleetHistory, FleetLive, FleetPlan, FleetService, AdvisorRun, AdvisorStart, PlanAccuracy, PlanChange, SteeringGapResponse, SteeringTarget, TargetSlot, FleetReactions, FleetSignals, HealthStatus, PatternInterval, Program, ProgramInput, Report, SignalPreview, Ven, VenPlan, VtnEvent, WireSignalFacts } from "./types";
+import type { EventInput, FleetHistory, FleetLive, FleetPlan, FleetService, AdvisorRun, AdvisorStart, PlanAccuracy, PlanChange, SteeringGapResponse, SteeringTarget, TargetShape, TargetSlot, FleetReactions, FleetSignals, HealthStatus, PatternInterval, Program, ProgramInput, Report, SignalPreview, Ven, VenPlan, VtnEvent, WireSignalFacts } from "./types";
 import { debugLog } from "@lab/ui/debugLog";
 
 let reqCounter = 0;
@@ -242,8 +242,13 @@ export class BffApi {
   }
 
   /** A new target that starts as the fleet plan over the steered VENs. */
-  async steeringTargetFromPlan(expectedVersion: number, hours: number, vens: string[]): Promise<SteeringTarget> {
-    const r = await this.jsonReq("POST", "/api/steering/target/from-plan", { expectedVersion, hours, vens });
+  async steeringTargetFromPlan(
+    expectedVersion: number,
+    hours: number,
+    vens: string[],
+    shape: TargetShape = { kind: "plan" },
+  ): Promise<SteeringTarget> {
+    const r = await this.jsonReq("POST", "/api/steering/target/from-plan", { expectedVersion, hours, vens, shape });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? `steering target ${r.status}`);
     return r.json();
   }
