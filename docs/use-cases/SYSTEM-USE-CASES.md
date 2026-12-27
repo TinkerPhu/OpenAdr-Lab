@@ -461,14 +461,19 @@ Contract: `docs/architecture/forecast_publication.md` and `docs/reference/WIRE_P
 The lab fleet is a simulation built for experiments: an operator wants a fleet that draws a
 certain total curve over the next hours and needs to find the conditions that get it there. The
 VTN UI's **Steering** page puts every lever on one page and an advisor beside them that tunes the
-tariff toward the curve, using the fleet itself as the model.
+tariff toward the curve, using the fleet itself as the model. The page is the fleet cockpit: it looks
+ahead only, and every chart on it draws the same window, the next 48 h, so a price or limit step sits
+above the plan change it causes. What already happened is on the Fleet page.
 
 **What the lab does:**
+- **The next 48 h:** one card stacks the tariff in force, the limits in force and the plan of the
+  steered VENs against the target, on one time axis. The plan is drawn hour by hour over all 48 hours
+  even before there is a target.
 - **VENs:** tick the VENs to steer (none ticked is every VEN). The objective control commands the
   ticked group (Apply to n selected / Release n selected) under the fleet's rule: all or nothing, a
   VEN that does not accept the objective refuses the command and is named, one that has not
   declared its objectives is skipped and named.
-- **Target curve:** "Start from the plan" makes a target of the next 24 hours that equals the plan of
+- **Target curve:** "Start from the plan" makes a target of the next 48 hours that equals the plan of
   the steered VENs, hour by hour; drag the green line on the chart or press an hour's up and down
   arrows (step 1, 5 or 10 kW), then save. The BFF keeps the one target, versioned: a save from a
   page that missed another save is refused and shows the current one; clearing saves an empty curve.
@@ -481,8 +486,9 @@ tariff toward the curve, using the fleet itself as the model.
   a table lists each band's error, bias and hours, and a band with less than 24 hours of history
   says so instead of showing a figure.
 - **Signals:** a tariff workbench and a limits workbench (import and export capacity limit in kW,
-  drawn on their own axis and ending with their interval). "New limit" starts 24 empty hourly
-  rows from the next hour; publishing works as on the Tariff page.
+  drawn on their own axis and ending with their interval). Both look the same 48 h ahead and no
+  hours back; "New tariff" and "New limit" start 48 empty hourly rows from the next hour; publishing
+  works as on the Tariff page (which keeps its 6 h back, 18 h ahead and 24 new rows).
 - **Advisor:** Start advisor publishes one event of its own: the steered VENs' tariff held hour by
   hour over the target, targeted at them, winning over the price events in force. Each round
   raises both prices of an hour whose plan is above the target and lowers them where it is below
@@ -499,14 +505,14 @@ tariff toward the curve, using the fleet itself as the model.
 
 **What to test:**
 - `tests/features/fleet_steering.feature`: a group objective, the versioned target and a refused
-  stale save, a target from the plan with no gap, a capacity limit reaching the VEN declared, one
+  stale save, the plan of the next 48 hours before any target, a target from the plan with no gap, a capacity limit reaching the VEN declared, one
   advisor round published in place and measured after the replan, and Undo
 - Unit behaviour: `VTN/bff/src/steering_advice.rs`, `steering_run_tests.rs` (a whole run in
   virtual time), `steering_event.rs`, `steering_gap.rs`, `plan_accuracy.rs`,
   `replan_progress.rs`; the SQL against a throwaway Postgres in `steering_sql_tests.rs`
   (ignored unless `STEERING_TEST_DATABASE_URL` names a `steering_test` database); the UI in
   `VTN/ui/src/__tests__/TargetEditor.test.tsx`, `AdvisorPanel.test.tsx`, `advisorDraft.test.ts`,
-  `planAccuracy.test.tsx`, `Steering.test.tsx`
+  `planAccuracy.test.tsx`, `Steering.test.tsx`, `SteeringChart.test.tsx`
 
 ---
 

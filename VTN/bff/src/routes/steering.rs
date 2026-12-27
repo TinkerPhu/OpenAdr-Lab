@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 
 use crate::routes::fleet::ven_list;
-use crate::steering_gap::{gap, steered_plan, TargetSlot};
+use crate::steering_gap::{gap, plan_hours, steered_plan, TargetSlot};
 use crate::steering_target;
 use crate::AppCtx;
 
@@ -125,7 +125,8 @@ pub struct GapQuery {
 }
 
 /// `GET /api/steering/gap?vens=`: the target against the fleet plan over the steered VENs, hour by
-/// hour (`steering_gap::gap`), with the plan itself for the chart.
+/// hour (`steering_gap::gap`), with the plan itself and the plan on the 48 h steering grid
+/// (`planHours`, drawn by the cockpit with or without a target).
 pub async fn get_gap(
     State(ctx): State<AppCtx>,
     Query(q): Query<GapQuery>,
@@ -140,7 +141,10 @@ pub async fn get_gap(
         .await
         .map_err(|e| failed("fleet plan query", e))?;
     let gap = gap(&plan, &target.slots, steered);
-    Ok(Json(json!({ "target": target, "gap": gap, "plan": plan })))
+    let plan_hours = plan_hours(&plan, now, steering_target::MAX_SLOTS, steered);
+    Ok(Json(
+        json!({ "target": target, "gap": gap, "plan": plan, "planHours": plan_hours }),
+    ))
 }
 
 /// `GET /api/fleet/plan-accuracy?vens=`: how far the summed plan of those VENs (absent: every

@@ -79,20 +79,66 @@ pub fn planned_mean(
     (Some(mean), fewest, covered)
 }
 
+/// The plan of the steered VENs over one interval: what the cockpit draws for every hour ahead,
+/// with or without a target.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanHour {
+    pub start: DateTime<Utc>,
+    pub end: DateTime<Utc>,
+    /// The plan's mean net power over the interval, kW, positive = import; `None` if no point falls in it.
+    pub planned_kw: Option<f64>,
+    /// The fewest VENs any plan point in the interval was summed over.
+    pub contributing_vens: usize,
+    /// Every steered VEN planned the whole interval: only then is the sum the fleet's.
+    pub complete: bool,
+}
+
+/// The plan over `[start, end)` as one row; the one rule for when such a sum is complete.
+pub fn plan_over(
+    plan: &FleetPlan,
+    start: DateTime<Utc>,
+    end: DateTime<Utc>,
+    steered_vens: usize,
+) -> PlanHour {
+    let (planned_kw, contributing_vens, covered) = planned_mean(plan, start, end);
+    PlanHour {
+        start,
+        end,
+        planned_kw,
+        contributing_vens,
+        complete: covered && steered_vens > 0 && contributing_vens == steered_vens,
+    }
+}
+
+/// The plan hour by hour on the steering grid (`steering_target::hour_grid`): the cockpit's plan
+/// line over the next `hours`, the same hours a target started from the plan has.
+pub fn plan_hours(
+    plan: &FleetPlan,
+    now: DateTime<Utc>,
+    hours: usize,
+    steered_vens: usize,
+) -> Vec<PlanHour> {
+    crate::steering_target::hour_grid(now, hours)
+        .into_iter()
+        .map(|(start, end)| plan_over(plan, start, end, steered_vens))
+        .collect()
+}
+
 /// The gap of `plan` (summed over the steered VENs) against `target`.
 pub fn gap(plan: &FleetPlan, target: &[TargetSlot], steered_vens: usize) -> Gap {
     let rows: Vec<GapRow> = target
         .iter()
         .map(|slot| {
-            let (planned_kw, contributing_vens, covered) = planned_mean(plan, slot.start, slot.end);
+            let h = plan_over(plan, slot.start, slot.end, steered_vens);
             GapRow {
                 start: slot.start,
                 end: slot.end,
                 target_kw: slot.target_kw,
-                planned_kw,
-                gap_kw: planned_kw.map(|p| p - slot.target_kw),
-                contributing_vens,
-                complete: covered && steered_vens > 0 && contributing_vens == steered_vens,
+                planned_kw: h.planned_kw,
+                gap_kw: h.planned_kw.map(|p| p - slot.target_kw),
+                contributing_vens: h.contributing_vens,
+                complete: h.complete,
             }
         })
         .collect();
@@ -220,6 +266,20 @@ mod tests {
         let g = gap(&p, &[slot(0, 4, 10.0)], 1);
         assert!(!g.rows[0].complete);
         assert_eq!(g.mean_abs_gap_kw, None);
+    }
+
+    #[test]
+    fn plan_hours_cover_the_hour_grid_whether_or_not_a_target_exists() {
+        let p = plan(&[(10.0, 0.0, 2); 8]);
+        let now = t(0) - chrono::Duration::minutes(20);
+        let hours = plan_hours(&p, now, 3, 2);
+        assert_eq!(hours.len(), 3);
+        assert_eq!(hours[0].start, t(0));
+        assert_eq!(hours[1].end, t(8));
+        assert_eq!(hours[0].planned_kw, Some(10.0));
+        assert!(hours[0].complete && hours[1].complete);
+        assert_eq!(hours[2].planned_kw, None);
+        assert!(!hours[2].complete);
     }
 
     #[test]

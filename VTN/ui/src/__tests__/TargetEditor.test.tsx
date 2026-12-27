@@ -27,10 +27,12 @@ vi.mock("../api/hooks", () => ({
   useSteeringTargetFromPlan: () => ({ mutate: fromPlan, error: null }),
 }));
 const chartRows: GapRow[][] = [];
+const chartPlan: unknown[][] = [];
 vi.mock("../components/SteeringChart", () => ({
   STEERING_AXIS_ID: "steering",
-  SteeringChart: ({ rows }: { rows: GapRow[] }) => {
+  SteeringChart: ({ rows, planHours, window }: { rows: GapRow[]; planHours?: unknown[]; window?: unknown }) => {
     chartRows.push(rows);
+    chartPlan.push([planHours, window]);
     return <div data-testid="steering-chart-stub" />;
   },
 }));
@@ -45,6 +47,7 @@ function given(rows: GapRow[], version = 3) {
       steeredVens: 3,
     },
     plan: { at: H(9), stepSeconds: 900, points: [], plans: [], vensWithoutPlan: [] },
+    planHours: [{ start: H(17), end: H(18), plannedKw: 50, contributingVens: 3, complete: true }],
   };
 }
 
@@ -95,7 +98,15 @@ describe("TargetEditor", () => {
   it("starts a target from the plan for the steered VENs", () => {
     render(<TargetEditor vens={["ven-4"]} nowMs={Date.parse(H(9))} />);
     fireEvent.click(screen.getByTestId("target-from-plan"));
-    expect(fromPlan).toHaveBeenCalledWith({ expectedVersion: 3, hours: 24, vens: ["ven-4"] });
+    expect(fromPlan).toHaveBeenCalledWith({ expectedVersion: 3, hours: 48, vens: ["ven-4"] });
+  });
+
+  it("hands the chart the plan of the next hours and the cockpit window, also with no target", () => {
+    given([]);
+    const window = { tMin: Date.parse(H(9)), tMax: Date.parse(H(9)) + 48 * 3_600_000 };
+    render(<TargetEditor vens={[]} nowMs={Date.parse(H(9))} window={window} />);
+    expect(screen.getByTestId("steering-chart-stub")).toBeInTheDocument();
+    expect(chartPlan[chartPlan.length - 1]).toEqual([response.planHours, window]);
   });
 
   it("clears the target by saving an empty curve", () => {

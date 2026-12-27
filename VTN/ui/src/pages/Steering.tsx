@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { Alert, Paper, Stack, Typography } from "@mui/material";
-import { useFleetPower, usePlanAccuracy } from "../api/hooks";
+import { useFleetPower, useFleetSignals, usePlanAccuracy } from "../api/hooks";
 import { PlanAccuracyNote } from "../components/PlanAccuracyNote";
 import { errorHalfWidth } from "../utils/planAccuracy";
 import { AdvisorPanel } from "../components/AdvisorPanel";
+import { COCKPIT_WINDOW, fleetChartWindow } from "../components/fleetChartWindow";
+import { FleetSignalChart } from "../components/FleetSignalChart";
 import { ObjectiveControl } from "../components/ObjectiveControl";
 import { SignalWorkbench } from "../components/SignalWorkbench";
 import { TargetEditor } from "../components/TargetEditor";
@@ -21,13 +23,17 @@ function useMinuteClock(): number {
 }
 
 /**
- * Steering the lab fleet from one page (openspec `fleet-steering-page`): choose the VENs, set
- * their objective, shape the signals they plan under (tariff and site limits), and state the fleet
- * curve wanted, seeing the summed plan against it hour by hour, and let the advisor tune the
- * tariff toward it round by round.
+ * Steering the lab fleet from one page, the fleet cockpit (openspec `fleet-steering-page`,
+ * docs/plans/roadmap/fleet_cockpit.md): choose the VENs, set their objective, shape the signals
+ * they plan under (tariff and site limits), and state the fleet curve wanted, seeing the summed
+ * plan against it hour by hour, and let the advisor tune the tariff toward it round by round.
+ *
+ * The cockpit looks ahead only: every chart on the page draws one window, the next 48 h
+ * (`COCKPIT_WINDOW`), so a price or limit step sits above the plan change it causes. What already
+ * happened is the Fleet page's.
  *
  * Every part is a shared component, also used where it first lived (the Tariff and Fleet pages);
- * this page only puts them side by side and hands them the chosen VENs.
+ * this page only puts them side by side and hands them the chosen VENs and the window.
  */
 export function SteeringPage() {
   const live = useFleetPower();
@@ -35,6 +41,18 @@ export function SteeringPage() {
   const [selected, setSelected] = useState<string[]>([]);
   const vens = live.data?.vens ?? [];
   const accuracy = usePlanAccuracy(selected);
+  const signals = useFleetSignals(COCKPIT_WINDOW.backMinutes, COCKPIT_WINDOW.aheadMinutes);
+  const window = fleetChartWindow(nowMs, COCKPIT_WINDOW.backMinutes, COCKPIT_WINDOW.aheadMinutes);
+  const signalChart = (kind: typeof TARIFF_KIND) => (
+    <FleetSignalChart
+      kind={kind}
+      signals={signals.data}
+      windowMinutes={COCKPIT_WINDOW.backMinutes}
+      aheadMinutes={COCKPIT_WINDOW.aheadMinutes}
+      tickMinutes={COCKPIT_WINDOW.tickMinutes}
+      nowMs={nowMs}
+    />
+  );
 
   return (
     <Stack spacing={2}>
@@ -54,15 +72,31 @@ export function SteeringPage() {
       </Paper>
 
       <Paper sx={{ p: 2 }} data-testid="steering-target-card">
-        <Typography variant="h6">Target fleet curve</Typography>
+        <Typography variant="h6">The next 48 h</Typography>
         <Typography variant="caption" color="text.secondary">
-          Net power, positive = import, summed over {selected.length === 0 ? "every VEN" : "the ticked VENs"}.
-          Drag the green line or use the arrows.
+          The signals in force, and the plan of {selected.length === 0 ? "every VEN" : "the ticked VENs"} against
+          the target, on one time axis.
+        </Typography>
+        <Typography variant="subtitle2" color="text.secondary" sx={{ mt: 1 }}>
+          Tariff
+        </Typography>
+        {signalChart(TARIFF_KIND)}
+        <Typography variant="subtitle2" color="text.secondary" sx={{ mt: 1 }}>
+          Limits
+        </Typography>
+        {signalChart(LIMIT_KIND)}
+        <Typography variant="subtitle2" color="text.secondary" sx={{ mt: 1 }}>
+          Fleet plan and target
+        </Typography>
+        <Typography variant="caption" color="text.secondary">
+          Net power, positive = import. Drag the green line or use the arrows.
         </Typography>
         <TargetEditor
           vens={selected}
           nowMs={nowMs}
           bandKw={accuracy.data ? errorHalfWidth(accuracy.data, nowMs) : undefined}
+          window={window}
+          tickMinutes={COCKPIT_WINDOW.tickMinutes}
         />
         {accuracy.data && <PlanAccuracyNote accuracy={accuracy.data} />}
       </Paper>
@@ -76,8 +110,8 @@ export function SteeringPage() {
         <AdvisorPanel vens={selected} nowMs={nowMs} />
       </Paper>
 
-      <SignalWorkbench kind={TARIFF_KIND} idPrefix="steer-tariff" />
-      <SignalWorkbench kind={LIMIT_KIND} idPrefix="steer-limit" />
+      <SignalWorkbench kind={TARIFF_KIND} idPrefix="steer-tariff" window={COCKPIT_WINDOW} newDraftHours={48} />
+      <SignalWorkbench kind={LIMIT_KIND} idPrefix="steer-limit" window={COCKPIT_WINDOW} newDraftHours={48} />
     </Stack>
   );
 }

@@ -264,3 +264,16 @@ def step_undo(context):
 def step_event_gone(context):
     r = vtn_get(f"/events/{context.advisor_event_id}", context.vtn_token)
     assert r.status_code == 404, r.text
+
+
+@then('the steering gap for "{ven}" carries its plan hour by hour for {hours:d} hours from the next full hour')
+def step_gap_plan_hours(context, ven, hours):
+    body = bff_get("/api/steering/gap", params={"vens": ven}).json()
+    assert body["gap"]["rows"] == [], body["gap"]
+    plan_hours = body["planHours"]
+    assert len(plan_hours) == hours, plan_hours
+    starts = [datetime.fromisoformat(h["start"].replace("Z", "+00:00")) for h in plan_hours]
+    # The grid starts at the next full hour as of the BFF's clock; allow a crossing of the hour.
+    assert starts[0] in (_next_hour(), _next_hour() - timedelta(hours=1)), starts[0]
+    assert all(b - a == timedelta(hours=1) for a, b in zip(starts, starts[1:])), starts
+    assert plan_hours[0]["plannedKw"] is not None and plan_hours[0]["complete"], plan_hours[0]

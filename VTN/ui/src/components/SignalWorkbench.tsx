@@ -13,7 +13,7 @@ import {
 import type { PatternInterval, VtnEvent } from "../api/types";
 import { Customized } from "recharts";
 import { DraftEditLayer } from "./DraftEditLayer";
-import { fleetChartWindow } from "./fleetChartWindow";
+import { fleetChartWindow, type ChartWindow } from "./fleetChartWindow";
 import { FleetPowerChart } from "./FleetPowerChart";
 import { FleetSignalChart } from "./FleetSignalChart";
 import { OperatorToolbar } from "./OperatorToolbar";
@@ -34,10 +34,8 @@ import {
 } from "../utils/signalDraft";
 import { TARIFF_KIND, type SignalKind } from "../utils/signalKinds";
 
-/** Minutes of history and of look-ahead on both charts: the day the tariff is about to shape. */
-const BACK_MINUTES = 360;
-const AHEAD_MINUTES = 1080;
-const TICK_MINUTES = 180;
+/** The Tariff page's window: 6 h of history and the day ahead the tariff is about to shape. */
+const TARIFF_PAGE_WINDOW: ChartWindow = { backMinutes: 360, aheadMinutes: 1080, tickMinutes: 180 };
 const POWER_STEP_SECONDS = 300;
 const PREVIEW_DEBOUNCE_MS = 150;
 /** How long after a publish the before/after comparison is offered. */
@@ -53,8 +51,6 @@ function useMinuteClock(): number {
   return now;
 }
 
-/** Rows of a new draft: the next day, hour by hour. */
-const NEW_DRAFT_ROWS = 24;
 
 /** The next full UTC hour after `nowMs`: where a new draft starts. */
 const nextHourIso = (nowMs: number) => new Date(Math.ceil((nowMs + 1) / 3_600_000) * 3_600_000).toISOString();
@@ -73,11 +69,21 @@ const nextHourIso = (nowMs: number) => new Date(Math.ceil((nowMs + 1) / 3_600_00
 export function SignalWorkbench({
   kind = TARIFF_KIND,
   idPrefix = kind.id,
+  window = TARIFF_PAGE_WINDOW,
+  newDraftHours = 24,
 }: {
   kind?: SignalKind;
   /** Prefix of every test id, so two workbenches on one page are told apart. */
   idPrefix?: string;
+  /**
+   * The charts' window. With no history (the Steering cockpit) the fleet power chart, which only
+   * has the past to draw, is left out.
+   */
+  window?: ChartWindow;
+  /** Rows of a new draft, hour by hour from the next hour: the next day unless told otherwise. */
+  newDraftHours?: number;
 }) {
+  const { backMinutes, aheadMinutes, tickMinutes } = window;
   const registryQuery = useSignalRegistry();
   const eventsQuery = useEvents();
   const programsQuery = usePrograms();
@@ -105,7 +111,7 @@ export function SignalWorkbench({
     [events, registry, kind],
   );
 
-  const { tMin, tMax } = fleetChartWindow(nowMs, BACK_MINUTES, AHEAD_MINUTES);
+  const { tMin, tMax } = fleetChartWindow(nowMs, backMinutes, aheadMinutes);
   const issues = useMemo(
     () => (draft && registry ? validateDraft(draft, registry) : []),
     [draft, registry],
@@ -129,8 +135,8 @@ export function SignalWorkbench({
     [preview.data],
   );
 
-  const signals = useFleetSignals(BACK_MINUTES, AHEAD_MINUTES);
-  const history = useFleetHistory(BACK_MINUTES, POWER_STEP_SECONDS);
+  const signals = useFleetSignals(backMinutes, aheadMinutes);
+  const history = useFleetHistory(backMinutes, POWER_STEP_SECONDS);
   const live = useFleetPower();
 
   const dstNote = useMemo(() => crossesUtcOffsetChange(tMin, tMax), [tMin, tMax]);
@@ -154,7 +160,7 @@ export function SignalWorkbench({
     if (types.length === 0) return;
     const programID = programsQuery.data?.[0]?.id ?? "";
     setLoaded(null);
-    setDraft(newDraft(types, nextHourIso(nowMs), NEW_DRAFT_ROWS, registry, programID));
+    setDraft(newDraft(types, nextHourIso(nowMs), newDraftHours, registry, programID));
     setPublishedAt(null);
   }
 
@@ -250,9 +256,9 @@ export function SignalWorkbench({
             <FleetSignalChart
               kind={kind}
               signals={signals.data}
-              windowMinutes={BACK_MINUTES}
-              aheadMinutes={AHEAD_MINUTES}
-              tickMinutes={TICK_MINUTES}
+              windowMinutes={backMinutes}
+              aheadMinutes={aheadMinutes}
+              tickMinutes={tickMinutes}
               nowMs={nowMs}
               draftBands={draftBands}
               overlay={
@@ -266,15 +272,17 @@ export function SignalWorkbench({
                 />
               }
             />
-            <Typography variant="subtitle2" color="text.secondary" sx={{ mt: 1 }}>
-              Fleet power
-            </Typography>
-            {history.data && (
+            {backMinutes > 0 && (
+              <Typography variant="subtitle2" color="text.secondary" sx={{ mt: 1 }}>
+                Fleet power
+              </Typography>
+            )}
+            {backMinutes > 0 && history.data && (
               <FleetPowerChart
                 history={history.data}
-                windowMinutes={BACK_MINUTES}
-                aheadMinutes={AHEAD_MINUTES}
-                tickMinutes={TICK_MINUTES}
+                windowMinutes={backMinutes}
+                aheadMinutes={aheadMinutes}
+                tickMinutes={tickMinutes}
                 nowMs={nowMs}
                 reportingVens={live.data?.fleet.contributingVens ?? 0}
               />
@@ -282,7 +290,7 @@ export function SignalWorkbench({
             {publishedAt !== null && (
               <Alert severity="success" sx={{ mt: 1 }} data-testid={`${idPrefix}-published-note`}>
                 Published at {new Date(publishedAt).toLocaleTimeString()}. The VENs pick it up at
-                their next poll and replan; the fleet power above shows the response as it arrives.
+                their next poll and replan; {backMinutes > 0 ? "the fleet power above shows" : "the plan comparison below shows"} the response as it arrives.
               </Alert>
             )}
           </Paper>

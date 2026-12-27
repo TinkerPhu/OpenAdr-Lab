@@ -368,8 +368,27 @@ export type SteeringGap = {
   steeredVens: number;
 };
 
-/** `GET /api/steering/gap`: the target, its gap and the plan it was measured on. */
-export type SteeringGapResponse = { target: SteeringTarget; gap: SteeringGap; plan: FleetPlan };
+/** The plan of the steered VENs over one hour of the steering grid (`steering_gap::PlanHour`). */
+export type PlanHour = {
+  start: string;
+  end: string;
+  /** Mean net power, kW, positive = import; null where the plan has no point in the hour. */
+  plannedKw: number | null;
+  contributingVens: number;
+  /** Every steered VEN planned the whole hour. */
+  complete: boolean;
+};
+
+/**
+ * `GET /api/steering/gap`: the target, its gap and the plan it was measured on, and the plan on
+ * the 48 h steering grid, which the cockpit draws with or without a target.
+ */
+export type SteeringGapResponse = {
+  target: SteeringTarget;
+  gap: SteeringGap;
+  plan: FleetPlan;
+  planHours: PlanHour[];
+};
 
 /** How far the summed plan was from the measured power for plans made this far ahead. */
 export type BandAccuracy = {

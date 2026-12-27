@@ -59,3 +59,20 @@ export function fleetChartTicks(
 
 /** With `xAxisTicks`, this is what makes two charts label the *same* instants. */
 export const FLEET_TICK_INTERVAL = 0;
+
+/** A chart window stated as minutes around now, as the signal workbench and the cockpit draw it. */
+export type ChartWindow = {
+  /** Minutes of history; 0 is none. */
+  backMinutes: number;
+  /** Minutes past now. */
+  aheadMinutes: number;
+  /** Tick spacing every chart on the window shares. */
+  tickMinutes: number;
+};
+
+/**
+ * The Steering page's cockpit: the next 48 h and no history, the span the VENs plan and the
+ * steering target covers. Every chart on the page (tariffs, limits, plan and target, both editors)
+ * draws this one window.
+ */
+export const COCKPIT_WINDOW: ChartWindow = { backMinutes: 0, aheadMinutes: 48 * 60, tickMinutes: 360 };

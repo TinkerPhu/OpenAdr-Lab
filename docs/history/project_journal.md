@@ -17803,3 +17803,22 @@ and `constants_id` as separate fields, and drops a run whose guard says `moved`.
 **Issues:** none beyond the design: the request carries no location, so the transform answers
 `not_ready` until the first live weather message after a restart (the weather is retained, so that is
 seconds).
+
+## The fleet cockpit, step 1: one 48 h window on the Steering page (064-fleet-cockpit-axis)
+
+**What:** the Steering page became the fleet cockpit's first slice. A card "The next 48 h" stacks the
+tariff in force, the limits in force and the plan of the steered VENs against the target on one time
+axis (`COCKPIT_WINDOW` in `fleetChartWindow.ts`: no history, 48 h ahead, 6 h ticks); the tariff and
+limit workbenches on the page draw the same window and start 48-row drafts, and leave out their past
+fleet power chart. "Start from the plan" makes 48 hours. The BFF's `GET /api/steering/gap` adds
+`planHours`, the plan on the steering hour grid (`steering_target::hour_grid`, shared with
+`from_plan`), so the plan is drawn before any target exists; `steering_gap::plan_over` is now the one
+rule for when an hour's sum is complete, used by the gap and by `planHours`.
+
+**Why:** the operator's interview of 2026-12-27 (docs/plans/roadmap/fleet_cockpit.md): the cockpit is
+for experimenting with events and watching the replans, so it shows only the 48 h ahead; the past goes
+to the Fleet page. Later steps: cap and flatten targets, a freeze switch with a run log, the limits
+lever split by flexibility, better advisor control.
+
+**Issues:** none in the code. The Tariff page keeps its window (6 h back, 18 h ahead) and its 24-row
+drafts, so the workbench takes the window and the draft length as separate props.

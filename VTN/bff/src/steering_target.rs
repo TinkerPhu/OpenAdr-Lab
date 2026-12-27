@@ -51,15 +51,22 @@ pub fn validate(slots: &[TargetSlot]) -> Result<(), String> {
     Ok(())
 }
 
-/// A new target: `hours` hourly slots from the next full hour after `now`, each holding the plan's
-/// mean over it (0 where the plan has nothing), so editing starts from what the fleet will do.
-pub fn from_plan(plan: &FleetPlan, now: DateTime<Utc>, hours: usize) -> Vec<TargetSlot> {
+/// The hours the cockpit steers: `hours` (at most [`MAX_SLOTS`]) back-to-back hours from the next
+/// full hour after `now`. A new target and the cockpit's plan line both stand on this grid.
+pub fn hour_grid(now: DateTime<Utc>, hours: usize) -> Vec<(DateTime<Utc>, DateTime<Utc>)> {
     let hour = Duration::hours(1);
     let first = now.duration_trunc(hour).unwrap_or(now) + hour;
     (0..hours.min(MAX_SLOTS) as i32)
-        .map(|i| {
-            let start = first + hour * i;
-            let end = start + hour;
+        .map(|i| (first + hour * i, first + hour * (i + 1)))
+        .collect()
+}
+
+/// A new target: `hours` hourly slots from the next full hour after `now`, each holding the plan's
+/// mean over it (0 where the plan has nothing), so editing starts from what the fleet will do.
+pub fn from_plan(plan: &FleetPlan, now: DateTime<Utc>, hours: usize) -> Vec<TargetSlot> {
+    hour_grid(now, hours)
+        .into_iter()
+        .map(|(start, end)| {
             let (mean, _, _) = planned_mean(plan, start, end);
             TargetSlot {
                 start,
@@ -176,6 +183,14 @@ mod tests {
             .contains("finite"));
         let many: Vec<_> = (0..49).map(|h| slot(h, h + 1, 0.0)).collect();
         assert!(validate(&many).unwrap_err().contains("at most"));
+    }
+
+    #[test]
+    fn hour_grid_is_hourly_from_the_next_full_hour_and_at_most_two_days() {
+        let grid = hour_grid(at(0, 20), 100);
+        assert_eq!(grid.len(), MAX_SLOTS);
+        assert_eq!(grid[0], (at(1, 0), at(2, 0)));
+        assert!(grid.windows(2).all(|w| w[0].1 == w[1].0));
     }
 
     #[test]

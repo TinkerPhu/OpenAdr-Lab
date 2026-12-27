@@ -25,6 +25,11 @@ Feature: Steering the fleet from one page (fleet steering)
     When I start the steering target from the plan of "ven-1" for 3 hours
     Then the steering gap for "ven-1" has 3 complete hours within 1 kW of the target
 
+  Scenario: The cockpit has the plan of the next 48 hours before any target exists
+    Given the steering target is cleared
+    And I wait for the fleet plan to carry the plan the VEN is working to
+    Then the steering gap for "ven-1" carries its plan hour by hour for 48 hours from the next full hour
+
   Scenario: A capacity limit published as the workbench publishes it reaches the VEN declared
     Given I create a rate-system program and save its ID
     When I publish a 30 kW import limit for "ven-1" over the next hour, as the workbench does

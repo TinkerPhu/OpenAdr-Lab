@@ -31,8 +31,8 @@ import {
 import { DraftEditLayer } from "./DraftEditLayer";
 import { SteeringChart, STEERING_AXIS_ID, type BandHalfWidth } from "./SteeringChart";
 
-/** Hours a target started from the plan covers. */
-const NEW_TARGET_HOURS = 24;
+/** Hours a target started from the plan covers: the cockpit's whole window (the BFF's `MAX_SLOTS`). */
+const NEW_TARGET_HOURS = 48;
 
 const kw = (v: number | null) => (v === null ? "—" : `${v.toFixed(1)} kW`);
 const hhmm = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -48,11 +48,16 @@ export function TargetEditor({
   vens,
   nowMs,
   bandKw,
+  window,
+  tickMinutes,
 }: {
   /** The steered VENs; empty is every VEN. */
   vens: string[];
   nowMs: number;
   bandKw?: BandHalfWidth;
+  /** The cockpit's time axis, shared with the tariff and limit charts above the chart. */
+  window?: { tMin: number; tMax: number };
+  tickMinutes?: number;
 }) {
   const gap = useSteeringGap(vens);
   const save = useSaveSteeringTarget();
@@ -163,6 +168,9 @@ export function TargetEditor({
 
       <SteeringChart
         rows={rows}
+        planHours={gap.data.planHours}
+        window={window}
+        tickMinutes={tickMinutes}
         nowMs={nowMs}
         bandKw={bandKw}
         overlay={
