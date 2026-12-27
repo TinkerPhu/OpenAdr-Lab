@@ -53,6 +53,8 @@ pub struct World {
     pub grid_max_export_kw: f64,
     /// Which asset each external feed belongs to (each PV array's weather, the measured assets).
     pub asset_feeds: Arc<AssetFeedConfig>,
+    /// The PV fit's reference position for the location guard (`Config::pv_fit_reference`).
+    pub pv_fit_reference: Option<lab_forecast::weather::GeoPosition>,
     pub comms_loss: Option<CommsLossConfig>,
     pub history_retention_days: u32,
     /// Resolved once from the profile for the daily learner job.
@@ -167,6 +169,7 @@ impl World {
             grid_max_import_kw: profile.grid.max_import_kw,
             grid_max_export_kw: profile.grid.max_export_kw,
             asset_feeds: Arc::new(profile.asset_feeds()),
+            pv_fit_reference: cfg.pv_fit_reference,
             comms_loss: profile.comms_loss,
             history_retention_days: profile.history.retention_days,
             heuristics_config: profile.heuristics_config(),

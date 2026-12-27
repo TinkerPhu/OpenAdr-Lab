@@ -72,6 +72,7 @@ mod tests {
             poll_startup_jitter_random_max_pct_override: None,
             persist_path: None,
             profile_path: None,
+            pv_fit_reference: None,
         }
     }
 

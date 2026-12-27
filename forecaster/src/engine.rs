@@ -20,11 +20,12 @@ use lab_forecast::forecast_payload::{
 use lab_forecast::measurement_wire::{
     resolve_measured_kw, MeasurementReading, MEASUREMENT_STALENESS_THRESHOLD,
 };
+use lab_forecast::pv_model::{self, location_guard, LocationGuard};
 use lab_forecast::pv_profile::PvArraySettings;
 use lab_forecast::pv_snow::PvSnowState;
 use lab_forecast::pv_snow_observation::{observe_snow, SnowObservationInput};
 use lab_forecast::solar::weather_pv_forecast_series;
-use lab_forecast::weather::{WeatherForecast, WeatherThreeHourSample};
+use lab_forecast::weather::{GeoPosition, WeatherForecast, WeatherThreeHourSample};
 
 /// What the engine is configured with.
 #[derive(Debug, Clone)]
@@ -32,8 +33,9 @@ pub struct EngineSettings {
     pub topics: ForecastTopics,
     pub arrays: Vec<PvArraySettings>,
     pub producer_id: String,
-    /// Names the model that produced a series (`pv-weather-1`).
-    pub model_version: String,
+    /// The position the PV constants were fitted at (`PV_FIT_REFERENCE_*`), for the location guard;
+    /// `None` when the host declares none.
+    pub location_reference: Option<GeoPosition>,
     /// `valid_until - generated_at` of every series, and how old a weather forecast may be.
     pub freshness: Duration,
     /// Whether the profile switches the base-load measurement on: then `base_load/power_kw` is published.
@@ -233,11 +235,20 @@ impl Engine {
             state: self.state,
             input_age_s,
             snow_state,
+            location_guard: self.location_guard(),
         };
         Publication {
             topic: self.settings.topics.status(),
             payload: serde_json::to_vec(&status).expect("a status always serialises"),
         }
+    }
+
+    /// How the latest weather forecast's location relates to the fitted-at position; `None` before the
+    /// first forecast.
+    pub fn location_guard(&self) -> Option<LocationGuard> {
+        self.weather
+            .as_ref()
+            .map(|w| location_guard(self.settings.location_reference.as_ref(), &w.location))
     }
 
     /// The state the last `recompute` ended in (`ColdStart` before the first).
@@ -258,7 +269,7 @@ impl Engine {
         let meta = PayloadMeta {
             generated_at: now,
             valid_until: now + self.settings.freshness,
-            model_version: self.settings.model_version.clone(),
+            model_version: pv_model::MODEL_VERSION.to_string(),
             producer_id: self.settings.producer_id.clone(),
             confidence: mean_slot_confidence(&forecast.samples),
         };
@@ -405,7 +416,7 @@ mod tests {
         let mut yaml = String::from("assets:\n");
         for (id, measured) in spec {
             yaml.push_str(&format!(
-                "  - type: pv\n    id: {id}\n    rated_kw: 10.0\n    weather:\n      latitude_deg: 46.9480\n      longitude_deg: 7.4474\n      tilt_deg: 30.0\n      azimuth_deg: 180.0\n      rated_kwp: 10.0\n    measurement: {{enabled: {measured}}}\n"
+                "  - type: pv\n    id: {id}\n    rated_kw: 10.0\n    weather:\n      tilt_deg: 30.0\n      azimuth_deg: 180.0\n      rated_kwp: 10.0\n    measurement: {{enabled: {measured}}}\n"
             ));
         }
         pv_arrays_from_yaml(&yaml).unwrap()
@@ -416,7 +427,7 @@ mod tests {
             topics: ForecastTopics::new("openadr-lab", "hometown").unwrap(),
             arrays: arrays(spec),
             producer_id: "forecaster-a".into(),
-            model_version: "pv-weather-1".into(),
+            location_reference: None,
             freshness: Duration::minutes(90),
             base_load_enabled: false,
         }
@@ -618,7 +629,7 @@ mod tests {
         assert!((got.coverage_h - 48.0).abs() < 1e-9);
         assert_eq!(got.generated_at, now);
         assert_eq!(got.valid_until, now + Duration::minutes(90));
-        assert_eq!(got.model_version, "pv-weather-1");
+        assert_eq!(got.model_version, lab_forecast::pv_model::MODEL_VERSION);
         assert_eq!(got.producer_id, "forecaster-a");
     }
 
@@ -756,6 +767,43 @@ mod tests {
         let s = ForecastStatus::parse(&e.status(now).payload).unwrap();
         assert_eq!(s.snow_state["pv-1"], SnowState::Observed);
         assert_eq!(s.snow_state["pv-2"], SnowState::Unobserved);
+    }
+
+    #[test]
+    fn status_reports_the_location_guard_against_the_fitted_at_position() {
+        let now = at(2026, 6, 21, 12, 0);
+        let guard = |reference: Option<GeoPosition>| {
+            let mut e = Engine::new(EngineSettings {
+                location_reference: reference,
+                ..settings(&[("pv", false)])
+            });
+            assert_eq!(
+                ForecastStatus::parse(&e.status(now).payload)
+                    .unwrap()
+                    .location_guard,
+                None,
+                "no forecast yet"
+            );
+            e.on_weather(summer(now - Duration::minutes(10)), Vec::new());
+            e.recompute(now);
+            ForecastStatus::parse(&e.status(now).payload)
+                .unwrap()
+                .location_guard
+        };
+        let forecast_location = summer(now).location;
+        assert_eq!(guard(None), Some(LocationGuard::NoReference));
+        assert!(matches!(
+            guard(Some(forecast_location)),
+            Some(LocationGuard::Within { .. })
+        ));
+        let far_away = GeoPosition {
+            latitude_deg: forecast_location.latitude_deg + 0.1,
+            ..forecast_location
+        };
+        assert!(matches!(
+            guard(Some(far_away)),
+            Some(LocationGuard::Moved { distance_km }) if (distance_km - 11.1).abs() < 0.1
+        ));
     }
 
     #[test]

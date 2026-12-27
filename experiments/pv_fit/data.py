@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pandas as pd
 
+REPO = Path(__file__).resolve().parents[2]
 RESULTS = Path(__file__).resolve().parents[1] / "results" / "pv_fit"
 RAW = RESULTS / "raw"
 CACHE = RESULTS / "cache"

@@ -5,6 +5,9 @@
 
 use std::time::Duration;
 
+use lab_forecast::pv_model::location_reference_from_lookup;
+use lab_forecast::weather::GeoPosition;
+
 /// Everything the container needs besides the VEN profile file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
@@ -21,7 +24,9 @@ pub struct Config {
     pub producer_id: String,
     /// `valid_until - generated_at` of every series, and the oldest weather forecast still used.
     pub freshness: chrono::Duration,
-    pub model_version: String,
+    /// The position the PV constants were fitted at, for the location guard (`PV_FIT_REFERENCE_LAT_DEG`
+    /// and `_LON_DEG`, both or neither); `None` when the host declares none.
+    pub location_reference: Option<GeoPosition>,
     /// How often a recompute happens besides every new weather forecast.
     pub recompute_every: Duration,
     /// Where the base-load history is kept across restarts; `None` keeps it in memory only.
@@ -62,7 +67,7 @@ impl Config {
                 i64::try_from(number("FORECASTER_FRESHNESS_MINUTES", 90)?)
                     .map_err(|_| "FORECASTER_FRESHNESS_MINUTES is too large".to_string())?,
             ),
-            model_version: get("FORECASTER_MODEL_VERSION").unwrap_or_else(|| "pv-weather-1".into()),
+            location_reference: location_reference_from_lookup(get)?,
             recompute_every: Duration::from_secs(number("FORECASTER_RECOMPUTE_SECONDS", 900)?),
             cache_path: match get("FORECASTER_CACHE_PATH") {
                 None => Some("/data/base_load_cache.jsonl".into()),
@@ -101,7 +106,7 @@ mod tests {
         assert_eq!(c.site, "hometown");
         assert_eq!(c.profile_path, "/profiles/ven-1.yaml");
         assert_eq!(c.freshness, chrono::Duration::minutes(90));
-        assert_eq!(c.model_version, "pv-weather-1");
+        assert_eq!(c.location_reference, None);
         assert_eq!(c.recompute_every, Duration::from_secs(900));
         assert_eq!(c.mqtt_username, None);
     }
@@ -116,7 +121,8 @@ mod tests {
             ("FORECASTER_MQTT_ROOT", "lab2"),
             ("FORECASTER_PRODUCER_ID", "fc-a"),
             ("FORECASTER_FRESHNESS_MINUTES", "120"),
-            ("FORECASTER_MODEL_VERSION", "pv-weather-2"),
+            ("PV_FIT_REFERENCE_LAT_DEG", "46.5"),
+            ("PV_FIT_REFERENCE_LON_DEG", "7.25"),
             ("FORECASTER_RECOMPUTE_SECONDS", "600"),
         ]);
         let c = Config::from_lookup(&lookup(&env)).unwrap();
@@ -126,7 +132,13 @@ mod tests {
         assert_eq!(c.root, "lab2");
         assert_eq!(c.producer_id, "fc-a");
         assert_eq!(c.freshness, chrono::Duration::minutes(120));
-        assert_eq!(c.model_version, "pv-weather-2");
+        assert_eq!(
+            c.location_reference,
+            Some(GeoPosition {
+                latitude_deg: 46.5,
+                longitude_deg: 7.25
+            })
+        );
         assert_eq!(c.recompute_every, Duration::from_secs(600));
     }
 

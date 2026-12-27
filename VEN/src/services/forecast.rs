@@ -675,7 +675,7 @@ mod tests {
 
     use crate::entities::pv_snow::PvSnowState;
     use crate::entities::weather::{GeoPosition, SkyCondition, WeatherForecastSample};
-    use lab_forecast::pv_params::{PvArrayGeometry, PvForecastParams, PvSnowParams};
+    use lab_forecast::pv_params::PvForecastParams;
 
     fn weather_sample(age_h: u32, irradiance_variability: Option<f64>) -> WeatherForecastSample {
         WeatherForecastSample {
@@ -706,22 +706,7 @@ mod tests {
     }
 
     fn pv_forecast_params() -> PvForecastParams {
-        PvForecastParams {
-            rated_kwp: 10.0,
-            geometry: PvArrayGeometry {
-                location: GeoPosition {
-                    latitude_deg: 46.9480,
-                    longitude_deg: 7.4474,
-                },
-                tilt_deg: 30.0,
-                azimuth_deg: 180.0,
-            },
-            performance_ratio: 0.87,
-            temp_coeff_pct_per_c: -0.35,
-            noct_c: 45.0,
-            ac_limit_kw: None,
-            snow: PvSnowParams::default(),
-        }
+        crate::services::test_support::pv_arrays::south_roof_10_kwp()
     }
 
     #[test]
@@ -833,7 +818,7 @@ mod tests {
             base_load_asset: Some("house".into()),
             ..Default::default()
         };
-        let pv = ForecastPayload::pv_natural(meta("pv-weather-1"), grid, vec![1.0, 1.0]).unwrap();
+        let pv = ForecastPayload::pv_natural(meta("pv-weather-2"), grid, vec![1.0, 1.0]).unwrap();
         let load =
             ForecastPayload::base_load(meta("base-load-profile-1"), grid, vec![0.9, 0.9]).unwrap();
         received.apply("pv/pv", &serde_json::to_vec(&pv).unwrap(), ts(0));
@@ -854,7 +839,7 @@ mod tests {
                 .find(|s| s.asset_id == id && s.lead_kind == ForecastLeadKind::Near)
                 .unwrap()
         };
-        assert_eq!(near("pv").model_version.as_deref(), Some("pv-weather-1"));
+        assert_eq!(near("pv").model_version.as_deref(), Some("pv-weather-2"));
         assert_eq!(
             near("house").model_version.as_deref(),
             Some("base-load-profile-1")

@@ -3,7 +3,8 @@
 Input: an .npz with near/mid/far vertex arrays in house coordinates (x along the house axis at true
 azimuth `az`, y = x rotated 90 deg left, z metres above the house floor), as written by the house
 project's terrain builder. Output: the obstacle elevation [deg] per true azimuth (1 deg bins), for
-each of a few points spread over the panel field, as CSV. No coordinates are read or written.
+each of a few points spread over the panel field, as CSV; `band_from_csv` turns it into the model's
+5-deg low/high band (the profile's `horizon:` block). No coordinates are read or written.
 
     python horizon.py <terrain.npz> <out.csv> --field x0 x1 y0 y1 --z-ridge Z --ridge-y Y --tilt T
 """
@@ -27,6 +28,27 @@ def horizon(verts, az_house, p, min_dist=2.0):
     out = np.full(360, -90.0)
     np.maximum.at(out, np.floor(taz).astype(int) % 360, el)
     return out
+
+
+def band(profile: np.ndarray, step_deg: int = 5) -> tuple[list[float], list[float]]:
+    """The model's horizon (lab-forecast `PvHorizon`): per `step_deg` azimuth band from north, the lowest
+    and the highest obstacle elevation over every field point and every 1-deg bin in the band. The model
+    shades the field linearly between them. `profile`: points x 360 elevations."""
+    low, high = [], []
+    for start in range(0, 360, step_deg):
+        v = profile[:, start:start + step_deg]
+        low.append(round(float(max(v.min(), 0.0)), 2))
+        high.append(round(float(max(v.max(), 0.0)), 2))
+    return low, high
+
+
+def band_from_csv(path) -> tuple[list[float], list[float]]:
+    """`band` of a horizon CSV written by `main` (columns p0..pN)."""
+    import pandas as pd
+
+    df = pd.read_csv(path, index_col="azimuth_deg").sort_index()
+    pts = [c for c in df.columns if c.startswith("p")]
+    return band(df[pts].to_numpy().T)
 
 
 def main():

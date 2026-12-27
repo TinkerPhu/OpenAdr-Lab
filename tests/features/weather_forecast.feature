@@ -20,6 +20,16 @@ Feature: Weather Forecast Plugin — MQTT-sourced PV forecast
     Given a weather forecast message is published to the test Mosquitto broker for VEN-1
     Then /weather derives a PV forecast for the array "pv"
 
+  # pv-weather-2: the Weather page shows the PV model each array runs on, its constants with the
+  # defaults marked, and its terrain horizon; the location guard says how the forecast's location
+  # relates to the fitted-at position (no reference is set in E2E).
+  @weather-forecast
+  Scenario: The Weather page shows the PV model and its horizon
+    Given a weather forecast message is published to the test Mosquitto broker for VEN-1
+    Then /weather shows the PV model "pv-weather-2" for the array "pv" with a horizon of 72 bands
+    And /weather marks the constant "kt_mid" of the array "pv" as a default
+    And /weather reports the location guard as "no_reference"
+
   @weather-forecast
   Scenario: No weather forecast configured falls back to the sin-model PV forecast
     Given no weather forecast has ever been published for VEN-1

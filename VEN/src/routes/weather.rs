@@ -13,11 +13,13 @@ use chrono::Duration;
 use serde::Serialize;
 use ts_rs::TS;
 
-use crate::app_ctx::{Weather, WeatherPvParams};
+use crate::app_ctx::{PvModelInfo, Weather, WeatherPvParams};
 use crate::entities::pv_snow::PvSnowState;
 use crate::entities::solar::{weather_pv_forecast_series, WeatherPvForecastSlot};
 use crate::entities::weather::WeatherForecast;
 use crate::state::AppState;
+use lab_forecast::pv_model::{location_guard, LocationGuard};
+use lab_forecast::pv_profile::PvModelCard;
 use lab_forecast::received_forecasts::{source_views, ForecastSourceView, ReceivedForecasts};
 
 /// Cached forecasts older than this are still shown (never hidden) but
@@ -55,6 +57,12 @@ pub struct WeatherResponse {
     /// lab-forecaster's retained message or this VEN's own computation, how old the newest forecaster
     /// message is and why it was refused, by series key (`pv/<array_id>`, `base_load`).
     forecast_sources: std::collections::BTreeMap<String, ForecastSourceView>,
+    /// Each PV array's model card, by asset id: the model version, every constant in force (with the
+    /// terrain horizon) and which ones are defaults.
+    pv_model: std::collections::BTreeMap<String, PvModelCard>,
+    /// How the forecast's location relates to the position the PV constants were fitted at;
+    /// `None` without a forecast.
+    location_guard: Option<LocationGuard>,
 }
 
 /// Pure response builder — testable without `AppCtx`, same shape as
@@ -66,6 +74,7 @@ fn build_weather_response(
     now: chrono::DateTime<chrono::Utc>,
     initial_snow: PvSnowState,
     received: &ReceivedForecasts,
+    pv_model: &PvModelInfo,
 ) -> WeatherResponse {
     let is_fresh = forecast
         .as_ref()
@@ -87,6 +96,9 @@ fn build_weather_response(
             .collect(),
         None => Default::default(),
     };
+    let location_guard = forecast
+        .as_ref()
+        .map(|f| location_guard(pv_model.fit_reference.as_ref(), &f.location));
     WeatherResponse {
         status,
         is_fresh,
@@ -99,6 +111,8 @@ fn build_weather_response(
             &pv_params.keys().cloned().collect::<Vec<_>>(),
             now,
         ),
+        pv_model: pv_model.cards.clone(),
+        location_guard,
     }
 }
 
@@ -106,6 +120,7 @@ pub async fn get_weather(
     State(weather): State<Weather>,
     State(weather_pv_params): State<WeatherPvParams>,
     State(state): State<AppState>,
+    State(pv_model): State<PvModelInfo>,
 ) -> Json<WeatherResponse> {
     let forecast = weather.latest().await;
     let source_alive = weather.is_alive();
@@ -116,6 +131,7 @@ pub async fn get_weather(
         chrono::Utc::now(),
         state.pv_snow_state().await,
         &state.received_forecasts().await,
+        &pv_model,
     ))
 }
 
@@ -123,8 +139,11 @@ pub async fn get_weather(
 mod tests {
     use super::*;
     use crate::entities::weather::{GeoPosition, WeatherForecastSample};
+    use crate::services::test_support::pv_arrays::{
+        pv_params_from_weather_yaml, south_roof_10_kwp,
+    };
     use chrono::{TimeZone, Utc};
-    use lab_forecast::pv_params::{PvArrayGeometry, PvForecastParams, PvSnowParams};
+    use lab_forecast::pv_params::PvForecastParams;
 
     fn sample_forecast(fetched_at: chrono::DateTime<chrono::Utc>) -> WeatherForecast {
         WeatherForecast {
@@ -166,13 +185,10 @@ mod tests {
                 ..forecast.samples[0].clone()
             })
             .collect();
-        let facing = |azimuth_deg: f64| PvForecastParams {
-            geometry: PvArrayGeometry {
-                tilt_deg: 40.0,
-                azimuth_deg,
-                ..sample_params().geometry
-            },
-            ..sample_params()
+        let facing = |azimuth_deg: f64| {
+            pv_params_from_weather_yaml(&format!(
+                "tilt_deg: 40.0\nazimuth_deg: {azimuth_deg}\nrated_kwp: 10.0\n"
+            ))
         };
         let resp = build_weather_response(
             Some(forecast),
@@ -181,6 +197,7 @@ mod tests {
             fetched_at,
             PvSnowState::default(),
             &ReceivedForecasts::default(),
+            &PvModelInfo::default(),
         );
         let kw = |id: &str, i: usize| resp.derived[id][i].forecast_ac_kw;
         assert!(
@@ -194,22 +211,62 @@ mod tests {
     }
 
     fn sample_params() -> PvForecastParams {
-        PvForecastParams {
-            rated_kwp: 10.0,
-            geometry: PvArrayGeometry {
-                location: GeoPosition {
-                    latitude_deg: 46.9480,
-                    longitude_deg: 7.4474,
-                },
-                tilt_deg: 30.0,
-                azimuth_deg: 180.0,
-            },
-            performance_ratio: 0.87,
-            temp_coeff_pct_per_c: -0.35,
-            noct_c: 45.0,
-            ac_limit_kw: None,
-            snow: PvSnowParams::default(),
-        }
+        south_roof_10_kwp()
+    }
+
+    #[test]
+    fn the_response_shows_each_arrays_pv_model_and_the_location_guard() {
+        // One array's `weather:` block, read the way the profile reads it.
+        let block = lab_forecast::pv_profile::WeatherPvConfig::from_yaml(&format!(
+            "tilt_deg: 30.0\nazimuth_deg: 180.0\nrated_kwp: 10.0\nkt_mid: 0.45\nhorizon:\n  low_deg: [{low}]\n  high_deg: [{high}]\n",
+            low = vec!["4"; 72].join(", "),
+            high = vec!["6"; 72].join(", ")
+        ))
+        .unwrap();
+        let params: WeatherPvParams = [("pv".to_string(), block.to_params())].into();
+        let fetched_at = Utc.with_ymd_and_hms(2026, 7, 19, 5, 54, 48).unwrap();
+        let forecast = sample_forecast(fetched_at);
+        let respond = |fit_reference| {
+            let info = PvModelInfo {
+                cards: [("pv".to_string(), block.model_card())].into(),
+                fit_reference,
+            };
+            build_weather_response(
+                Some(forecast.clone()),
+                &params,
+                true,
+                fetched_at,
+                PvSnowState::default(),
+                &ReceivedForecasts::default(),
+                &info,
+            )
+        };
+        let resp = respond(None);
+        let card = &resp.pv_model["pv"];
+        assert_eq!(card.model_version, lab_forecast::pv_model::MODEL_VERSION);
+        assert_eq!(card.params.model.kt_mid, 0.45);
+        assert_eq!(card.params.horizon.unwrap().bands[0].high_deg, 6.0);
+        assert!(card.defaulted.contains(&"kt_width".to_string()));
+        assert!(!card.defaulted.contains(&"kt_mid".to_string()));
+        assert!(!card.defaulted.contains(&"horizon".to_string()));
+        assert_eq!(resp.location_guard, Some(LocationGuard::NoReference));
+        let json = serde_json::to_value(&resp).unwrap();
+        assert_eq!(json["location_guard"]["state"], "no_reference");
+        assert_eq!(
+            json["pv_model"]["pv"]["params"]["horizon"]["bands"]
+                .as_array()
+                .unwrap()
+                .len(),
+            72
+        );
+        let moved = respond(Some(GeoPosition {
+            latitude_deg: forecast.location.latitude_deg + 0.05,
+            ..forecast.location
+        }));
+        assert!(matches!(
+            moved.location_guard,
+            Some(LocationGuard::Moved { .. })
+        ));
     }
 
     #[test]
@@ -222,6 +279,7 @@ mod tests {
             now,
             PvSnowState::default(),
             &ReceivedForecasts::default(),
+            &PvModelInfo::default(),
         );
         let keys: Vec<&str> = resp.forecast_sources.keys().map(String::as_str).collect();
         assert_eq!(keys, ["base_load", "pv/pv"]);
@@ -242,6 +300,7 @@ mod tests {
             now,
             PvSnowState::default(),
             &ReceivedForecasts::default(),
+            &PvModelInfo::default(),
         );
         assert_eq!(resp.status, WeatherStatus::Ok);
         assert!(resp.is_fresh);
@@ -262,6 +321,7 @@ mod tests {
             now,
             PvSnowState { covered: true },
             &ReceivedForecasts::default(),
+            &PvModelInfo::default(),
         );
         assert!(resp.pv_snow_covered_now);
         assert!(resp.derived["pv"][0].snow_covered);
@@ -278,6 +338,7 @@ mod tests {
             now,
             PvSnowState::default(),
             &ReceivedForecasts::default(),
+            &PvModelInfo::default(),
         );
         assert_eq!(resp.status, WeatherStatus::Stale);
         assert!(!resp.is_fresh);
@@ -297,6 +358,7 @@ mod tests {
             now,
             PvSnowState::default(),
             &ReceivedForecasts::default(),
+            &PvModelInfo::default(),
         );
         assert_eq!(resp.status, WeatherStatus::NoForecast);
         assert!(resp.raw.is_none());
@@ -314,6 +376,7 @@ mod tests {
             now,
             PvSnowState::default(),
             &ReceivedForecasts::default(),
+            &PvModelInfo::default(),
         );
         assert_eq!(resp.status, WeatherStatus::Ok);
         assert!(resp.raw.is_some());
@@ -331,6 +394,7 @@ mod tests {
             now,
             PvSnowState::default(),
             &ReceivedForecasts::default(),
+            &PvModelInfo::default(),
         );
         assert_eq!(resp.status, WeatherStatus::Ok);
         assert!(resp.is_fresh);

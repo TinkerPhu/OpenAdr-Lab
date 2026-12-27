@@ -397,6 +397,8 @@ pub type PvWeatherParams = std::collections::BTreeMap<String, PvForecastParams>;
 #[derive(Debug, Clone, Default)]
 pub struct AssetFeedConfig {
     pub pv_weather: PvWeatherParams,
+    /// Each array's PV model card for the Weather page, by asset id (the arrays of `pv_weather`).
+    pub pv_model_cards: std::collections::BTreeMap<String, lab_forecast::pv_profile::PvModelCard>,
     pub measured_pv: Option<String>,
     pub measured_base_load: Option<String>,
 }

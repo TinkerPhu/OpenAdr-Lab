@@ -48,6 +48,14 @@ pub type Weather = Arc<dyn controller::WeatherForecastPort>;
 /// not an error.
 pub type WeatherPvParams = crate::entities::asset_params::PvWeatherParams;
 
+/// The PV model as the Weather page shows it: each array's model card, and the position the constants
+/// were fitted at for the location guard (`None`: the host declares none).
+#[derive(Clone, Default)]
+pub struct PvModelInfo {
+    pub cards: std::collections::BTreeMap<String, lab_forecast::pv_profile::PvModelCard>,
+    pub fit_reference: Option<crate::entities::weather::GeoPosition>,
+}
+
 /// Real-measurement MQTT feeds (real-measurement-mqtt). The ports are always present —
 /// `NoopMeasurementPort` when no broker is configured for a signal.
 #[derive(Clone)]
@@ -95,6 +103,7 @@ pub struct AppCtx {
     pub telemetry: Telemetry,
     pub weather: Weather,
     pub weather_pv_params: WeatherPvParams,
+    pub pv_model: PvModelInfo,
     pub measurements: MeasurementFeeds,
     pub comms_loss: CommsLoss,
     pub grid_rating: GridRating,
@@ -128,6 +137,7 @@ parts! {
     telemetry: Telemetry,
     weather: Weather,
     weather_pv_params: WeatherPvParams,
+    pv_model: PvModelInfo,
     measurements: MeasurementFeeds,
     comms_loss: CommsLoss,
     grid_rating: GridRating,

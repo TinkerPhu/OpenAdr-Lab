@@ -12,6 +12,8 @@ pub mod far_pv;
 pub mod feed_topics;
 pub mod forecast_payload;
 pub mod measurement_wire;
+pub mod pv_model;
+pub mod pv_model_eval;
 pub mod pv_params;
 pub mod pv_profile;
 pub mod pv_snow;

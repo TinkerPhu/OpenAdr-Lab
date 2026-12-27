@@ -46,6 +46,10 @@ fn app_ctx(w: World) -> AppCtx {
         settings: w.ports.settings,
         weather: w.ports.weather,
         weather_pv_params: w.asset_feeds.pv_weather.clone(),
+        pv_model: crate::app_ctx::PvModelInfo {
+            cards: w.asset_feeds.pv_model_cards.clone(),
+            fit_reference: w.pv_fit_reference,
+        },
         measurements: crate::app_ctx::MeasurementFeeds {
             pv: w.ports.pv_measurement,
             pv_asset: w.asset_feeds.measured_pv.clone(),

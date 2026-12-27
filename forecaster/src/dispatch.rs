@@ -149,13 +149,13 @@ mod tests {
 
     fn engine(measured: bool) -> Engine {
         let yaml = format!(
-            "assets:\n  - type: pv\n    id: pv\n    rated_kw: 10.0\n    weather:\n      latitude_deg: 46.9480\n      longitude_deg: 7.4474\n      tilt_deg: 30.0\n      azimuth_deg: 180.0\n      rated_kwp: 10.0\n    measurement: {{enabled: {measured}}}\n"
+            "assets:\n  - type: pv\n    id: pv\n    rated_kw: 10.0\n    weather:\n      tilt_deg: 30.0\n      azimuth_deg: 180.0\n      rated_kwp: 10.0\n    measurement: {{enabled: {measured}}}\n"
         );
         Engine::new(EngineSettings {
             topics: ForecastTopics::new("openadr-lab", "hometown").unwrap(),
             arrays: pv_arrays_from_yaml(&yaml).unwrap(),
             producer_id: "fc-a".into(),
-            model_version: "pv-weather-1".into(),
+            location_reference: None,
             freshness: Duration::minutes(90),
             base_load_enabled: false,
         })

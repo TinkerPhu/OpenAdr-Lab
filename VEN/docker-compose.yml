@@ -67,6 +67,9 @@ services:
       # this stack's compose self-contained. See extra_hosts below.
       WEATHER_MQTT_HOST: "host.docker.internal"
       WEATHER_MQTT_SITE_ID: "${SITE_ID:-hometown}"
+      # Location guard: where the PV constants were fitted (VEN/.env only; empty = no reference).
+      PV_FIT_REFERENCE_LAT_DEG: "${PV_FIT_REFERENCE_LAT_DEG:-}"
+      PV_FIT_REFERENCE_LON_DEG: "${PV_FIT_REFERENCE_LON_DEG:-}"
       # Real-measurement plugin (docs/architecture/real_measurement_mqtt.md).
       # ven-1 only — real PV inverter + house-load meter at the Hometown site.
       # Same broker/host as the weather feed above.
@@ -131,6 +134,9 @@ services:
       RUST_LOG: "info"
       WEATHER_MQTT_HOST: "host.docker.internal"
       WEATHER_MQTT_SITE_ID: "${SITE_ID:-hometown}"
+      # Location guard: where the PV constants were fitted (VEN/.env only; empty = no reference).
+      PV_FIT_REFERENCE_LAT_DEG: "${PV_FIT_REFERENCE_LAT_DEG:-}"
+      PV_FIT_REFERENCE_LON_DEG: "${PV_FIT_REFERENCE_LON_DEG:-}"
     volumes:
       - ./data/ven-2:/data
       - ${PROFILES_DIR:-./profiles}/ven-2.yaml:/config/profile.yaml:ro
@@ -183,6 +189,9 @@ services:
       RUST_LOG: "info"
       WEATHER_MQTT_HOST: "host.docker.internal"
       WEATHER_MQTT_SITE_ID: "${SITE_ID:-hometown}"
+      # Location guard: where the PV constants were fitted (VEN/.env only; empty = no reference).
+      PV_FIT_REFERENCE_LAT_DEG: "${PV_FIT_REFERENCE_LAT_DEG:-}"
+      PV_FIT_REFERENCE_LON_DEG: "${PV_FIT_REFERENCE_LON_DEG:-}"
     volumes:
       - ./data/ven-3:/data
       - ${PROFILES_DIR:-./profiles}/ven-3.yaml:/config/profile.yaml:ro
@@ -228,6 +237,9 @@ services:
       FORECASTER_SITE_ID: "${SITE_ID:-hometown}"
       FORECASTER_PROFILE_PATH: "/config/profile.yaml"
       FORECASTER_PRODUCER_ID: "lab-forecaster-${SITE_ID:-hometown}"
+      # Location guard: where the PV constants were fitted (VEN/.env only; empty = no reference).
+      PV_FIT_REFERENCE_LAT_DEG: "${PV_FIT_REFERENCE_LAT_DEG:-}"
+      PV_FIT_REFERENCE_LON_DEG: "${PV_FIT_REFERENCE_LON_DEG:-}"
       RUST_LOG: "info"
     volumes:
       - ${PROFILES_DIR:-./profiles}/ven-1.yaml:/config/profile.yaml:ro

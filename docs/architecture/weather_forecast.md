@@ -14,9 +14,8 @@ information about it. For how that fits the overall forecasting model (and why
 the *endogenous* half, curtailment, can never be outsourced) see
 [forecasting_model.md](forecasting_model.md).
 
-Implemented in `VEN/src/entities/weather.rs`, `entities/solar.rs`,
-`entities/pv_snow.rs`, `entities/asset_params.rs` (`PvArrayGeometry`,
-`PvForecastParams`), `controller/weather_port.rs`, `VEN/src/weather.rs` (the
+Implemented in `lab-forecast` (`weather.rs`, `solar.rs`, `pv_model.rs`, `pv_params.rs`, `pv_profile.rs`,
+`pv_snow.rs`, re-exported by the VEN's `entities/`), `controller/weather_port.rs`, `VEN/src/weather.rs` (the
 MQTT adapter), `routes/weather.rs` (`GET /weather`), the VEN UI Weather tab
 (`VEN/ui/src/pages/Weather.tsx`), the simulator's PV ground truth
 (`simulator/mod.rs`, `simulator/pv_preview.rs`, `tasks/sim_tick/`), and
@@ -121,111 +120,130 @@ cached forecast older than `max_age` (2 hours by default — a starting value,
 tune once real forecast-accuracy data exists) is rejected for planning
 purposes and the planner falls back to the sin model.
 
-## The transposition problem
+## The PV model (`pv-weather-2`)
 
-The weather feed's `ghi_w_m2` is Global Horizontal Irradiance: what a flat,
-horizontal sensor measures. Panels are tilted at a fixed angle and face a
-fixed compass direction, so the horizontal number must be projected onto the
-panel's plane before it means predicted power.
+The weather feed's `ghi_w_m2` is Global Horizontal Irradiance: what a flat sensor measures, as the mean
+over one hour. The PV model turns one such hour into the mean AC power of one array over that hour. It is
+one function, `lab_forecast::pv_model::hour_ac_kw`, and every consumer calls it through
+`solar::weather_pv_forecast_series` (list below). Its constants were fitted to 2.5 years of SRF forecasts
+and the lab's measured inverter output by `experiments/pv_fit` (README there), which evaluates this same
+function through the binary `pv_model_eval`, so what is fitted is what runs. Tests:
+`lab-forecast/src/pv_model_tests.rs`, `pv_profile.rs`, `solar.rs`, `far_pv.rs`.
 
-### Clear-sky index transposition (the method used)
+### Three inputs, and what each decides
 
-```
-clear_sky_index(t) = ghi_forecast(t) / ghi_clearsky_model(t)      // 0..~1, captures cloud cover
-poa_irradiance(t)   = clear_sky_index(t) × poa_clearsky_model(t)  // same index applied to the panel's own clear-sky model
-```
+| Input | Comes from | Decides | Changes |
+|---|---|---|---|
+| Sun position | the forecast message's `location` and each hour's time | where the sun is in each of the hour's 12 points | every forecast |
+| Weather of the hour | the message's samples: `ghi_w_m2`, `temperature_c`, `wind_speed_kmh`, `sky_condition` | how much light arrives, its direct share, the panels' temperature | every forecast |
+| Array constants | the PV asset's `weather:` block in the VEN profile | how this roof turns the light into power: tilt, azimuth, gain, the direct-share curve and shares per sky, the sky diffuse factor, the temperature coefficient, the horizon band, the near obstacles | only when a refit is committed |
 
-i.e. run the same clear-sky physics model twice at time `t`: once for a
-horizontal surface (`ghi_clearsky_model(t)`, the denominator that turns the
-forecast into a unitless cloud-cover ratio) and once for the tilted panel
-(`poa_clearsky_model(t)`, using the panel's own incidence-angle geometry).
-Multiplying the ratio by the tilted clear-sky value carries the forecast's
-cloud information onto the panel's actual orientation, rather than a single
-hand-tuned scale constant that would silently bake in unit conversion and
-site-specific loss factors together, undocumented and unverifiable as panels
-age, get cleaned, or become partially shaded.
+The profile carries no coordinates: the sun is placed at the forecast's own location. The fit decides
+the third group, and only for the position and the weather supplier it was fitted with; the location
+guard below says when the forecast's position no longer matches.
 
-### Inputs
+### The chain, step by step
 
-- **Geo position** (`latitude_deg`, `longitude_deg`) — solar-position calc.
-- **Panel orientation**: `tilt_deg` (0 = flat roof, 90 = vertical wall) and
-  `azimuth_deg` (compass bearing the panel faces; 0=N, 90=E, 180=S, 270=W).
-- **`rated_kwp`** — DC nameplate rating at STC (1000 W/m², 25 °C cell temp).
-  Converts a unitless irradiance ratio (`poa_irradiance / 1000 W/m²`) to kW.
-- **`performance_ratio`** — system losses (inverter conversion, DC wiring,
-  connector/mismatch, soiling, snow): typically 0.80–0.90 for a well
-  maintained residential system. Distinct from module conversion efficiency,
-  which is already priced into `rated_kwp`.
-- **`temp_coeff_pct_per_c`** — cell-temperature derate, typically
-  `−0.35 %/°C` above 25 °C, from the module datasheet.
-- **`noct_c`** — nominal operating cell temperature, feeds the NOCT model:
-  `T_cell ≈ T_air + (NOCT − 20)/800 × poa_irradiance_w_m2`.
-- **`ac_limit_kw`** (optional) — inverter clipping cap, mirrors
-  `PvInverter::export_limit_kw`'s existing clamp for the sin-model forecast.
+A sample stamped `valid_at` holds the means over `[valid_at, valid_at + 1 h)` (SRF stamps the hour start;
+checked against the measured output in `experiments/pv_fit`). For that hour:
 
-```rust
-// entities/asset_params.rs — additive to the existing sin-model PvParams
-pub struct PvArrayGeometry {
-    pub location: GeoPosition,
-    pub tilt_deg: f64,
-    pub azimuth_deg: f64,
-}
+1. **The hour's clear sky** (`solar::hour_clear_sky`): the sun at the middles of 12 five-minute steps,
+   and at each the clear-sky direct normal irradiance `DNI = 1361 · exp(−0.21 · air mass)` and diffuse
+   `DHI`; their hour means give the clear-sky GHI and the clear-sky direct light on the horizontal. The
+   far PV series uses the same function for its clear-sky index.
+2. **The clear-sky index** `kt = GHI / mean clear-sky GHI`, clamped to 0..1.5 (0 when the clear sky is
+   below 5 W/m²).
+3. **The direct share** of the GHI: `share = s[sky] / (1 + exp(−(kt − kt_mid) / kt_width))`, where
+   `s[sky]` is `direct_share` of the hour's `sky_condition` (clear, mostly_clear, partly_cloudy,
+   overcast, rain with thunderstorm; everything else and a missing condition use `other`). Direct
+   horizontal light = `min(GHI · share, 1.2 · mean clear-sky direct horizontal)`; the rest is diffuse.
+4. **Onto the panel**, at each of the 12 points with the sun above the horizon: the direct light follows
+   the clear-sky DNI's course through the hour, times `cos(angle of incidence)`, the glass's incidence
+   modifier (ASHRAE, b0 = 0.05) and the share of the field the horizon leaves sunlit; the diffuse light
+   adds `diffuse · sky_diffuse_factor · (1 + cos tilt) / 2`, the ground `GHI · albedo · (1 − cos tilt) / 2`.
+5. **The horizon** (optional `horizon:` block): per 5° of azimuth from north, the lowest and the highest
+   obstacle elevation over the panel field. The sun below the lower line shades the direct light fully,
+   above the upper not at all, linearly between. Inside the `near_obstacles` sector (trees, houses) the
+   shaded part still passes `τ(day) = τ_winter + (τ_summer − τ_winter) · (0.5 − 0.5 cos(2π (day − 15) / 365.25))`,
+   so leaves count in summer. Without the block the horizon is flat.
+6. **Cell temperature** (Faiman): `T_cell = T_air + POA / (25 + 6.84 · wind m/s)`; a sample without wind
+   counts 1 m/s.
+7. **Power** at each point: `rated_kwp · performance_ratio / 1000 · POA · (1 + temp_coeff_pct_per_c / 100 · (T_cell − 25))`,
+   capped at `ac_limit_kw`; the hour's value is the mean of the 12 points.
+8. **Snow** overrides last: a covered array delivers `covered_output_fraction` of it (see below).
 
-pub struct PvForecastParams {
-    pub rated_kwp: f64,
-    pub geometry: PvArrayGeometry,
-    pub performance_ratio: f64,
-    pub temp_coeff_pct_per_c: f64,
-    pub noct_c: f64,
-    pub ac_limit_kw: Option<f64>,
-}
-```
+### A worked hour
 
-The transposition itself is pure, deterministic, domain-layer math
-(`entities/solar.rs`), with no I/O and no `crate::profile` dependency:
+ven-1's fitted block (`VEN/profiles/ven-1.yaml`) at the repo's placeholder position, 15 December, the hour
+from 12:00 UTC: the sun moves from about 189° to 202° azimuth, from 19.5° down to 17° elevation. The forecast says
+partly cloudy, GHI 300 W/m², 2 °C, wind 7.2 km/h. Computed by `pv_model_eval`:
 
-```rust
-pub fn solar_position(pos: &GeoPosition, t: DateTime<Utc>) -> SolarPosition;
-pub fn poa_irradiance_w_m2(ghi_w_m2: f64, sun: &SolarPosition, panel: &PvArrayGeometry) -> f64;
-pub fn cell_temperature_c(air_temp_c: f64, poa_w_m2: f64, noct_c: f64) -> f64;
-pub fn forecast_ac_kw(params: &PvForecastParams, sample: &WeatherForecastSample, t: DateTime<Utc>) -> f64;
-```
+| What changes | kW for the hour | What it shows |
+|---|---|---|
+| the hour as forecast | 3.43 | |
+| `sky_condition` overcast instead | 2.68 | the same light, but less of it direct: a west roof gains less |
+| `sky_condition` clear instead | 3.68 | more of it direct |
+| 20 °C instead of 2 °C | 3.26 | the warmer cell loses ~5 % |
+| without the `horizon:` block | 3.43 | the sun is above the terrain to the south-south-west: no shading |
+| the hour from 14:00 UTC, clear, 120 W/m² | 1.13 (2.0 without the horizon) | the sun (216–227°, 12° down to 5°) sinks behind the hills in the south-west during the hour |
+| the hour from 09:00 UTC, clear, 150 W/m² | 0.24 (0.59 without the horizon) | the morning sun (146–159°, 13–17°) is behind the near obstacles, which pass 31 % in winter |
 
-`forecast_ac_kw` composes: solar position → POA irradiance (clear-sky-index
-method) → DC power (`poa/1000 × rated_kwp`) → cell-temp derate →
-`× performance_ratio` → clamp to `ac_limit_kw` → snow-cover override (applied
-last — see below).
+The three inputs each move the result: the sun's position (from the forecast's location and the hour)
+sets the geometry and the horizon, the weather sets the light and its direct share, the array constants
+turn both into power.
 
-`entities::solar::weather_pv_forecast_series` is the one translation of a
-`WeatherForecast` into PV output and `fresh_weather_pv_series` the one staleness
-gate on it, so no consumer can silently diverge on what a forecast implies:
+### Parameters and defaults
 
-1. **`GET /weather`** (read-only diagnostic).
+Only `tilt_deg`, `azimuth_deg` and `rated_kwp` are required. Every other constant has a default
+(`lab-forecast/src/pv_profile.rs`): ven-1's values fitted at the lab site in 2026-12 (its `performance_ratio` also
+holds what the fitted model does not separate out, such as the tilt's sky view; the defaults belong together). For an array that was
+never fitted they are an assumption, not a measurement; the Weather page marks each constant that is a
+default. Unknown fields are refused, so a retired one fails loading with its name (`noct_c`,
+`latitude_deg`, `longitude_deg`).
+
+| Field | Default | Meaning |
+|---|---|---|
+| `performance_ratio` | 0.7384 | system losses (inverter, wiring, soiling) on top of the nameplate |
+| `temp_coeff_pct_per_c` | −0.2801 | power change per °C of cell temperature above 25 °C |
+| `ac_limit_kw` | none | inverter cap |
+| `sky_diffuse_factor` | 0.7911 | share of the diffuse light the tilted panel sees, beyond the sky view factor |
+| `albedo` | 0.2 | ground reflectance |
+| `kt_mid`, `kt_width` | 0.4173, 0.0719 | where and how steeply the direct share switches with the clear-sky index |
+| `direct_share` | clear 1.0, mostly_clear 0.9274, partly_cloudy 0.6805, overcast 0.109, rain 0.0, other 0.0769 | the direct share's ceiling per sky condition |
+| `horizon` | flat | `low_deg`, `high_deg` (72 values each, 5° bands from north), optional `near_obstacles` (`from_azimuth_deg`, `to_azimuth_deg`, `transmittance_summer`, `transmittance_winter`) |
+| `snowfall_trigger_cm`, `clear_threshold_c`, `covered_output_fraction` | 0.2, 1.5, 0.0 | the snow-cover model below |
+
+### Location guard
+
+The constants are fitted for one position. The host's gitignored `VEN/.env` names it
+(`PV_FIT_REFERENCE_LAT_DEG`, `PV_FIT_REFERENCE_LON_DEG`; `model_a.py` prints both after a fit; never in a
+repo file). `pv_model::location_guard` compares the forecast's location with it: `no_reference` without
+the values, `within` up to 1 km, `moved` beyond. The forecast is computed in every case. The VEN's
+`GET /weather` (`location_guard`) and the Weather page show the state; the lab-forecaster reports it in its
+status message and logs each change of state, `moved` as a warning. On `moved`: refit for the new
+position, or find out why the weather feed's location changed.
+
+### Who calls it
+
+`solar::weather_pv_forecast_series` is the one translation of a `WeatherForecast` into PV output and
+`fresh_weather_pv_series` the one staleness gate on it, so no consumer can silently diverge on what a
+forecast implies:
+
+1. **`GET /weather`** (read-only diagnostic, with each array's model card: `pv_model`).
 2. **The planner's PV input**: the live `PvInverter` receives the gated series each tick
    (`tasks::sim_tick::feeds`) and plans with its own forecast (`uncurtailed_power_kw_at`), so the
    planner reads weather only through the PV (W3). The sim-inject pin `pv_plan_kw` still wins.
-3. **The simulator's own PV ground truth** (`PvInverter::step_inner` via
-   `SimState::tick`'s per-array feeds, `TickInputs::feeds` / `AssetTickFeeds::weather_pv_kw`,
-   and its read-only preview counterpart `SimState::peek_pv`) — everything derived from the sim
-   tick (`/sim`, `/history/*`, the asset ledger, timeline charts) uses the
-   weather-sourced value when a fresh forecast is available, instead of
-   staying on the sin model regardless of a configured live feed. Resolved
-   once per tick in `tasks::sim_tick::tick_once` (async, before the sync sim
-   lock) and threaded through. Precedence here is `pv_irradiance_override`
-   (manual sim-inject, for testing/demo) > `weather_pv_kw` > sin model —
-   the same three-way order as the planner's, with the manual override
-   added on top. `tick()` and `peek_pv_kw()` are kept in lockstep by an
-   equivalence test, per this codebase's existing rule for that pair.
-   (`SimState`'s grid-meter derivation was split out into its own
-   `simulator/grid_meter.rs` to keep `simulator/mod.rs` under the file-size
-   cap after this addition.)
+3. **The simulator's own PV ground truth** (`PvInverter::step_inner` via `SimState::tick`'s per-array
+   feeds, `TickInputs::feeds` / `AssetTickFeeds::weather_pv_kw`, and its read-only preview counterpart
+   `SimState::peek_pv`): everything derived from the sim tick (`/sim`, `/history/*`, the asset ledger,
+   timeline charts) uses the weather-sourced value when a fresh forecast is available. Precedence is
+   `pv_irradiance_override` (manual sim-inject) > `weather_pv_kw` > sin model; `tick()` and
+   `peek_pv_kw()` are kept in lockstep by an equivalence test.
+4. **The lab-forecaster** (`forecaster/src/engine.rs`) and the **far PV series** (`far_pv.rs`), see
+   [forecast_publication.md](forecast_publication.md).
 
-**Deliberately not modelled** (a decision, not debt: R-53 was abandoned):
-horizon/shading obstructions (real rooftops rarely have an unobstructed
-horizon), the Perez/HDKR diffuse-sky model (the current diffuse term is
-isotropic-on-zenith-only, ignoring the panel's own tilt view factor and
-ground albedo), and module degradation over years (~0.5%/year, negligible for
-hourly planning).
+**Not modelled:** module degradation over years (~0.5 %/year, negligible for hourly planning), and the
+chimney on one string (hourly data cannot resolve its few percent; see `experiments/pv_fit/README.md`).
 
 ## Sky condition and fluctuation
 
@@ -518,10 +536,10 @@ one series per array, keyed by asset id, and the VEN UI's Weather tab shows a pa
 
 ## VEN UI surface
 
-`GET /weather` (raw feed + derived per-slot PV forecast) and the VEN UI
-Weather tab (`WeatherRawPanel`, `WeatherDerivedPanel` in
-`VEN/ui/src/components/weather/`) satisfy the project's `ui-transparency`
-rule for this feature.
+`GET /weather` (raw feed, derived per-slot PV forecast, each array's PV model card and the location
+guard) and the VEN UI Weather tab (`WeatherRawPanel`, `WeatherDerivedPanel`, `PvModelPanel`,
+`LocationGuardAlert` in `VEN/ui/src/components/weather/`) satisfy the project's `ui-transparency` rule for
+this feature.
 
 ## Multi-source fusion
 
@@ -531,14 +549,15 @@ out of scope until a driving use case exists.
 
 ## Site id and host configuration
 
-The compose files take the site id from `SITE_ID` (default `hometown`) and the
-profile directory from `PROFILES_DIR` (default `./profiles`). Set both in the
-gitignored `VEN/.env` on the host.
+The compose files take the site id from `SITE_ID` (default `hometown`), the
+profile directory from `PROFILES_DIR` (default `./profiles`) and the location guard's reference from
+`PV_FIT_REFERENCE_LAT_DEG` / `PV_FIT_REFERENCE_LON_DEG` (default: none). Set them in the
+gitignored `VEN/.env` on the host (`VEN/.env.example` explains each).
 
 The external weather publisher (data acquisition, outside this repository) must
 publish to `<root>/weather/<site>/forecast` with the same `<site>` as `SITE_ID`.
 On a mismatch the VEN silently falls back to its own forecast.
 
 Deploy rule: before deploying to Node1, check that the host `VEN/.env` sets
-`SITE_ID` to the real id and that `docker compose config` shows it in every
+`SITE_ID` to the real id and the two guard values and that `docker compose config` shows it in every
 `*_MQTT_SITE_ID`, `FORECASTER_SITE_ID` and the producer id.

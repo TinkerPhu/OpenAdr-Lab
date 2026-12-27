@@ -135,6 +135,38 @@ def step_weather_derives_for_array(context, asset_id):
     )
 
 
+def _weather_with_pv_model(asset_id: str) -> dict:
+    resp = poll_until(
+        lambda: ven_get("/weather"),
+        lambda r: r.ok and asset_id in (r.json().get("pv_model") or {}) and r.json().get("location_guard"),
+        timeout=20,
+        interval=1,
+        description=f"/weather shows the PV model of the array {asset_id}",
+    )
+    return resp.json()
+
+
+@then('/weather shows the PV model "{version}" for the array "{asset_id}" with a horizon of {bands:d} bands')
+def step_weather_shows_pv_model(context, version, asset_id, bands):
+    card = _weather_with_pv_model(asset_id)["pv_model"][asset_id]
+    assert card["model_version"] == version, card["model_version"]
+    horizon = card["params"]["horizon"]
+    assert horizon is not None and len(horizon["bands"]) == bands, horizon
+    assert "horizon" not in card["defaulted"], card["defaulted"]
+
+
+@then('/weather marks the constant "{name}" of the array "{asset_id}" as a default')
+def step_weather_marks_default(context, name, asset_id):
+    card = _weather_with_pv_model(asset_id)["pv_model"][asset_id]
+    assert name in card["defaulted"], card["defaulted"]
+
+
+@then('/weather reports the location guard as "{state}"')
+def step_weather_location_guard(context, state):
+    guard = ven_get("/weather").json()["location_guard"]
+    assert guard is not None and guard["state"] == state, guard
+
+
 @then("/weather reports the source as not alive")
 def step_weather_source_not_alive(context):
     resp = ven_get("/weather")

@@ -19,6 +19,9 @@ pub struct Config {
     pub poll_startup_jitter_random_max_pct_override: Option<f64>,
     pub persist_path: Option<String>,
     pub profile_path: Option<String>,
+    /// The position the PV constants were fitted at (`PV_FIT_REFERENCE_LAT_DEG` / `_LON_DEG`, both or
+    /// neither), for the location guard on the Weather page; `None`: no reference.
+    pub pv_fit_reference: Option<lab_forecast::weather::GeoPosition>,
 }
 
 impl Config {
@@ -48,6 +51,9 @@ impl Config {
 
         let persist_path = std::env::var("PERSIST_PATH").ok();
         let profile_path = std::env::var("PROFILE_PATH").ok();
+        let pv_fit_reference =
+            lab_forecast::pv_model::location_reference_from_lookup(&|k| std::env::var(k).ok())
+                .map_err(anyhow::Error::msg)?;
 
         Ok(Self {
             listen_addr,
@@ -62,6 +68,7 @@ impl Config {
             poll_startup_jitter_random_max_pct_override,
             persist_path,
             profile_path,
+            pv_fit_reference,
         })
     }
 }

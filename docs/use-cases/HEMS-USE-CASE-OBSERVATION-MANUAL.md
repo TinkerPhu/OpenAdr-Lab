@@ -19,6 +19,7 @@ This manual shows how to observe all 14 HEMS controller use cases using the live
 | **Trace** | Per-tick decision log: mode, active events, setpoints, constraints |
 | **Events** | Raw OpenADR events polled from VTN |
 | **Devices** | Per-device settings cards (EV overlay, Arbiter, Heater, Shiftable loads, Comfort curve, Baseline Override) |
+| **Weather** | The last weather forecast received, each PV array's derived forecast, which source each forecast series is planned on, the location guard, and each array's PV model card (version, constants with the defaults marked, terrain horizon). See "Checking the PV model" |
 | **History** | Persisted per-asset/grid/event/report history over a selectable window; the PV and base_load charts additionally overlay the planner's near- and far-horizon forecast for each point against the actual measured value once it's reconciled — a way to see how well the planner's own forecasts held up, not just what happened |
 
 Under a **Diagnostics** nav group (WP-T1–T8): **VTN Status**, **Tasks**, **Event Log**,
@@ -1153,6 +1154,41 @@ Covered end to end by `tests/features/ven_opportunistic_objective.feature`; the 
 switch is §14 of `SYSTEM-USE-CASES.md`.
 
 ---
+
+## Checking the PV model (Weather page)
+
+The PV forecast comes from one model, `pv-weather-2` (docs/architecture/weather_forecast.md, "The PV
+model"): the weather of each hour, the sun at the forecast's location, and the constants of the array's
+`weather:` block in the VEN profile, fitted to the measured output by `experiments/pv_fit`. Open the
+**Weather** page.
+
+**The model card**, one per PV array ("PV model · pv" for ven-1):
+- The chip names the model version. Every hourly PV series in `forecast_sources` names the same version
+  (`pv-weather-2`); a forecaster series with another version comes from a forecaster that was not
+  redeployed.
+- The table lists every constant in force. A **default** chip marks a constant the profile leaves out:
+  it holds the value fitted at the lab site, an assumption for any other roof. On ven-1 only the two snow constants
+  are defaults; every other row is fitted or measured.
+- The chart draws the terrain horizon: per 5° of azimuth the lowest and the highest obstacle elevation.
+  The sun below the lower line shades the array fully, above the upper not at all. The text under it
+  names the near-obstacle sector and the share of direct light it passes in summer and in winter. "Flat
+  horizon (default)" means the profile declares none: no shading at all.
+
+**The location guard** (the alert above the model cards) compares the forecast's location with the
+position the constants were fitted at, from the host's `VEN/.env` (`PV_FIT_REFERENCE_LAT_DEG`,
+`PV_FIT_REFERENCE_LON_DEG`; `VEN/.env.example` explains them):
+
+| Alert | Meaning | What to do |
+|---|---|---|
+| "No fitted-at position set on this host" | the two values are not set | set them from the fitter's output (`experiments/pv_fit/README.md`, "Refit and go live"); E2E and fresh clones show this |
+| "Forecast location N km from the position the PV model was fitted at" (green) | at most 1 km apart | nothing |
+| "Forecast location moved N km ..." (warning) | the weather feed now forecasts for another place, or the constants belong to another site | check the weather publisher's location; for a real move, refit. The forecast is still computed and used |
+
+The lab-forecaster reports the same state in its status message (`location_guard`) and logs each change.
+
+**Checking the result:** the next day, compare the "Derived PV forecast" panel with the History page's
+measured PV. A model that fits is within about 0.65 kW per hour on average (the fit's validation score);
+a whole day off by several kWh under a clear forecast is worth a look at the horizon and the defaults.
 
 ## How to set a comfort curve (Devices → Comfort Curve)
 

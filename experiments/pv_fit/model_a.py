@@ -1,183 +1,100 @@
-"""Model A: a physical PV chain with fitted constants, evaluated on a 5-minute sub-grid per hour.
+"""Model A: the constants of the running PV model pv-weather-2, fitted to the measured inverter output.
 
-Per SRF hour (hour-start stamp, hour-mean values):
-  1. clear-sky sun (Ineichen) on 12 sub-steps; the hour's direct horizontal share is
-     B = min(GHI, a[symbol group] * sunshine_minh/60 * clear-sky direct horizontal), D = GHI - B;
-     the direct part is spread over the sub-steps like the clear-sky DNI.
-  2. plane of array: direct * cos(AOI) * IAM * shade + D * k_sky * (1+cos tilt)/2 + albedo part.
-     shade = share of field points above the terrain horizon (swisstopo mesh, 9 points); the
-     near south-east obstacles let tau(season) through; a chimney term removes c_ch of the
-     direct light around (az_c, elevation > e_c).
-  3. cell temperature (Faiman, fixed u0/u1) and a fitted temperature coefficient; AC clip.
-  4. hour mean of the sub-step power vs the measured hourly mean (W).
+The model is lab-forecast's `pv_model::hour_ac_kw`, called through the binary `pv_model_eval`
+(`rust_model.py`), so what is fitted is what the forecaster and the VEN run. Per SRF hour (hour-start
+stamp, hour-mean values), on 12 five-minute points: the direct share of GHI from the clear-sky index
+(a logistic in kt, scaled per sky condition), the terrain horizon as a 5-deg low/high band with the
+near south-east obstacles passing a seasonal share, the sky diffuse factor, Faiman cell temperature and
+a temperature coefficient; the hour mean of the point power. See docs/architecture/weather_forecast.md.
 
-Fitting: scipy least_squares, soft-L1 loss. Validation: forward-chaining by month (train on the
-TRAIN_MONTHS months before, predict the next). A rolling window beats all history: SRF's
-irradiance product shifted around 2026-01 (see README), and a window follows such shifts. Baseline: the live pv-weather-1 shape (clear-sky index
-times clear-sky POA with the sun at the hour start, 14.4 kWp x 0.84, NOCT temperature).
-Writes results/pv_fit/model_a_*.{txt,csv}.
+Fitting: scipy least_squares, soft-L1 loss, on the constants of the profile's `weather:` block.
+Validation: forward-chaining by month (train on the TRAIN_MONTHS months before, predict the next): a
+rolling window follows shifts of the SRF irradiance product (see README).
+Each test month is also scored with the committed constants (ven-1's profile), so drift shows.
+Writes results/pv_fit/model_a_{fit.txt,params.json,validation.csv} and prints ven-1's `weather:` block
+and the location guard's reference values (for the host's VEN/.env only; never commit them).
 """
 
 from __future__ import annotations
 
+import json
 import sys
 
 import numpy as np
 import pandas as pd
-import pvlib
+import yaml
 from scipy.optimize import least_squares
 
 import data
+import horizon
+from rust_model import RustModel
 
-STEPS = 12
-SYMBOL_GROUPS = {
-    "sunny": [1],
-    "mostly_sunny": [10, 11],
-    "partly": [3],
-    "showers": [4, 5, 23, 25, 26],
-    "overcast": [6, 19, 20, 21, 22, 27],
-}
+KWP = 14.1  # the installed array
+AZIMUTH = 265.73  # the roof face normal from the house geometry (house axis 175.73 + 90)
 NEAR_SECTOR = (60.0, 200.0)  # azimuths where the horizon is set by obstacles < 150 m
-KWP = 14.1
 TRAIN_MONTHS = 12
-ALBEDO = 0.2
-U0, U1 = 25.0, 6.84
+SKY = ["clear", "mostly_clear", "partly_cloudy", "overcast", "rain", "other"]
 
-PARAMS = [  # name, start, low, high
-    ("gain", 10.0, 5.0, 16.0),
-    ("tilt", 22.0, 10.0, 35.0),
-    ("azimuth", 267.0, 240.0, 295.0),
-    ("k_sky", 0.9, 0.4, 1.2),
-    *[(f"a_{g}", 0.8, 0.0, 1.6) for g in SYMBOL_GROUPS],
-    ("a_other", 0.5, 0.0, 1.6),
-    ("tau_summer", 0.2, 0.0, 1.0),
-    ("tau_winter", 0.5, 0.0, 1.0),
-    ("c_chimney", 0.05, 0.0, 0.5),
-    ("az_chimney", 190.0, 140.0, 240.0),
-    ("el_chimney", 50.0, 25.0, 68.0),
-    ("gamma", -0.0037, -0.007, -0.001),
-    ("p_max", 11000.0, 6000.0, 15000.0),
+PARAMS = [  # weather-block name, start, low, high
+    ("performance_ratio", 0.8, 0.4, 1.2),
+    ("tilt_deg", 22.0, 10.0, 35.0),
+    ("temp_coeff_pct_per_c", -0.4, -0.7, -0.1),
+    ("sky_diffuse_factor", 0.9, 0.4, 1.2),
+    ("kt_mid", 0.5, 0.2, 0.9),
+    ("kt_width", 0.08, 0.02, 0.3),
+    *[(f"direct_share.{g}", 0.8, 0.0, 1.0) for g in SKY],
+    ("transmittance_summer", 0.3, 0.0, 1.0),
+    ("transmittance_winter", 0.3, 0.0, 1.0),
 ]
-# Held fixed (not fitted). p_max: the best hourly mean ever seen is 10.3 kW, so the clip never binds
-# and cannot be estimated. azimuth: the roof face normal from the house geometry (house axis 175.73
-# + 90), unless --free-azimuth.
-# c_chimney: hourly data cannot resolve the ~4 % chimney shadow (two fits put it at 0 and at an
-# unrelated azimuth); it is left to the residual model B.
-FIXED: dict[str, float] = {"p_max": 11000.0, "azimuth": 265.73, "c_chimney": 0.0, "az_chimney": 190.0, "el_chimney": 50.0}
-if "--free-azimuth" in sys.argv:
-    FIXED.pop("azimuth")
-TAG = "_free_az" if "--free-azimuth" in sys.argv else ""
 NAMES = [p[0] for p in PARAMS]
-FREE = [p for p in PARAMS if p[0] not in FIXED]
+LOW, HIGH = horizon.band_from_csv(data.RESULTS / "horizon_swisstopo.csv")
+PROFILE = data.REPO / "VEN" / "profiles" / "ven-1.yaml"
 
 
-def symbol_group_index(symbol: np.ndarray) -> np.ndarray:
-    idx = np.full(len(symbol), len(SYMBOL_GROUPS), dtype=int)
-    for i, codes in enumerate(SYMBOL_GROUPS.values()):
-        idx[np.isin(symbol, codes)] = i
-    return idx
+def committed_block() -> dict:
+    """The `weather:` block of ven-1's pv asset as committed: the constants the live model runs on."""
+    profile = yaml.safe_load(PROFILE.read_text())
+    return next(a["weather"] for a in profile["assets"] if a.get("type") == "pv" and "weather" in a)
 
 
-def build_inputs(hours: pd.DataFrame) -> dict[str, np.ndarray]:
-    """Sub-step geometry and per-hour weather for SRF hours (index: hour start, UTC)."""
-    lat, lon = data.site()
-    loc = pvlib.location.Location(lat, lon, altitude=float(pvlib.location.lookup_altitude(lat, lon)))
-    h = hours.index
-    t = (h.values[:, None] + (np.arange(STEPS) * 5 + 2.5)[None, :] * np.timedelta64(60, "s")).ravel()
-    t = pd.DatetimeIndex(t, tz="UTC")
-    sp = loc.get_solarposition(t)
-    cs = loc.get_clearsky(t, model="ineichen", solar_position=sp)
-    horizon = pd.read_csv(data.RESULTS / "horizon_swisstopo.csv", index_col="azimuth_deg")
-    az = sp["azimuth"].to_numpy() % 360
-    el = sp["apparent_elevation"].to_numpy()
-    pts = [c for c in horizon.columns if c.startswith("p")]
-    sunlit = np.mean(
-        [el > np.interp(az, horizon.index.to_numpy(), horizon[c].to_numpy(), period=360) for c in pts], axis=0
-    )
-    near = (az >= NEAR_SECTOR[0]) & (az <= NEAR_SECTOR[1])
-    shape = (len(h), STEPS)
-    zen = sp["apparent_zenith"].to_numpy()
-    dni_cs = cs["dni"].to_numpy()
-    bh_cs = dni_cs * np.clip(np.cos(np.radians(zen)), 0, None)
-    doy = h.day_of_year.to_numpy()
-    temp = hours["temperature_c"].to_numpy(dtype=float)
+def block(p: np.ndarray, digits: int | None = None) -> dict:
+    """The profile's `weather:` block for the parameter vector `p`; rounded to `digits` only for the
+    printed block (a rounded evaluation hides the small steps the fit's gradient is taken from)."""
+    r = (lambda v: round(float(v), digits)) if digits is not None else float
+    q = dict(zip(NAMES, p))
     return {
-        "zen": zen.reshape(shape), "az": az.reshape(shape), "el": el.reshape(shape),
-        "dni_cs": dni_cs.reshape(shape), "bh_cs_h": bh_cs.reshape(shape).mean(axis=1),
-        "ghi_cs_h": cs["ghi"].to_numpy().reshape(shape).mean(axis=1),
-        "sunlit": sunlit.reshape(shape), "near": near.reshape(shape),
-        "ghi": hours["irradiance_Wm2"].to_numpy(dtype=float),
-        "sun_frac": hours["sunshine_minh"].to_numpy(dtype=float) / 60.0,
-        "group": symbol_group_index(hours["symbol_id"].to_numpy()),
-        "temp": temp, "wind_ms": hours["windspeed_kmh"].to_numpy(dtype=float) / 3.6,
-        # leaf season: 1 in mid-July, 0 in mid-January
-        "leaf": 0.5 - 0.5 * np.cos(2 * np.pi * (doy - 15) / 365.25),
+        "tilt_deg": r(q["tilt_deg"]), "azimuth_deg": AZIMUTH, "rated_kwp": KWP,
+        "performance_ratio": r(q["performance_ratio"]),
+        "temp_coeff_pct_per_c": r(q["temp_coeff_pct_per_c"]),
+        "sky_diffuse_factor": r(q["sky_diffuse_factor"]), "albedo": 0.2,
+        "kt_mid": r(q["kt_mid"]), "kt_width": r(q["kt_width"]),
+        "direct_share": {g: r(q[f"direct_share.{g}"]) for g in SKY},
+        "horizon": {"low_deg": LOW, "high_deg": HIGH, "near_obstacles": {
+            "from_azimuth_deg": NEAR_SECTOR[0], "to_azimuth_deg": NEAR_SECTOR[1],
+            "transmittance_summer": r(q["transmittance_summer"]),
+            "transmittance_winter": r(q["transmittance_winter"])}},
     }
 
 
-def full_params(p_free: np.ndarray) -> dict[str, float]:
-    return {**dict(zip([f[0] for f in FREE], p_free)), **FIXED}
+def predict_w(model: RustModel, p: np.ndarray) -> np.ndarray:
+    return model(block(p)) * 1000.0
 
 
-def predict(p: np.ndarray, x: dict[str, np.ndarray]) -> np.ndarray:
-    q = full_params(p)
-    a = np.array([q[f"a_{g}"] for g in SYMBOL_GROUPS] + [q["a_other"]])[x["group"]]
-    bh = np.minimum(x["ghi"], a * x["sun_frac"] * x["bh_cs_h"])
-    dh = x["ghi"] - bh
-    scale = np.divide(bh, x["bh_cs_h"], out=np.zeros_like(bh), where=x["bh_cs_h"] > 1)
-    dni = scale[:, None] * x["dni_cs"]
-    tilt, azi = np.radians(q["tilt"]), np.radians(q["azimuth"])
-    zr, ar = np.radians(x["zen"]), np.radians(x["az"])
-    cos_aoi = np.cos(zr) * np.cos(tilt) + np.sin(zr) * np.sin(tilt) * np.cos(ar - azi)
-    cos_aoi = np.clip(cos_aoi, 0, None)
-    iam = np.clip(1 - 0.05 * (1 / np.maximum(cos_aoi, 0.05) - 1), 0, 1)
-    tau = q["tau_winter"] + (q["tau_summer"] - q["tau_winter"]) * x["leaf"]
-    shade = x["sunlit"] + (1 - x["sunlit"]) * x["near"] * tau[:, None]
-    chim = np.exp(-(((x["az"] - q["az_chimney"]) / 15.0) ** 2)) / (1 + np.exp(-(x["el"] - q["el_chimney"]) / 3.0))
-    shade = shade * (1 - q["c_chimney"] * chim)
-    poa = (
-        dni * cos_aoi * iam * shade
-        + (dh * q["k_sky"] * (1 + np.cos(tilt)) / 2)[:, None]
-        + (x["ghi"] * ALBEDO * (1 - np.cos(tilt)) / 2)[:, None]
-    )
-    poa = np.where(x["el"] > 0, poa, 0.0)
-    t_cell = x["temp"][:, None] + poa / (U0 + U1 * x["wind_ms"][:, None])
-    p_dc = q["gain"] * poa * (1 + q["gamma"] * (t_cell - 25))
-    return np.clip(p_dc, 0, q["p_max"]).mean(axis=1)
-
-
-def live_baseline(x: dict[str, np.ndarray], hours: pd.DataFrame) -> np.ndarray:
-    """pv-weather-1 shape: kt x clear-sky POA, sun at the hour start, 14.4 kWp x 0.84, NOCT 45."""
-    lat, lon = data.site()
-    loc = pvlib.location.Location(lat, lon, altitude=float(pvlib.location.lookup_altitude(lat, lon)))
-    sp = loc.get_solarposition(hours.index)
-    cs = loc.get_clearsky(hours.index, model="ineichen", solar_position=sp)
-    poa_cs = pvlib.irradiance.get_total_irradiance(
-        22, 267, sp["apparent_zenith"], sp["azimuth"], cs["dni"], cs["ghi"], cs["dhi"]
-    )["poa_global"].fillna(0).to_numpy()
-    ghi_cs = cs["ghi"].to_numpy()
-    kt = np.clip(np.divide(x["ghi"], ghi_cs, out=np.zeros_like(x["ghi"]), where=ghi_cs > 1), 0, 1.5)
-    poa = kt * poa_cs
-    t_cell = x["temp"] + (45 - 20) / 800 * poa
-    return np.clip(14.4 * 0.84 * poa * (1 - 0.004 * (t_cell - 25)), 0, None)
-
-
-def subset(x: dict[str, np.ndarray], m: np.ndarray) -> dict[str, np.ndarray]:
-    return {k: v[m] for k, v in x.items()}
-
-
-def fit(x: dict[str, np.ndarray], y: np.ndarray, p0: np.ndarray | None = None) -> np.ndarray:
-    lo = np.array([p[2] for p in FREE])
-    hi = np.array([p[3] for p in FREE])
-    start = np.array([p[1] for p in FREE]) if p0 is None else p0
-    res = least_squares(lambda p: predict(p, x) - y, start, bounds=(lo, hi), loss="soft_l1", f_scale=500.0,
-                        x_scale="jac", max_nfev=400)
+def fit(model: RustModel, y: np.ndarray, m: np.ndarray, p0: np.ndarray | None = None,
+        max_nfev: int = 300) -> np.ndarray:
+    lo = np.array([p[2] for p in PARAMS])
+    hi = np.array([p[3] for p in PARAMS])
+    start = np.array([p[1] for p in PARAMS]) if p0 is None else np.clip(p0, lo, hi)
+    res = least_squares(lambda p: predict_w(model, p)[m] - y[m], start, bounds=(lo, hi), loss="soft_l1",
+                        f_scale=500.0, x_scale="jac", diff_step=1e-3, max_nfev=max_nfev)
     return res.x
 
 
-def load_hours() -> tuple[pd.DataFrame, np.ndarray]:
-    wx = data.weather().xs(0, level="age_h").rename(columns={"temperature_C": "temperature_c"})
-    meas = data.measured_temperature_c()
+def load_hours(age: int = 0, measured_temperature: bool = True) -> tuple[pd.DataFrame, np.ndarray]:
+    """SRF hours at lead `age` with the measured PV (W). Days without PV data are outages; a bright hour
+    without a reading is an outage too (the inverter reports whenever it produces)."""
+    wx = data.weather().xs(age, level="age_h").rename(columns={"temperature_C": "temperature_c"})
+    meas = data.measured_temperature_c() if measured_temperature else pd.DataFrame()
     if not meas.empty:
         m = meas["t_out_b"].combine_first(meas["t_out_a"]).reindex(wx.index)
         wx["temp_source"] = np.where(m.notna(), "measured", "srf")
@@ -185,15 +102,11 @@ def load_hours() -> tuple[pd.DataFrame, np.ndarray]:
     else:
         wx["temp_source"] = "srf"
     pv = data.pv_w()
-    days = data.pv_days()
-    wx = wx[wx.index.normalize().isin(list(days))]  # drop outage days
-    wx = wx[wx["irradiance_Wm2"] > 0].dropna(subset=["irradiance_Wm2", "sunshine_minh", "temperature_c"])
-    # The inverter reports whenever it produces: a bright hour with no point at all is an outage
-    # (it stopped mid-day), a dim one produced ~0.
+    wx = wx[wx.index.normalize().isin(list(data.pv_days()))]
+    wx = wx[wx["irradiance_Wm2"] > 0].dropna(subset=["irradiance_Wm2", "temperature_c"])
     missing = ~wx.index.isin(pv.index)
     wx = wx[~(missing & (wx["irradiance_Wm2"] > 50))]
-    y = pv.reindex(wx.index).fillna(0.0).to_numpy()
-    return wx, y
+    return wx, pv.reindex(wx.index).fillna(0.0).to_numpy()
 
 
 def metrics(y: np.ndarray, f: np.ndarray, idx: pd.DatetimeIndex) -> dict[str, float]:
@@ -203,53 +116,79 @@ def metrics(y: np.ndarray, f: np.ndarray, idx: pd.DatetimeIndex) -> dict[str, fl
             "bias_w": float(np.mean(e)), "daily_mae_kwh": float(np.mean(np.abs(daily)))}
 
 
+def yaml_block(b: dict) -> str:
+    """ven-1's `weather:` block as profile YAML (indented for the asset)."""
+    flat = lambda xs: "[" + ", ".join(f"{x:g}" for x in xs) + "]"
+    h, n = b["horizon"], b["horizon"]["near_obstacles"]
+    lines = ["    weather:"]
+    for k in ("tilt_deg", "azimuth_deg", "rated_kwp", "performance_ratio", "temp_coeff_pct_per_c",
+              "sky_diffuse_factor", "albedo", "kt_mid", "kt_width"):
+        lines.append(f"      {k}: {b[k]:g}")
+    lines.append("      direct_share: {" + ", ".join(f"{g}: {v:g}" for g, v in b["direct_share"].items()) + "}")
+    lines += ["      horizon:", f"        low_deg: {flat(h['low_deg'])}", f"        high_deg: {flat(h['high_deg'])}",
+              "        near_obstacles: {" + ", ".join(f"{k}: {v:g}" for k, v in n.items()) + "}"]
+    return "\n".join(lines)
+
+
 def main() -> None:
     hours, y = load_hours()
-    x = build_inputs(hours)
-    print(f"daylight hours: {len(hours)}, measured temp share: {(hours.temp_source == 'measured').mean():.2f}", flush=True)
-    base = live_baseline(x, hours)
+    counts = hours["symbol_id"].abs().value_counts(dropna=False)
+    print(f"daylight hours: {len(hours)}, measured temp share: {(hours.temp_source == 'measured').mean():.2f}",
+          flush=True)
+    print("symbols:", dict(counts), flush=True)
+    model = RustModel(data.site(), hours)
+    try:
+        # full fit, then drop likely snow-covered / outage hours (far below the model in the cold) and refit
+        everything = np.ones(len(y), dtype=bool)
+        p = fit(model, y, everything)
+        f = predict_w(model, p)
+        temp = hours["temperature_c"].to_numpy(dtype=float)
+        keep = ~((temp < 3) & (f > 1500) & (y < 0.2 * f))
+        print(f"dropped as snow/outage: {int((~keep).sum())} hours", flush=True)
+        p = fit(model, y, keep, p)
+        lines = ["Model A (pv-weather-2 through pv_model_eval), full fit (all months):"]
+        lines += [f"  {n:22s} {v:10.4f}" for n, v in zip(NAMES, p)]
 
-    # full fit, then drop likely snow-covered / outage hours (far below the model in the cold) and refit
-    p = fit(x, y)
-    f = predict(p, x)
-    snow = (x["temp"] < 3) & (f > 1500) & (y < 0.2 * f)
-    keep = ~snow
-    p = fit(subset(x, keep), y[keep], p)
-    print(f"dropped as snow/outage: {int(snow.sum())} hours", flush=True)
+        committed = model(committed_block()) * 1000.0
+        months = hours.index.tz_localize(None).to_period("M")
+        rows = []
+        for mth in sorted(set(months))[TRAIN_MONTHS:]:
+            tr = (months < mth) & (months >= mth - TRAIN_MONTHS) & keep
+            te = (months == mth) & keep
+            if te.sum() < 50:
+                continue
+            pm = fit(model, y, tr, p, max_nfev=60)
+            ma = metrics(y[te], predict_w(model, pm)[te], hours.index[te])
+            mc = metrics(y[te], committed[te], hours.index[te])
+            rows.append({"month": str(mth), "hours": int(te.sum()), **ma,
+                         **{f"committed_{k}": v for k, v in mc.items()}})
+            print(f"{mth}: refit mae {ma['mae_w']:.0f} W bias {ma['bias_w']:.0f} W | committed mae "
+                  f"{mc['mae_w']:.0f} W bias {mc['bias_w']:.0f} W", flush=True)
+        val = pd.DataFrame(rows)
+        val.to_csv(data.RESULTS / "model_a_validation.csv", index=False)
+        w = val["hours"] / val["hours"].sum()
+        lines.append("\nForward-chaining validation (hours-weighted over test months):")
+        lines.append(f"  {'':14s} {'refit':>8s} {'committed':>10s}")
+        lines += [f"  {k:14s} {np.sum(w * val[k]):8.1f} {np.sum(w * val['committed_' + k]):10.1f}"
+                  for k in ("mae_w", "rmse_w", "bias_w", "daily_mae_kwh")]
+        lines.append(f"  test months: {len(val)}, hours: {int(val['hours'].sum())}")
 
-    lines = ["Model A, full fit (all months):"]
-    q = full_params(p)
-    lines += [f"  {n:14s} {q[n]:10.4f}{'  (fixed)' if n in FIXED else ''}" for n in NAMES]
-    lines.append(f"  implied PR at STC: {q['gain'] / KWP:.3f} (gain / {KWP} kWp)")
-
-    # forward-chaining validation by month
-    months = hours.index.tz_localize(None).to_period("M")
-    rows = []
-    month_list = sorted(set(months))
-    for mth in month_list[12:]:
-        tr = (months < mth) & (months >= mth - TRAIN_MONTHS) & keep
-        te = (months == mth) & keep
-        if te.sum() < 50:
-            continue
-        pm = fit(subset(x, tr), y[tr], p)
-        fa = predict(pm, subset(x, te))
-        ma = metrics(y[te], fa, hours.index[te])
-        mb = metrics(y[te], base[te], hours.index[te])
-        rows.append({"month": str(mth), "hours": int(te.sum()),
-                     **{f"A_{k}": v for k, v in ma.items()}, **{f"live_{k}": v for k, v in mb.items()}})
-        print(f"{mth}: A mae {ma['mae_w']:.0f} W, live mae {mb['mae_w']:.0f} W", flush=True)
-    val = pd.DataFrame(rows)
-    val.to_csv(data.RESULTS / f"model_a_validation{TAG}.csv", index=False)
-    tot = val[["hours"]].sum()
-    w = val["hours"] / tot["hours"]
-    lines.append("\nForward-chaining validation (hours-weighted over test months):")
-    for k in ("mae_w", "rmse_w", "bias_w", "daily_mae_kwh"):
-        lines.append(f"  {k:14s} model A {np.sum(w * val['A_' + k]):8.1f}   live {np.sum(w * val['live_' + k]):8.1f}")
-    lines.append(f"  test months: {len(val)}, hours: {int(tot['hours'])}")
+        # ven-1's block: the constants of the latest training window, as the live model would be refitted
+        last = max(set(months))
+        window = (months > last - TRAIN_MONTHS) & keep
+        p_live = fit(model, y, window, p)
+        live = block(p_live, digits=4)
+    finally:
+        model.close()
     text = "\n".join(lines)
-    (data.RESULTS / f"model_a_fit{TAG}.txt").write_text(text + "\n")
-    pd.Series(q).to_csv(data.RESULTS / f"model_a_params{TAG}.csv", header=["value"])
+    (data.RESULTS / "model_a_fit.txt").write_text(text + "\n")
+    (data.RESULTS / "model_a_params.json").write_text(json.dumps(live, indent=1) + "\n")
     print(text)
+    print(f"\nven-1 weather block (last {TRAIN_MONTHS} months), for VEN/profiles/ven-1.yaml:")
+    print(yaml_block(live))
+    lat, lon = data.site()
+    print("\nLocation guard reference, for the host's VEN/.env only (never a file in the repo):")
+    print(f"PV_FIT_REFERENCE_LAT_DEG={lat}\nPV_FIT_REFERENCE_LON_DEG={lon}")
 
 
 if __name__ == "__main__":

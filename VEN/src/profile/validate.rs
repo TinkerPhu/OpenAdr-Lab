@@ -808,7 +808,7 @@ measurements:
   - type: pv
     id: pv-west
     rated_kw: 8.0
-    weather: {latitude_deg: 47.4, longitude_deg: 7.8, tilt_deg: 22.0, azimuth_deg: 267.0, rated_kwp: 8.4}
+    weather: {tilt_deg: 22.0, azimuth_deg: 267.0, rated_kwp: 8.4}
     measurement: {enabled: true}
   - type: base_load
     id: house

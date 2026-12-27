@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use lab_forecast::forecast_payload::{ForecastStatus, ForecastTopics};
+use lab_forecast::pv_model::{LocationGuard, LOCATION_GUARD_KM};
 use lab_forecast::pv_profile::{base_load_measured_from_yaml, pv_arrays_from_yaml};
 use rumqttc::{AsyncClient, Event, EventLoop, LastWill, MqttOptions, Packet, QoS};
 use tracing::{info, warn};
@@ -51,7 +52,7 @@ pub async fn run(config: Config, profile_yaml: &str, clock: Clock) -> Result<(),
         topics: topics.clone(),
         arrays,
         producer_id: config.producer_id.clone(),
-        model_version: config.model_version.clone(),
+        location_reference: config.location_reference,
         freshness: config.freshness,
         base_load_enabled,
     });
@@ -62,6 +63,7 @@ pub async fn run(config: Config, profile_yaml: &str, clock: Clock) -> Result<(),
     subscribe_feeds(&client, &feeds).await;
     publish_all(&client, handle_tick(&mut engine, clock()));
 
+    let mut guard_logged: Option<LocationGuard> = None;
     let mut tick = tokio::time::interval(config.recompute_every);
     tick.tick().await; // the first tick fires at once; the start-up publish above covered it
     loop {
@@ -75,6 +77,7 @@ pub async fn run(config: Config, profile_yaml: &str, clock: Clock) -> Result<(),
                     }
                     publish_all(&client, handled.publications);
                     log_problem(&engine);
+                    log_location_guard(&engine, &mut guard_logged);
                 }
                 Ok(_) => {}
                 Err(e) => {
@@ -219,6 +222,31 @@ fn save_cache(engine: &Engine, path: Option<&str>) {
     if let Err(e) = written {
         warn!(error = %e, path, "base-load cache not saved");
     }
+}
+
+/// One line per change of the location guard state: a forecast location that moved away from the
+/// fitted-at position is a warning, the forecast itself goes on.
+fn log_location_guard(engine: &Engine, logged: &mut Option<LocationGuard>) {
+    let Some(guard) = engine.location_guard() else {
+        return;
+    };
+    if logged.is_some_and(|l| l.same_state(&guard)) {
+        return;
+    }
+    match guard {
+        LocationGuard::Moved { distance_km } => warn!(
+            distance_km,
+            limit_km = LOCATION_GUARD_KM,
+            "the weather forecast's location has moved away from the position the PV constants were fitted at: refit or check the weather feed"
+        ),
+        LocationGuard::Within { distance_km } => {
+            info!(distance_km, "weather forecast location matches the PV fit")
+        }
+        LocationGuard::NoReference => {
+            info!("no PV fit reference position set: the location guard is off")
+        }
+    }
+    *logged = Some(guard);
 }
 
 fn log_problem(engine: &Engine) {

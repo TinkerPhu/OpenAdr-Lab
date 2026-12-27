@@ -10,8 +10,6 @@ assets:
     # 7.5 kWp hypothetical array at the same Hometown site/geometry as ven-1
     # (which uses the real 14.4 kWp installation as calibration reference).
     weather:
-      latitude_deg: 46.9480
-      longitude_deg: 7.4474
       tilt_deg: 22.0
       azimuth_deg: 267.0
       rated_kwp: 7.5

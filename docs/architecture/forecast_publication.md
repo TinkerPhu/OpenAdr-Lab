@@ -14,7 +14,7 @@ Under `<root>/forecast/<site>/`, all retained, QoS 1:
 | `pv/total/power_kw` | the sum of the arrays, slot by slot |
 | `pv_far/total/power_kw` | the site's far PV series: 3 h steps after the hourly series, from the weather's `samples_3h` (see "Far PV series") |
 | `base_load/power_kw` | base-load consumption, hourly steps, 48 h (published when the profile switches the base-load measurement on) |
-| `status` | state, input ages, snow state per array, `producer_id`; last will sets `offline` |
+| `status` | state, input ages, snow state per array, the location guard (`location_guard`: `no_reference`, `within` or `moved` with `distance_km`, see weather_forecast.md "Location guard"), `producer_id`; last will sets `offline` |
 
 `total` is reserved and is never an array id. `pv_far` is a series family of its own, so a consumer of `pv/` never sees it. Names are built only by
 `ForecastTopics` (`lab-forecast/src/forecast_payload.rs`), which refuses wildcards and separators.
@@ -57,7 +57,7 @@ The service `lab-forecaster` (`forecaster/Dockerfile`, compose service in `VEN/d
 | `FORECASTER_PRODUCER_ID` | who publishes; a second container with another id is refused while this one is live | hostname |
 | `FORECASTER_FRESHNESS_MINUTES` | `valid_until - generated_at`, and the oldest weather forecast still used | 90 |
 | `FORECASTER_RECOMPUTE_SECONDS` | heartbeat besides every new weather forecast | 900 |
-| `FORECASTER_MODEL_VERSION` | names the PV model in each payload | `pv-weather-1` |
+| `PV_FIT_REFERENCE_LAT_DEG`, `_LON_DEG` | the position the PV constants were fitted at, for the location guard (both or neither; host `VEN/.env` only) | none |
 | `FORECASTER_CACHE_PATH` | file keeping the base-load history across restarts; empty turns it off | `/data/base_load_cache.jsonl` |
 
 It reads `<root>/weather/<site>/forecast` and, when a profile array switches `measurement` on,
@@ -90,21 +90,24 @@ Deleting the cache file loses only learned history.
 `pv_far/total/power_kw` carries the site's PV for the days after the hourly series, from the weather message's
 three-hour samples (`samples_3h`, schema 1.5.0, about 9 days). It is for display (the home console's 9-day curve via the
 digest); the VEN does not subscribe to it. `step_s` 10800, `start` the first three-hour period (it covers the end of the hourly
-series, so the two overlap by up to 2 h; SRF's grid rarely meets that end), one value per period, `model_version` `pv-weather-far-1`, natural PV, the same
+series, so the two overlap by up to 2 h; SRF's grid rarely meets that end), one value per period, `model_version` `pv-weather-far-2`, natural PV, the same
 freshness as the other series. No three-hour samples: no far series. Periods that are not 3 h back to back, or a
 `samples_3h` that breaks the bounds: no far series, the problem is logged, and the hourly series are published as usual.
 
-The model (`lab-forecast/src/far_pv.rs`) runs the hourly PV model (`weather_pv_forecast_series`) on derived samples:
+Every hourly PV series names its model as `model_version` `pv-weather-2`, the constant `pv_model::MODEL_VERSION` of the model that
+computed it (weather_forecast.md, "The PV model"); there is no setting for it.
+
+The far model (`lab-forecast/src/far_pv.rs`) runs the hourly PV model (`weather_pv_forecast_series`) on derived hourly samples:
 - SRF stamps a three-hour period at its end. Its irradiance equals the hourly value at the same stamp: the mean over the
   period's LAST hour, not over the period and not an instant (checked on SRF's answer of 2026-11-25..27; a period ending
   16:00 local in December still carries 72 W/m², about 40 min before sunset). So the irradiance is not interpolated.
-  The clear-sky index of each last hour (its GHI / that hour's mean clear-sky GHI, `solar::clear_sky_ghi_w_m2` at six
-  points) sits at the hour's middle and is interpolated linearly onto the three half hours of each period, then multiplied
-  by the mean clear-sky GHI of each half hour's hour. An hour with under 150 W/m² mean clear-sky GHI gives no index: at low sun
+  The clear-sky index of each last hour (its GHI / that hour's mean clear-sky GHI, `solar::hour_clear_sky` as the hour
+  model takes it) sits at the hour's middle and is interpolated linearly onto the middles of the three hours of each
+  period, then multiplied by each hour's mean clear-sky GHI. An hour with under 150 W/m² mean clear-sky GHI gives no index: at low sun
   SRF's GHI runs well above the clear-sky model's share (14 Dec 2026: 0.58 of clear sky in the hour before sunset,
   0.34–0.42 the rest of the day), and in winter that hour is the afternoon period's only one, so its index lifted the
   whole afternoon by about 15 % (test `far_pv_series_a_bright_hour_before_sunset_does_not_lift_the_afternoon`, the
-  lab's west array against the same day read hour by hour); beyond the first and last index the nearest one holds; each index is clamped to 0..1.5 as in the transposition.
+  lab's west array against the same day read hour by hour); beyond the first and last index the nearest one holds; each index is clamped to 0..1.5 as in the hour model.
   Dividing an hour mean by the clear sky at one instant (the period end) made the index explode at dusk: T-OL-03 as first
   deployed put each day's peak in 13:00–16:00 local at about twice the hourly model's energy.
 - The last hourly sample is the first hour read, so the far series joins the hourly one; the test
@@ -113,7 +116,7 @@ The model (`lab-forecast/src/far_pv.rs`) runs the hourly PV model (`weather_pv_f
 - Snowfall is the period's rate, `irradiance_variability` comes from the period's
   `sunshine_minh` (the weather feed's formula 1 − |2·s/60 − 1|).
 - Each array starts from the snow state the hourly series just observed; the arrays are summed, and each step is the mean of
-  its three half hours. `confidence` is the mean `slot_confidence` of the half hours (the 0.2 floor beyond 48 h, times
+  its three hours. `confidence` is the mean `slot_confidence` of the hours (the 0.2 floor beyond 48 h, times
   1 − variability).
 
 ## The VEN reads them

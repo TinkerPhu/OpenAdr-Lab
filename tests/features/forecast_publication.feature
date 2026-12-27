@@ -40,4 +40,4 @@ Feature: Forecast publication — the lab-forecaster publishes retained PV forec
     And the lab-forecaster has published a retained far PV forecast for VEN-1's site
     And that forecast declares power in kW, positive for generation, natural, as the average over each step
     And that forecast is valid for 90 minutes and covers 48 hours
-    And that forecast starts at the first three-hour sample in 3-hour steps and names the model "pv-weather-far-1"
+    And that forecast starts at the first three-hour sample in 3-hour steps and names the model "pv-weather-far-2"

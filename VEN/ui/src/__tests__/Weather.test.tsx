@@ -4,7 +4,12 @@ import { BrowserRouter } from "react-router-dom";
 import { describe, it, expect, vi } from "vitest";
 import { WeatherPage } from "../pages/Weather";
 import { useWeather } from "../api/hooks";
-import type { WeatherForecast, WeatherPvForecastSlot, WeatherResponse } from "../api/types";
+import type {
+  PvModelCard,
+  WeatherForecast,
+  WeatherPvForecastSlot,
+  WeatherResponse,
+} from "../api/types";
 
 vi.mock("../api/hooks", () => ({
   useWeather: vi.fn(),
@@ -39,6 +44,43 @@ const mockDerivedSlots: WeatherPvForecastSlot[] = [
   },
 ];
 
+/** A fitted card: two constants left to their defaults, a horizon of 72 bands. */
+const mockCard: PvModelCard = {
+  model_version: "pv-weather-2",
+  defaulted: ["albedo", "direct_share.other"],
+  params: {
+    rated_kwp: 14.1,
+    geometry: { tilt_deg: 19.75, azimuth_deg: 265.73 },
+    performance_ratio: 0.783,
+    temp_coeff_pct_per_c: -0.42,
+    ac_limit_kw: null,
+    snow: { snowfall_trigger_cm: 0.2, clear_threshold_c: 1.5, covered_output_fraction: 0 },
+    model: {
+      sky_diffuse_factor: 0.8,
+      albedo: 0.2,
+      kt_mid: 0.4975,
+      kt_width: 0.0871,
+      direct_share: {
+        clear: 1,
+        mostly_clear: 0.97,
+        partly_cloudy: 0.77,
+        overcast: 0.22,
+        rain: 0,
+        other: 0.8,
+      },
+    },
+    horizon: {
+      bands: Array.from({ length: 72 }, (_, i) => ({ low_deg: i % 10, high_deg: (i % 10) + 3 })),
+      near_obstacles: {
+        from_azimuth_deg: 60,
+        to_azimuth_deg: 200,
+        transmittance_summer: 0.364,
+        transmittance_winter: 0.195,
+      },
+    },
+  },
+};
+
 /** A loaded `useWeather` result whose data is exactly the wire type. */
 function weatherResult(data: WeatherResponse): ReturnType<typeof useWeather> {
   return { data, isLoading: false } as ReturnType<typeof useWeather>;
@@ -66,6 +108,8 @@ describe("WeatherPage", () => {
         derived: {},
         pv_snow_covered_now: false,
         forecast_sources: {},
+        pv_model: {},
+        location_guard: null,
       }),
     );
     renderWeather();
@@ -83,6 +127,8 @@ describe("WeatherPage", () => {
         derived: { pv: mockDerivedSlots },
         pv_snow_covered_now: false,
         forecast_sources: {},
+        pv_model: {},
+        location_guard: null,
       }),
     );
     renderWeather();
@@ -102,6 +148,8 @@ describe("WeatherPage", () => {
         derived: { pv: [{ ...mockDerivedSlots[0], snow_covered: true, forecast_ac_kw: 0 }] },
         pv_snow_covered_now: true,
         forecast_sources: {},
+        pv_model: {},
+        location_guard: null,
       }),
     );
     renderWeather();
@@ -118,6 +166,8 @@ describe("WeatherPage", () => {
         derived: {},
         pv_snow_covered_now: false,
         forecast_sources: {},
+        pv_model: {},
+        location_guard: null,
       }),
     );
     renderWeather();
@@ -135,6 +185,8 @@ describe("WeatherPage", () => {
         derived: {},
         pv_snow_covered_now: false,
         forecast_sources: {},
+        pv_model: {},
+        location_guard: null,
       }),
     );
     renderWeather();
@@ -153,6 +205,8 @@ describe("WeatherPage", () => {
         derived: { pv: mockDerivedSlots },
         pv_snow_covered_now: false,
         forecast_sources: {},
+        pv_model: {},
+        location_guard: null,
       }),
     );
     renderWeather();
@@ -169,6 +223,8 @@ describe("WeatherPage", () => {
         derived: { pv: mockDerivedSlots },
         pv_snow_covered_now: false,
         forecast_sources: {},
+        pv_model: {},
+        location_guard: null,
       }),
     );
     renderWeather();
@@ -187,7 +243,7 @@ describe("WeatherPage", () => {
         forecast_sources: {
           "pv/pv": {
             source: "forecaster",
-            model_version: "pv-weather-1",
+            model_version: "pv-weather-2",
             age_s: 720,
             valid_until: "2026-07-19T07:30:00Z",
             rejected_reason: null,
@@ -202,12 +258,14 @@ describe("WeatherPage", () => {
             rejected_at: null,
           },
         },
+        pv_model: {},
+        location_guard: null,
       }),
     );
     renderWeather();
     expect(screen.getByTestId("forecast-source-kind-pv/pv")).toHaveTextContent("Forecaster");
     expect(screen.getByTestId("forecast-source-age-pv/pv")).toHaveTextContent("12 min");
-    expect(screen.getByTestId("forecast-source-pv/pv")).toHaveTextContent("pv-weather-1");
+    expect(screen.getByTestId("forecast-source-pv/pv")).toHaveTextContent("pv-weather-2");
     expect(screen.getByTestId("forecast-source-kind-base_load")).toHaveTextContent("In-process");
     expect(screen.queryByTestId("forecast-source-rejected-pv/pv")).toBeNull();
   });
@@ -231,6 +289,8 @@ describe("WeatherPage", () => {
             rejected_at: "2026-07-19T06:00:00Z",
           },
         },
+        pv_model: {},
+        location_guard: null,
       }),
     );
     renderWeather();
@@ -238,5 +298,58 @@ describe("WeatherPage", () => {
     expect(screen.getByTestId("forecast-source-rejected-pv/pv")).toHaveTextContent(
       "unsupported schema_version: 2.0.0",
     );
+  });
+
+  it("shows each array's PV model with its constants, the defaults marked, and the horizon", () => {
+    vi.mocked(useWeather).mockReturnValue(
+      weatherResult({
+        status: "ok",
+        is_fresh: true,
+        source_alive: true,
+        raw: mockRawForecast,
+        derived: { pv: mockDerivedSlots },
+        pv_snow_covered_now: false,
+        forecast_sources: {},
+        pv_model: { pv: mockCard },
+        location_guard: { state: "within", distance_km: 0.3 },
+      }),
+    );
+    renderWeather();
+    expect(screen.getByTestId("pv-model-version-pv")).toHaveTextContent("pv-weather-2");
+    expect(screen.getByTestId("pv-model-constant-pv-kt_mid")).toHaveTextContent("0.4975");
+    expect(screen.getByTestId("pv-model-constant-pv-kt_mid")).not.toHaveTextContent("default");
+    expect(screen.getByTestId("pv-model-constant-pv-albedo")).toHaveTextContent("default");
+    expect(screen.getByTestId("pv-model-horizon-pv")).toHaveTextContent("72 bands");
+    expect(screen.getByTestId("pv-model-horizon-pv")).toHaveTextContent("60–200°");
+    expect(screen.getByTestId("pv-location-guard")).toHaveTextContent(
+      "Forecast location 0.3 km from the position the PV model was fitted at",
+    );
+  });
+
+  it("says when the forecast location moved away from the fitted position, or no reference is set", () => {
+    const base = {
+      status: "ok" as const,
+      is_fresh: true,
+      source_alive: true,
+      raw: mockRawForecast,
+      derived: { pv: mockDerivedSlots },
+      pv_snow_covered_now: false,
+      forecast_sources: {},
+      pv_model: { pv: { ...mockCard, params: { ...mockCard.params, horizon: null } } },
+    };
+    vi.mocked(useWeather).mockReturnValue(
+      weatherResult({ ...base, location_guard: { state: "moved", distance_km: 62.4 } }),
+    );
+    const { unmount } = renderWeather();
+    expect(screen.getByTestId("pv-location-guard")).toHaveTextContent(
+      "Forecast location moved 62.4 km from the position the PV model was fitted at",
+    );
+    expect(screen.getByTestId("pv-model-horizon-pv")).toHaveTextContent("Flat horizon");
+    unmount();
+    vi.mocked(useWeather).mockReturnValue(
+      weatherResult({ ...base, location_guard: { state: "no_reference" } }),
+    );
+    renderWeather();
+    expect(screen.getByTestId("pv-location-guard")).toHaveTextContent("No fitted-at position set");
   });
 });

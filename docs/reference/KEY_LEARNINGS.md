@@ -3982,3 +3982,18 @@ The inverter reports nothing at night, so a missing hour was read as 0 W. On two
 stopped reporting at midday, and those hours counted as the model's worst errors. A bright hour
 (forecast GHI > 50 W/m2) with no reading at all is now an outage and is dropped; only dim hours count
 as 0.
+
+## Never round the values a numerical fit evaluates (pv-weather-2, 2026-12-27)
+
+The first fit through the Rust model left three constants exactly at their start values. The function
+that built the profile block for the model rounded each constant to 3-4 digits, so the fit's
+finite-difference steps (relative 1e-3, i.e. 0.0003 on a transmittance of 0.3) were rounded away and
+those constants had a zero gradient; the fit still "converged", 1.7 % worse. Round only what is printed
+or committed; a parameter that ends exactly where it started is the sign.
+
+## ts-rs `#[ts(type = "...")]` hides the dependency; `#[ts(as = "...")]` keeps it (pv-weather-2, 2026-12-27)
+
+A 72-element array needs a custom serializer (serde stops at 32) and a TS override. `#[ts(type =
+"HorizonBand[]")]` emitted the right type text but no import and no `HorizonBand.ts`, so the
+generated UI type referred to a type that did not exist; the Rust-side "generated types are current"
+test passes either way, only `tsc` notices. `#[ts(as = "Vec<HorizonBand>")]` exports and imports it.

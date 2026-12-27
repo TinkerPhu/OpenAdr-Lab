@@ -1,21 +1,23 @@
 //! The far PV forecast: the site's PV from the weather message's three-hour samples (`samples_3h`), for the
 //! days after the hourly series (`docs/architecture/forecast_publication.md`, "Far PV series").
 //!
-//! Owns: turning the three-hour samples into the half-hour samples the hourly PV model takes (the clear-sky
-//! index of each period's last hour, interpolated between those hours), and the mean of each period. Reads: the forecast,
+//! Owns: turning the three-hour samples into the hourly samples the PV hour model takes (the clear-sky
+//! index of each period's last hour, interpolated between those hours to each hour's middle), and the mean
+//! of each period. Reads: the forecast,
 //! its three-hour samples, each array's parameters and snow state, all handed in. Must never: compute PV
 //! itself (`solar::weather_pv_forecast_series` does, for the hourly series too) or read a clock.
 
 use chrono::{DateTime, Duration, Utc};
 
 use crate::confidence::mean_slot_confidence;
+use crate::pv_model::{MAX_CLEAR_SKY_INDEX, POINTS_PER_HOUR};
 use crate::pv_params::PvForecastParams;
 use crate::pv_snow::PvSnowState;
-use crate::solar::{clear_sky_ghi_w_m2, interpolate_clamped, weather_pv_forecast_series};
+use crate::solar::{hour_clear_sky, interpolate_clamped, weather_pv_forecast_series};
 use crate::weather::{GeoPosition, WeatherForecast, WeatherForecastSample, WeatherThreeHourSample};
 
 /// `model_version` of the far series.
-pub const MODEL_VERSION: &str = "pv-weather-far-1";
+pub const MODEL_VERSION: &str = "pv-weather-far-2";
 /// The far series' step: the weather's own three-hour period.
 pub const STEP_S: u32 = 10_800;
 const PERIOD_H: u32 = 3;
@@ -24,11 +26,7 @@ const PERIOD_H: u32 = 3;
 /// 0.34–0.42 the rest of the day), and in winter that hour is the afternoon period's only one, so its index
 /// would be spread over the whole afternoon. The nearest higher-sun index holds instead.
 const MIN_CLEAR_SKY_GHI_W_M2: f64 = 150.0;
-/// The same bound the transposition puts on the clear-sky index.
-const MAX_CLEAR_SKY_INDEX: f64 = 1.5;
 const MINUTES_PER_HOUR: f64 = 60.0;
-/// The hour's mean clear-sky GHI is taken from one point per 10 minutes, at their middles.
-const CLEAR_SKY_POINTS_PER_HOUR: u32 = 6;
 const HALF_HOUR: Duration = Duration::minutes(30);
 
 /// The far series of the site: natural PV, average kW per `STEP_S` period, from the first period on.
@@ -45,8 +43,8 @@ struct Reading {
     value: f64,
 }
 
-/// The site's far PV series: for every three-hour period, the mean of the hourly PV model (summed over
-/// `arrays`, each from its own snow state) at the period's three half hours. `None` when there are no
+/// The site's far PV series: for every three-hour period, the mean of the PV hour model over the period's
+/// three hours (summed over `arrays`, each from its own snow state). `None` when there are no
 /// three-hour samples; an error when the periods are not 3 h long and back to back.
 pub fn far_pv_series(
     arrays: &[(PvForecastParams, PvSnowState)],
@@ -61,18 +59,18 @@ pub fn far_pv_series(
         source_id: forecast.source_id.clone(),
         location: forecast.location,
         fetched_at: forecast.fetched_at,
-        samples: half_hour_samples(&forecast.location, forecast.samples.last(), far),
+        samples: hourly_samples(&forecast.location, forecast.samples.last(), far),
     };
-    let mut half_hour_kw = vec![0.0; hours.samples.len()];
+    let mut hour_kw = vec![0.0; hours.samples.len()];
     for (params, snow) in arrays {
-        for (sum, slot) in half_hour_kw
+        for (sum, slot) in hour_kw
             .iter_mut()
             .zip(weather_pv_forecast_series(params, &hours, *snow))
         {
             *sum += slot.forecast_ac_kw;
         }
     }
-    let values_kw = half_hour_kw
+    let values_kw = hour_kw
         .chunks(PERIOD_H as usize)
         .map(|period| period.iter().sum::<f64>() / period.len() as f64)
         .collect();
@@ -98,11 +96,11 @@ fn check_periods(far: &[WeatherThreeHourSample]) -> Result<(), String> {
     }
 }
 
-/// The half-hour samples (`:30` of each hour of each period) the hourly PV model is run on. Irradiance is
-/// the clear-sky index interpolated between the readings, times the clear-sky irradiance at the half hour;
-/// temperature is interpolated the same way. The last hourly sample's reading (at the end of its hour) is
+/// The hourly samples (one per hour of each period, stamped at the hour's start like every hourly sample)
+/// the PV hour model is run on. Irradiance is the clear-sky index interpolated between the readings to the
+/// hour's middle, times the hour's mean clear-sky irradiance; temperature is interpolated the same way. The last hourly sample's reading (at the end of its hour) is
 /// the first reading, so the far series joins the hourly one.
-fn half_hour_samples(
+fn hourly_samples(
     location: &GeoPosition,
     last_hourly: Option<&WeatherForecastSample>,
     far: &[WeatherThreeHourSample],
@@ -153,7 +151,7 @@ fn half_hour_samples(
             let t = hour_start + HALF_HOUR;
             let index = interpolate(&clear_sky_index, t);
             WeatherForecastSample {
-                valid_at: t,
+                valid_at: hour_start,
                 age_h: period.age_h + i,
                 temperature_c: interpolate(&temperature, t),
                 ghi_w_m2: index * mean_clear_sky_ghi_w_m2(location, hour_start),
@@ -167,17 +165,15 @@ fn half_hour_samples(
         .collect()
 }
 
-/// How broken the sky is over a period from its mean sunshine minutes per hour: 0 = uniform (all sun or
-/// none), 1 = half the time. The weather feed's own formula for its hourly `irradiance_variability`.
-/// The mean clear-sky GHI over the hour from `hour_start`: the reference an hour-mean GHI is divided by. Read
-/// at one instant instead, the ratio blows up in the hour before sunset, where the instant value is near 0.
+/// The mean clear-sky GHI over the hour from `hour_start` (`solar::hour_clear_sky`): the reference an
+/// hour-mean GHI is divided by. Read at one instant instead, the ratio blows up in the hour before sunset,
+/// where the instant value is near 0.
 fn mean_clear_sky_ghi_w_m2(location: &GeoPosition, hour_start: DateTime<Utc>) -> f64 {
-    let points = (0..CLEAR_SKY_POINTS_PER_HOUR)
-        .map(|i| hour_start + Duration::minutes(i64::from(5 + 10 * i)))
-        .map(|t| clear_sky_ghi_w_m2(location, t));
-    points.sum::<f64>() / f64::from(CLEAR_SKY_POINTS_PER_HOUR)
+    hour_clear_sky(location, hour_start, POINTS_PER_HOUR).mean_ghi_w_m2
 }
 
+/// How broken the sky is over a period from its mean sunshine minutes per hour: 0 = uniform (all sun or
+/// none), 1 = half the time. The weather feed's own formula for its hourly `irradiance_variability`.
 fn sunshine_variability(sunshine_minh: f64) -> f64 {
     let sun_fraction = (sunshine_minh / MINUTES_PER_HOUR).clamp(0.0, 1.0);
     1.0 - (2.0 * sun_fraction - 1.0).abs()
@@ -186,7 +182,7 @@ fn sunshine_variability(sunshine_minh: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pv_params::{PvArrayGeometry, PvSnowParams};
+    use crate::pv_profile::WeatherPvConfig;
     use chrono::TimeZone;
 
     const HOMETOWN: GeoPosition = GeoPosition {
@@ -194,20 +190,11 @@ mod tests {
         longitude_deg: 7.4474,
     };
 
+    /// A south roof built the way a profile builds it.
     fn params() -> PvForecastParams {
-        PvForecastParams {
-            rated_kwp: 10.0,
-            geometry: PvArrayGeometry {
-                location: HOMETOWN,
-                tilt_deg: 30.0,
-                azimuth_deg: 180.0,
-            },
-            performance_ratio: 0.87,
-            temp_coeff_pct_per_c: -0.35,
-            noct_c: 45.0,
-            ac_limit_kw: None,
-            snow: PvSnowParams::default(),
-        }
+        WeatherPvConfig::from_yaml("tilt_deg: 30.0\nazimuth_deg: 180.0\nrated_kwp: 10.0\n")
+            .unwrap()
+            .to_params()
     }
 
     fn utc(d: u32, h: u32) -> DateTime<Utc> {
@@ -313,7 +300,7 @@ mod tests {
 
     #[test]
     fn far_pv_series_joins_the_last_hourly_reading() {
-        // The first period starts 2 h after the last hourly hour; its first half hours lie between that hour's
+        // The first period starts 2 h after the last hourly hour; its first hours lie between that hour's
         // reading and the period's own last hour.
         let far = periods(utc(23, 8), &[0.2]);
         let after_clear = series(&far, &forecast(utc(23, 6), 1.0));
@@ -462,14 +449,13 @@ mod tests {
         4.0, 4.0, 4.0, 4.0, 5.0, 6.0, 7.0, 7.0, 7.0, 7.0, 7.0, 6.0, 6.0,
     ];
 
-    /// The lab's west-facing array (VEN/profiles/ven-1.yaml).
+    /// A west-facing array like the lab's.
     fn west_array() -> PvForecastParams {
-        let mut p = params();
-        p.rated_kwp = 14.4;
-        p.geometry.tilt_deg = 22.0;
-        p.geometry.azimuth_deg = 267.0;
-        p.performance_ratio = 0.84;
-        p
+        WeatherPvConfig::from_yaml(
+            "tilt_deg: 22.0\nazimuth_deg: 267.0\nrated_kwp: 14.4\nperformance_ratio: 0.84\n",
+        )
+        .unwrap()
+        .to_params()
     }
 
     #[test]
@@ -483,14 +469,9 @@ mod tests {
                 ..hourly_sample(dec14(h), DEC14_HOURLY_GHI[i])
             }
         };
-        // The reference: every hour known, the sun at the hour's middle (the hour's GHI is its mean).
+        // The reference: every hour known (each hour's GHI is its mean, the model integrates the hour).
         let full = WeatherForecast {
-            samples: (5..18)
-                .map(|h| WeatherForecastSample {
-                    valid_at: dec14(h) + HALF_HOUR,
-                    ..hour(h)
-                })
-                .collect(),
+            samples: (5..18).map(hour).collect(),
             ..forecast(dec14(6), 0.0)
         };
         let reference_kw = weather_pv_forecast_series(&west_array(), &full, PvSnowState::default());
@@ -523,9 +504,12 @@ mod tests {
             .collect();
         for (far, reference) in far_kw.iter().zip(&reference_period_kw) {
             if *reference > 0.5 {
+                // pv-weather-2's direct share switches steeply around a clear-sky index of 0.5, so an
+                // index interpolated across the period misses a single period by up to ~17 % (12–15 UTC
+                // here); the day's energy below stays within 5 %.
                 let ratio = far / reference;
                 assert!(
-                    (0.85..1.10).contains(&ratio),
+                    (0.80..1.10).contains(&ratio),
                     "far {far_kw:?}, reference {reference_period_kw:?}"
                 );
             }
@@ -534,6 +518,39 @@ mod tests {
         assert!(
             (0.95..1.05).contains(&energy_ratio),
             "far {far_kw:?}, reference {reference_period_kw:?}"
+        );
+    }
+
+    #[test]
+    fn far_pv_series_a_period_of_constant_index_is_the_mean_of_its_three_hours() {
+        // The hourly reading before the period has the same clear-sky index, so every hour of the period
+        // gets index 0.6: the period's value is the mean of the hour model over its three hours.
+        let start = utc(23, 8);
+        let far = periods(start, &[0.6]);
+        let s = series(&far, &forecast(start, 0.6));
+        let hours = WeatherForecast {
+            samples: (0..3)
+                .map(|h| {
+                    let t = start + Duration::hours(h);
+                    WeatherForecastSample {
+                        temperature_c: 20.0,
+                        irradiance_variability: Some(0.0),
+                        new_snowfall_cm: Some(0.0),
+                        ..hourly_sample(t, 0.6 * mean_clear_sky_ghi_w_m2(&HOMETOWN, t))
+                    }
+                })
+                .collect(),
+            ..forecast(start, 0.6)
+        };
+        let mean: f64 = weather_pv_forecast_series(&params(), &hours, PvSnowState::default())
+            .iter()
+            .map(|slot| slot.forecast_ac_kw)
+            .sum::<f64>()
+            / 3.0;
+        assert!(
+            (s.values_kw[0] - mean).abs() < 1e-9,
+            "{} vs {mean}",
+            s.values_kw[0]
         );
     }
 

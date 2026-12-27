@@ -1,6 +1,6 @@
-//! Solar position + PV transposition physics — see
-//! `docs/architecture/weather_forecast.md` ("The transposition problem")
-//! for the full derivation. Pure math, no I/O, no `crate::profile` import.
+//! Solar position and clear-sky irradiance, and the PV series built from a forecast — see
+//! `docs/architecture/weather_forecast.md`. The hour model itself is `pv_model`. Pure math, no I/O,
+//! no `crate::profile` import.
 //!
 //! `fresh_weather_pv_series` (below) is the one staleness gate on weather PV: the
 //! sim tick hands its series to the live `PvInverter` (`tasks::sim_tick::feeds`), which is
@@ -10,9 +10,10 @@
 use chrono::{DateTime, Datelike, Timelike, Utc};
 use ts_rs::TS;
 
-use crate::pv_params::{PvArrayGeometry, PvForecastParams};
+use crate::pv_model::hour_ac_kw;
+use crate::pv_params::PvForecastParams;
 use crate::pv_snow::{snow_coverage_trajectory, PvSnowState};
-use crate::weather::{GeoPosition, WeatherForecast, WeatherForecastSample};
+use crate::weather::{GeoPosition, WeatherForecast};
 
 /// Sun position at a given instant and location.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -78,15 +79,8 @@ pub fn solar_position(pos: &GeoPosition, t: DateTime<Utc>) -> SolarPosition {
     }
 }
 
-fn unit_vector(elevation_deg: f64, azimuth_deg: f64) -> (f64, f64, f64) {
-    let e = elevation_deg.to_radians();
-    let a = azimuth_deg.to_radians();
-    (e.cos() * a.cos(), e.cos() * a.sin(), e.sin())
-}
-
 /// Kasten-Young air mass from solar elevation (dimensionless; large near
-/// the horizon, ~1.0 at zenith). Returns `f64::INFINITY`-like large value
-/// when the sun is below the horizon — callers must gate on elevation > 0.
+/// the horizon, ~1.0 at zenith). Callers must gate on elevation > 0.
 fn air_mass(elevation_deg: f64) -> f64 {
     1.0 / (elevation_deg.to_radians().sin() + 0.50572 * (6.07995 + elevation_deg).powf(-1.6364))
 }
@@ -97,116 +91,87 @@ fn diffuse_fraction(elevation_deg: f64) -> f64 {
     0.271 - 0.294 * (-0.036 * zenith_deg).exp()
 }
 
-/// Clear-sky irradiance model, run once per plane (horizontal or panel):
-/// direct-beam transmittance projected through the incidence-angle cosine,
-/// plus an isotropic-on-zenith diffuse term. Returns 0.0 when the sun is at
-/// or below the horizon, or when the incidence angle exceeds 90° for the
-/// direct term (diffuse still applies).
-fn clear_sky_irradiance_w_m2(
-    sun: &SolarPosition,
-    plane_elevation_deg: f64,
-    plane_azimuth_deg: f64,
-) -> f64 {
+/// Clear-sky irradiance at one sun position: direct normal (`dni`), diffuse horizontal (`dhi`) and their
+/// global horizontal sum (`ghi`). All 0 with the sun at or below the horizon.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ClearSky {
+    pub dni_w_m2: f64,
+    pub dhi_w_m2: f64,
+    pub ghi_w_m2: f64,
+}
+
+/// The clear-sky model: direct-beam transmittance `exp(−0.21 · air mass)` of the solar constant, plus an
+/// isotropic-on-zenith diffuse term.
+pub fn clear_sky(sun: &SolarPosition) -> ClearSky {
     if sun.elevation_deg <= 0.0 {
-        return 0.0;
+        return ClearSky {
+            dni_w_m2: 0.0,
+            dhi_w_m2: 0.0,
+            ghi_w_m2: 0.0,
+        };
     }
     const I0_W_M2: f64 = 1361.0; // extraterrestrial solar constant
     const K: f64 = 0.21; // atmospheric attenuation coefficient
-
-    let sun_vec = unit_vector(sun.elevation_deg, sun.azimuth_deg);
-    let plane_vec = unit_vector(plane_elevation_deg, plane_azimuth_deg);
-    let incidence_cos = sun_vec.0 * plane_vec.0 + sun_vec.1 * plane_vec.1 + sun_vec.2 * plane_vec.2;
-
-    let am = air_mass(sun.elevation_deg);
-    let kn = (-K * am).exp();
-    let kd = diffuse_fraction(sun.elevation_deg);
-
-    let direct = if incidence_cos > 0.0 {
-        I0_W_M2 * kn * incidence_cos
-    } else {
-        0.0
-    };
-    let diffuse = I0_W_M2 * kd * sun.elevation_deg.to_radians().sin();
-    direct + diffuse
+    let sin_elev = sun.elevation_deg.to_radians().sin();
+    let dni_w_m2 = I0_W_M2 * (-K * air_mass(sun.elevation_deg)).exp();
+    let dhi_w_m2 = I0_W_M2 * diffuse_fraction(sun.elevation_deg) * sin_elev;
+    ClearSky {
+        dni_w_m2,
+        dhi_w_m2,
+        ghi_w_m2: dni_w_m2 * sin_elev + dhi_w_m2,
+    }
 }
 
-/// Clear-sky Global Horizontal Irradiance for a sun position (horizontal plane: normal points straight up).
-fn clear_sky_ghi_for(sun: &SolarPosition) -> f64 {
-    clear_sky_irradiance_w_m2(sun, 90.0, 0.0)
-}
-
-/// Clear-sky Global Horizontal Irradiance at `pos` and `t`: the reference a supplier's GHI is divided by to
-/// get the clear-sky index (`poa_irradiance_w_m2`, `far_pv`).
+/// Clear-sky Global Horizontal Irradiance at `pos` and `t`.
 pub fn clear_sky_ghi_w_m2(pos: &GeoPosition, t: DateTime<Utc>) -> f64 {
-    clear_sky_ghi_for(&solar_position(pos, t))
+    clear_sky(&solar_position(pos, t)).ghi_w_m2
 }
 
-/// Panel-normal orientation as (elevation, azimuth) of its normal vector,
-/// matching the convention used throughout the design doc: a flat/horizontal
-/// panel has a normal pointing straight up (elevation 90°); tilt reduces it.
-fn panel_normal(panel: &PvArrayGeometry) -> (f64, f64) {
-    (90.0 - panel.tilt_deg, panel.azimuth_deg)
+/// One point of an hour: the sun and the clear-sky direct normal irradiance there.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HourPoint {
+    pub sun: SolarPosition,
+    pub dni_w_m2: f64,
 }
 
-/// Transpose a supplier's Global Horizontal Irradiance forecast onto the
-/// panel's actual tilted plane via the clear-sky-index method: run the
-/// clear-sky model for both horizontal and panel planes at the same instant,
-/// take the forecast-to-clear-sky ratio on the horizontal plane, and apply
-/// that ratio to the panel-plane clear-sky value.
-pub fn poa_irradiance_w_m2(ghi_w_m2: f64, sun: &SolarPosition, panel: &PvArrayGeometry) -> f64 {
-    if sun.elevation_deg <= 0.0 {
-        return 0.0;
+/// An hour of clear sky, sampled at the middles of `points` equal steps of `[hour_start, +1 h)`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HourClearSky {
+    pub points: Vec<HourPoint>,
+    /// The hour's mean clear-sky GHI: what a supplier's hour-mean GHI is divided by for the clear-sky index.
+    pub mean_ghi_w_m2: f64,
+    /// The hour's mean clear-sky direct light on the horizontal.
+    pub mean_direct_horizontal_w_m2: f64,
+}
+
+/// The one rule for "the clear sky of an hour": the mean over evenly spaced points at the middles of
+/// their steps. The hour model and the far series both use it.
+pub fn hour_clear_sky(pos: &GeoPosition, hour_start: DateTime<Utc>, points: u32) -> HourClearSky {
+    let step_s = 3600.0 / f64::from(points);
+    let mut out = HourClearSky {
+        points: Vec::with_capacity(points as usize),
+        mean_ghi_w_m2: 0.0,
+        mean_direct_horizontal_w_m2: 0.0,
+    };
+    for i in 0..points {
+        let offset_ms = ((f64::from(i) + 0.5) * step_s * 1000.0) as i64;
+        let sun = solar_position(pos, hour_start + chrono::Duration::milliseconds(offset_ms));
+        let cs = clear_sky(&sun);
+        out.mean_ghi_w_m2 += cs.ghi_w_m2;
+        out.mean_direct_horizontal_w_m2 +=
+            cs.dni_w_m2 * sun.elevation_deg.to_radians().sin().max(0.0);
+        out.points.push(HourPoint {
+            sun,
+            dni_w_m2: cs.dni_w_m2,
+        });
     }
-    let ghi_clearsky = clear_sky_ghi_for(sun);
-    if ghi_clearsky <= 0.0 {
-        return 0.0;
-    }
-    let (panel_elev, panel_az) = panel_normal(panel);
-    let poa_clearsky = clear_sky_irradiance_w_m2(sun, panel_elev, panel_az);
-    let clear_sky_index = (ghi_w_m2 / ghi_clearsky).clamp(0.0, 1.5);
-    (clear_sky_index * poa_clearsky).max(0.0)
+    out.mean_ghi_w_m2 /= f64::from(points);
+    out.mean_direct_horizontal_w_m2 /= f64::from(points);
+    out
 }
 
-/// NOCT (Nominal Operating Cell Temperature) model: estimates PV cell
-/// temperature from ambient air temperature and plane-of-array irradiance.
-pub fn cell_temperature_c(air_temp_c: f64, poa_w_m2: f64, noct_c: f64) -> f64 {
-    air_temp_c + (noct_c - 20.0) / 800.0 * poa_w_m2
-}
-
-/// Compose the full weather-sourced PV forecast for one sample: transposition
-/// → DC power → cell-temperature derate → performance ratio → AC clamp →
-/// snow-cover override (applied last, per the design doc).
-pub fn forecast_ac_kw(
-    params: &PvForecastParams,
-    sample: &WeatherForecastSample,
-    t: DateTime<Utc>,
-    snow_state: PvSnowState,
-) -> f64 {
-    let sun = solar_position(&params.geometry.location, t);
-    let poa = poa_irradiance_w_m2(sample.ghi_w_m2, &sun, &params.geometry);
-
-    let dc_kw = (poa / 1000.0) * params.rated_kwp;
-
-    let cell_temp = cell_temperature_c(sample.temperature_c, poa, params.noct_c);
-    let temp_derate = 1.0 + params.temp_coeff_pct_per_c / 100.0 * (cell_temp - 25.0);
-    let derated_kw = (dc_kw * temp_derate.max(0.0)).max(0.0);
-
-    let ac_kw = derated_kw * params.performance_ratio;
-    let clamped_kw = params
-        .ac_limit_kw
-        .map(|limit| ac_kw.min(limit))
-        .unwrap_or(ac_kw);
-
-    if snow_state.covered {
-        clamped_kw * params.snow.covered_output_fraction
-    } else {
-        clamped_kw
-    }
-}
-
-/// One hour of the weather-sourced PV forecast — `forecast_ac_kw`'s output
-/// plus the snow-cover flag that produced it, tied to the forecast sample's
-/// own timestamp.
+/// One hour of the weather-sourced PV forecast — `pv_model::hour_ac_kw`'s mean over the hour starting at
+/// `valid_at`, plus the snow-cover flag that produced it.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, TS)]
 pub struct WeatherPvForecastSlot {
     pub valid_at: DateTime<Utc>,
@@ -244,14 +209,9 @@ pub fn weather_pv_forecast_series(
         .zip(snow_states)
         .map(|(sample, snow_state)| WeatherPvForecastSlot {
             valid_at: sample.valid_at,
-            forecast_ac_kw: forecast_ac_kw(params, sample, sample.valid_at, snow_state),
+            forecast_ac_kw: hour_ac_kw(params, &forecast.location, sample, snow_state),
             snow_covered: snow_state.covered,
-            snow_free_ac_kw: forecast_ac_kw(
-                params,
-                sample,
-                sample.valid_at,
-                PvSnowState::default(),
-            ),
+            snow_free_ac_kw: hour_ac_kw(params, &forecast.location, sample, PvSnowState::default()),
             snow_possible: sample.temperature_c < params.snow.clear_threshold_c,
         })
         .collect()
@@ -365,7 +325,7 @@ pub fn natural_irradiance_at(ts: DateTime<Utc>) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pv_params::PvSnowParams;
+    use crate::weather::WeatherForecastSample;
     use chrono::TimeZone;
 
     // Hometown, the site used throughout the design doc.
@@ -373,22 +333,6 @@ mod tests {
         latitude_deg: 46.9480,
         longitude_deg: 7.4474,
     };
-
-    fn south_facing_tilted() -> PvArrayGeometry {
-        PvArrayGeometry {
-            location: HOMETOWN,
-            tilt_deg: 30.0,
-            azimuth_deg: 180.0, // south
-        }
-    }
-
-    fn horizontal() -> PvArrayGeometry {
-        PvArrayGeometry {
-            location: HOMETOWN,
-            tilt_deg: 0.0,
-            azimuth_deg: 0.0,
-        }
-    }
 
     #[test]
     fn solar_position_summer_solstice_noon_elevation_near_expected() {
@@ -422,70 +366,39 @@ mod tests {
         assert!(pos.elevation_deg < 0.0);
     }
 
-    #[test]
-    fn tilted_south_panel_exceeds_horizontal_near_solstice_noon() {
-        let t = Utc.with_ymd_and_hms(2026, 6, 21, 11, 41, 0).unwrap();
-        let sun = solar_position(&HOMETOWN, t);
-        let tilted = poa_irradiance_w_m2(600.0, &sun, &south_facing_tilted());
-        let flat = poa_irradiance_w_m2(600.0, &sun, &horizontal());
-        assert!(
-            tilted > flat,
-            "tilted={tilted} should exceed flat={flat} near solstice noon"
-        );
-    }
-
-    #[test]
-    fn panel_facing_away_from_sun_gets_only_diffuse() {
-        // Sun roughly south at midday; a panel with normal pointing straight
-        // down toward the sun's *anti*-direction (north-facing, steep tilt)
-        // should have an incidence angle > 90° and therefore zero direct term
-        // — but poa_irradiance_w_m2 (via the clear-sky-index) can't isolate
-        // the direct component in isolation, so assert on the lower-level
-        // clear_sky_irradiance_w_m2 building block instead.
-        let t = Utc.with_ymd_and_hms(2026, 6, 21, 11, 41, 0).unwrap();
-        let sun = solar_position(&HOMETOWN, t);
-        let north_facing_steep = PvArrayGeometry {
-            location: HOMETOWN,
-            tilt_deg: 90.0,
-            azimuth_deg: 0.0, // north
-        };
-        let (elev, az) = panel_normal(&north_facing_steep);
-        let sun_vec = unit_vector(sun.elevation_deg, sun.azimuth_deg);
-        let panel_vec = unit_vector(elev, az);
-        let incidence_cos =
-            sun_vec.0 * panel_vec.0 + sun_vec.1 * panel_vec.1 + sun_vec.2 * panel_vec.2;
-        assert!(incidence_cos < 0.0, "expected incidence angle > 90°");
-    }
-
-    #[test]
-    fn poa_irradiance_zero_at_night() {
-        let t = Utc.with_ymd_and_hms(2026, 6, 21, 23, 0, 0).unwrap();
-        let sun = solar_position(&HOMETOWN, t);
-        assert_eq!(poa_irradiance_w_m2(0.0, &sun, &south_facing_tilted()), 0.0);
-    }
-
-    #[test]
-    fn cell_temperature_equals_air_temp_at_zero_irradiance() {
-        assert_eq!(cell_temperature_c(10.0, 0.0, 45.0), 10.0);
-    }
-
-    #[test]
-    fn cell_temperature_equals_noct_at_noct_reference_conditions() {
-        // NOCT is defined at 800 W/m² POA, 20°C air temperature.
-        let t = cell_temperature_c(20.0, 800.0, 45.0);
-        assert!((t - 45.0).abs() < 1e-9);
-    }
-
+    /// A south roof built the way a profile builds it, every model constant at its default.
     fn default_forecast_params() -> crate::pv_params::PvForecastParams {
-        crate::pv_params::PvForecastParams {
-            rated_kwp: 10.0,
-            geometry: south_facing_tilted(),
-            performance_ratio: 0.87,
-            temp_coeff_pct_per_c: -0.35,
-            noct_c: 45.0,
-            ac_limit_kw: None,
-            snow: PvSnowParams::default(),
-        }
+        crate::pv_profile::WeatherPvConfig::from_yaml(
+            "tilt_deg: 30.0\nazimuth_deg: 180.0\nrated_kwp: 10.0\n",
+        )
+        .unwrap()
+        .to_params()
+    }
+
+    #[test]
+    fn clear_sky_ghi_is_the_direct_beam_on_the_horizontal_plus_the_diffuse() {
+        let sun = solar_position(
+            &HOMETOWN,
+            Utc.with_ymd_and_hms(2026, 6, 21, 11, 41, 0).unwrap(),
+        );
+        let cs = clear_sky(&sun);
+        let sin = sun.elevation_deg.to_radians().sin();
+        assert!((cs.ghi_w_m2 - (cs.dni_w_m2 * sin + cs.dhi_w_m2)).abs() < 1e-9);
+        assert!(cs.ghi_w_m2 > 800.0, "{}", cs.ghi_w_m2);
+        let night = clear_sky(&solar_position(
+            &HOMETOWN,
+            Utc.with_ymd_and_hms(2026, 6, 21, 23, 0, 0).unwrap(),
+        ));
+        assert_eq!(night.ghi_w_m2, 0.0);
+    }
+
+    #[test]
+    fn hour_clear_sky_averages_points_at_the_middles_of_equal_steps() {
+        let start = Utc.with_ymd_and_hms(2026, 6, 21, 8, 0, 0).unwrap();
+        let hour = hour_clear_sky(&HOMETOWN, start, 2);
+        assert_eq!(hour.points.len(), 2);
+        let at = |min: i64| clear_sky_ghi_w_m2(&HOMETOWN, start + chrono::Duration::minutes(min));
+        assert!((hour.mean_ghi_w_m2 - (at(15) + at(45)) / 2.0).abs() < 1e-9);
     }
 
     fn sample_at(
@@ -504,67 +417,6 @@ mod tests {
             sky_condition: None,
             irradiance_variability: None,
         }
-    }
-
-    #[test]
-    fn forecast_ac_kw_zero_at_night() {
-        let t = Utc.with_ymd_and_hms(2026, 6, 21, 23, 0, 0).unwrap();
-        let s = sample_at(0.0, 15.0, t);
-        let kw = forecast_ac_kw(&default_forecast_params(), &s, t, PvSnowState::default());
-        assert_eq!(kw, 0.0);
-    }
-
-    #[test]
-    fn forecast_ac_kw_non_decreasing_in_ghi() {
-        let t = Utc.with_ymd_and_hms(2026, 6, 21, 11, 41, 0).unwrap();
-        let params = default_forecast_params();
-        let low = forecast_ac_kw(
-            &params,
-            &sample_at(200.0, 20.0, t),
-            t,
-            PvSnowState::default(),
-        );
-        let high = forecast_ac_kw(
-            &params,
-            &sample_at(800.0, 20.0, t),
-            t,
-            PvSnowState::default(),
-        );
-        assert!(high >= low, "high={high} should be >= low={low}");
-    }
-
-    #[test]
-    fn forecast_ac_kw_clamps_to_ac_limit() {
-        let t = Utc.with_ymd_and_hms(2026, 6, 21, 11, 41, 0).unwrap();
-        let mut params = default_forecast_params();
-        params.ac_limit_kw = Some(1.0);
-        let s = sample_at(900.0, 20.0, t);
-        let kw = forecast_ac_kw(&params, &s, t, PvSnowState::default());
-        assert!(kw <= 1.0 + 1e-9);
-    }
-
-    #[test]
-    fn forecast_ac_kw_performance_ratio_is_linear_multiplier() {
-        let t = Utc.with_ymd_and_hms(2026, 6, 21, 11, 41, 0).unwrap();
-        let mut params = default_forecast_params();
-        params.performance_ratio = 0.80;
-        let s = sample_at(500.0, 20.0, t);
-        let full = forecast_ac_kw(&params, &s, t, PvSnowState::default());
-        params.performance_ratio = 0.40;
-        let half = forecast_ac_kw(&params, &s, t, PvSnowState::default());
-        assert!((full - 2.0 * half).abs() < 1e-9, "full={full} half={half}");
-    }
-
-    #[test]
-    fn forecast_ac_kw_snow_covered_overrides_high_irradiance() {
-        let t = Utc.with_ymd_and_hms(2026, 6, 21, 11, 41, 0).unwrap();
-        let params = default_forecast_params();
-        let s = sample_at(900.0, 20.0, t);
-        let covered = PvSnowState { covered: true };
-        let kw = forecast_ac_kw(&params, &s, t, covered);
-        let uncovered_kw = forecast_ac_kw(&params, &s, t, PvSnowState::default());
-        assert!(kw < uncovered_kw);
-        assert!((kw - uncovered_kw * params.snow.covered_output_fraction).abs() < 1e-9);
     }
 
     // ── weather_pv_forecast_series ───────────────────────────────────────────
@@ -619,15 +471,40 @@ mod tests {
     }
 
     #[test]
-    fn weather_pv_forecast_series_kw_matches_direct_forecast_ac_kw_call() {
+    fn weather_pv_forecast_series_kw_matches_the_hour_model_at_the_forecast_location() {
         let params = default_forecast_params();
         let t0 = Utc.with_ymd_and_hms(2026, 6, 21, 11, 0, 0).unwrap();
         let samples = vec![sample_at(500.0, 20.0, t0)];
         let forecast = make_forecast(samples.clone());
 
         let series = weather_pv_forecast_series(&params, &forecast, PvSnowState::default());
-        let direct = forecast_ac_kw(&params, &samples[0], t0, PvSnowState::default());
+        let direct = crate::pv_model::hour_ac_kw(
+            &params,
+            &forecast.location,
+            &samples[0],
+            PvSnowState::default(),
+        );
         assert!((series[0].forecast_ac_kw - direct).abs() < 1e-9);
+    }
+
+    #[test]
+    fn weather_pv_forecast_series_places_the_sun_at_the_forecasts_location() {
+        // The same morning hour 30 deg further east has the sun higher: the series must follow the
+        // forecast's location, as the array parameters carry none.
+        let params = default_forecast_params();
+        let t0 = Utc.with_ymd_and_hms(2026, 6, 21, 5, 0, 0).unwrap();
+        let here = make_forecast(vec![sample_at(300.0, 15.0, t0)]);
+        let east = WeatherForecast {
+            location: GeoPosition {
+                longitude_deg: HOMETOWN.longitude_deg + 30.0,
+                ..HOMETOWN
+            },
+            ..here.clone()
+        };
+        let kw = |f: &WeatherForecast| {
+            weather_pv_forecast_series(&params, f, PvSnowState::default())[0].forecast_ac_kw
+        };
+        assert!(kw(&east) != kw(&here), "{} vs {}", kw(&east), kw(&here));
     }
 
     #[test]

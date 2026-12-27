@@ -3,6 +3,7 @@ import { useWeather } from "../api/hooks";
 import { WeatherRawPanel } from "../components/weather/WeatherRawPanel";
 import { WeatherDerivedPanel } from "../components/weather/WeatherDerivedPanel";
 import { ForecastSourcePanel } from "../components/weather/ForecastSourcePanel";
+import { LocationGuardAlert, PvModelPanel } from "../components/weather/PvModelPanel";
 
 export function WeatherPage() {
   const { data, isLoading } = useWeather();
@@ -44,6 +45,10 @@ export function WeatherPage() {
             </Alert>
           )}
           <WeatherRawPanel forecast={data.raw} />
+          {data.location_guard && <LocationGuardAlert guard={data.location_guard} />}
+          {Object.entries(data.pv_model).map(
+            ([assetId, card]) => card && <PvModelPanel key={assetId} assetId={assetId} card={card} />,
+          )}
           {Object.keys(data.derived).length > 0 ? (
             Object.entries(data.derived).map(([assetId, slots]) => (
               <WeatherDerivedPanel

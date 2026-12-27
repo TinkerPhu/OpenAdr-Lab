@@ -4,78 +4,250 @@
 //! profile's PV arrays with their forecast parameters and measurement switch. Reads: YAML text handed in.
 //! Must never: open a file, or interpret anything of the profile besides its PV assets.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
-use crate::pv_params::{PvArrayGeometry, PvForecastParams, PvSnowParams};
-use crate::weather::GeoPosition;
+use crate::pv_params::{
+    DirectShareBySky, HorizonBand, NearObstacles, PvArrayGeometry, PvForecastParams, PvHorizon,
+    PvModelConstants, PvSnowParams, HORIZON_BANDS,
+};
 
-fn default_performance_ratio() -> f64 {
-    0.87
-}
-fn default_temp_coeff_pct_per_c() -> f64 {
-    -0.35
-}
-fn default_noct_c() -> f64 {
-    45.0
-}
-fn default_snowfall_trigger_cm() -> f64 {
-    0.2
-}
-fn default_clear_threshold_c() -> f64 {
-    1.5
-}
+// Defaults of the model constants: ven-1's fit at the lab site (experiments/pv_fit/model_a.py,
+// 2026-12-27, VEN/profiles/ven-1.yaml). For an array that was never fitted they are an assumption, not a
+// measurement; the Weather page marks every constant taken from here.
+const DEFAULT_PERFORMANCE_RATIO: f64 = 0.7384;
+const DEFAULT_TEMP_COEFF_PCT_PER_C: f64 = -0.2801;
+const DEFAULT_SKY_DIFFUSE_FACTOR: f64 = 0.7911;
+const DEFAULT_ALBEDO: f64 = 0.2;
+const DEFAULT_KT_MID: f64 = 0.4173;
+const DEFAULT_KT_WIDTH: f64 = 0.0719;
+const DEFAULT_DIRECT_SHARE: DirectShareBySky = DirectShareBySky {
+    clear: 1.0,
+    mostly_clear: 0.9274,
+    partly_cloudy: 0.6805,
+    overcast: 0.109,
+    rain: 0.0,
+    other: 0.0769,
+};
+const DEFAULT_SNOWFALL_TRIGGER_CM: f64 = 0.2;
+const DEFAULT_CLEAR_THRESHOLD_C: f64 = 1.5;
 
-/// YAML config for the weather-sourced PV forecast (`solar::forecast_ac_kw` / `weather_pv_forecast_series`).
-/// Geometry/rating fields are required (no sensible universal default for a specific site); tuning fields
-/// default to typical residential values.
+/// YAML config for the weather-sourced PV forecast (`pv_model::hour_ac_kw` via
+/// `solar::weather_pv_forecast_series`): the `weather:` block of a `type: pv` asset. Orientation and
+/// rating are required; every model constant has a default (`defaulted_fields` names the ones taken).
+/// Unknown fields are refused, so a retired one (`noct_c`, `latitude_deg`) fails loading by name. The
+/// site position is not here: the sun is placed at the forecast's own location.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct WeatherPvConfig {
-    pub latitude_deg: f64,
-    pub longitude_deg: f64,
     /// 0° = horizontal, 90° = vertical wall.
     pub tilt_deg: f64,
     /// Compass bearing the panel faces: 0°=N, 90°=E, 180°=S, 270°=W.
     pub azimuth_deg: f64,
     /// DC nameplate rating at STC (1000 W/m², 25°C cell temp).
     pub rated_kwp: f64,
-    #[serde(default = "default_performance_ratio")]
-    pub performance_ratio: f64,
-    #[serde(default = "default_temp_coeff_pct_per_c")]
-    pub temp_coeff_pct_per_c: f64,
-    #[serde(default = "default_noct_c")]
-    pub noct_c: f64,
+    pub performance_ratio: Option<f64>,
+    pub temp_coeff_pct_per_c: Option<f64>,
     #[serde(default)]
     pub ac_limit_kw: Option<f64>,
-    #[serde(default = "default_snowfall_trigger_cm")]
-    pub snowfall_trigger_cm: f64,
-    #[serde(default = "default_clear_threshold_c")]
-    pub clear_threshold_c: f64,
+    pub snowfall_trigger_cm: Option<f64>,
+    pub clear_threshold_c: Option<f64>,
     #[serde(default)]
     pub covered_output_fraction: f64,
+    pub sky_diffuse_factor: Option<f64>,
+    pub albedo: Option<f64>,
+    pub kt_mid: Option<f64>,
+    pub kt_width: Option<f64>,
+    #[serde(default)]
+    pub direct_share: DirectShareConfig,
+    /// `None`: a flat horizon. Boxed: 72 bands make it larger than everything else in a profile entry.
+    #[serde(default)]
+    pub horizon: Option<Box<HorizonConfig>>,
+}
+
+/// The `direct_share:` block, each sky condition optional.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectShareConfig {
+    pub clear: Option<f64>,
+    pub mostly_clear: Option<f64>,
+    pub partly_cloudy: Option<f64>,
+    pub overcast: Option<f64>,
+    pub rain: Option<f64>,
+    pub other: Option<f64>,
+}
+
+/// The `horizon:` block: 72 lowest and 72 highest obstacle elevations (5° bands from north), and an
+/// optional near-obstacle sector. Checked when read.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(try_from = "HorizonYaml")]
+pub struct HorizonConfig(pub PvHorizon);
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HorizonYaml {
+    low_deg: Vec<f64>,
+    high_deg: Vec<f64>,
+    #[serde(default)]
+    near_obstacles: Option<NearObstaclesYaml>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NearObstaclesYaml {
+    from_azimuth_deg: f64,
+    to_azimuth_deg: f64,
+    transmittance_summer: f64,
+    transmittance_winter: f64,
+}
+
+impl TryFrom<HorizonYaml> for HorizonConfig {
+    type Error = String;
+
+    fn try_from(y: HorizonYaml) -> Result<Self, String> {
+        if y.low_deg.len() != HORIZON_BANDS || y.high_deg.len() != HORIZON_BANDS {
+            return Err(format!(
+                "horizon: low_deg and high_deg need {HORIZON_BANDS} values each (5° bands from north), got {} and {}",
+                y.low_deg.len(),
+                y.high_deg.len()
+            ));
+        }
+        let mut bands = [HorizonBand {
+            low_deg: 0.0,
+            high_deg: 0.0,
+        }; HORIZON_BANDS];
+        for (i, band) in bands.iter_mut().enumerate() {
+            let (low_deg, high_deg) = (y.low_deg[i], y.high_deg[i]);
+            if low_deg > high_deg {
+                return Err(format!(
+                    "horizon: band {i} ({}°) has low_deg {low_deg} above high_deg {high_deg}",
+                    i * 5
+                ));
+            }
+            *band = HorizonBand { low_deg, high_deg };
+        }
+        let near_obstacles = match y.near_obstacles {
+            None => None,
+            Some(n) => {
+                for (name, t) in [
+                    ("transmittance_summer", n.transmittance_summer),
+                    ("transmittance_winter", n.transmittance_winter),
+                ] {
+                    if !(0.0..=1.0).contains(&t) {
+                        return Err(format!(
+                            "horizon: near_obstacles.{name} {t} is not in 0..=1"
+                        ));
+                    }
+                }
+                Some(NearObstacles {
+                    from_azimuth_deg: n.from_azimuth_deg,
+                    to_azimuth_deg: n.to_azimuth_deg,
+                    transmittance_summer: n.transmittance_summer,
+                    transmittance_winter: n.transmittance_winter,
+                })
+            }
+        };
+        Ok(HorizonConfig(PvHorizon {
+            bands,
+            near_obstacles,
+        }))
+    }
+}
+
+/// What the Weather page shows of one array's PV model: the model version, every constant in force,
+/// and which of them are defaults (by their YAML names).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+pub struct PvModelCard {
+    pub model_version: String,
+    pub params: PvForecastParams,
+    pub defaulted: Vec<String>,
 }
 
 impl WeatherPvConfig {
+    pub fn model_card(&self) -> PvModelCard {
+        PvModelCard {
+            model_version: crate::pv_model::MODEL_VERSION.to_string(),
+            params: self.to_params(),
+            defaulted: self
+                .defaulted_fields()
+                .into_iter()
+                .map(String::from)
+                .collect(),
+        }
+    }
+
+    /// Parses one `weather:` block (its YAML text), e.g. for a test that builds an array the way a
+    /// profile does.
+    pub fn from_yaml(yaml: &str) -> Result<Self, String> {
+        serde_yaml::from_str(yaml).map_err(|e| format!("weather block: {e}"))
+    }
+
     pub fn to_params(&self) -> PvForecastParams {
+        let d = &self.direct_share;
         PvForecastParams {
             rated_kwp: self.rated_kwp,
             geometry: PvArrayGeometry {
-                location: GeoPosition {
-                    latitude_deg: self.latitude_deg,
-                    longitude_deg: self.longitude_deg,
-                },
                 tilt_deg: self.tilt_deg,
                 azimuth_deg: self.azimuth_deg,
             },
-            performance_ratio: self.performance_ratio,
-            temp_coeff_pct_per_c: self.temp_coeff_pct_per_c,
-            noct_c: self.noct_c,
+            performance_ratio: self.performance_ratio.unwrap_or(DEFAULT_PERFORMANCE_RATIO),
+            temp_coeff_pct_per_c: self
+                .temp_coeff_pct_per_c
+                .unwrap_or(DEFAULT_TEMP_COEFF_PCT_PER_C),
             ac_limit_kw: self.ac_limit_kw,
             snow: PvSnowParams {
-                snowfall_trigger_cm: self.snowfall_trigger_cm,
-                clear_threshold_c: self.clear_threshold_c,
+                snowfall_trigger_cm: self
+                    .snowfall_trigger_cm
+                    .unwrap_or(DEFAULT_SNOWFALL_TRIGGER_CM),
+                clear_threshold_c: self.clear_threshold_c.unwrap_or(DEFAULT_CLEAR_THRESHOLD_C),
                 covered_output_fraction: self.covered_output_fraction,
             },
+            model: PvModelConstants {
+                sky_diffuse_factor: self
+                    .sky_diffuse_factor
+                    .unwrap_or(DEFAULT_SKY_DIFFUSE_FACTOR),
+                albedo: self.albedo.unwrap_or(DEFAULT_ALBEDO),
+                kt_mid: self.kt_mid.unwrap_or(DEFAULT_KT_MID),
+                kt_width: self.kt_width.unwrap_or(DEFAULT_KT_WIDTH),
+                direct_share: DirectShareBySky {
+                    clear: d.clear.unwrap_or(DEFAULT_DIRECT_SHARE.clear),
+                    mostly_clear: d.mostly_clear.unwrap_or(DEFAULT_DIRECT_SHARE.mostly_clear),
+                    partly_cloudy: d
+                        .partly_cloudy
+                        .unwrap_or(DEFAULT_DIRECT_SHARE.partly_cloudy),
+                    overcast: d.overcast.unwrap_or(DEFAULT_DIRECT_SHARE.overcast),
+                    rain: d.rain.unwrap_or(DEFAULT_DIRECT_SHARE.rain),
+                    other: d.other.unwrap_or(DEFAULT_DIRECT_SHARE.other),
+                },
+            },
+            horizon: self.horizon.as_ref().map(|h| h.0),
         }
+    }
+
+    /// The model constants this block leaves to their defaults, by their YAML names (shown on the
+    /// Weather page next to the values).
+    pub fn defaulted_fields(&self) -> Vec<&'static str> {
+        let d = &self.direct_share;
+        [
+            ("performance_ratio", self.performance_ratio.is_none()),
+            ("temp_coeff_pct_per_c", self.temp_coeff_pct_per_c.is_none()),
+            ("snowfall_trigger_cm", self.snowfall_trigger_cm.is_none()),
+            ("clear_threshold_c", self.clear_threshold_c.is_none()),
+            ("sky_diffuse_factor", self.sky_diffuse_factor.is_none()),
+            ("albedo", self.albedo.is_none()),
+            ("kt_mid", self.kt_mid.is_none()),
+            ("kt_width", self.kt_width.is_none()),
+            ("direct_share.clear", d.clear.is_none()),
+            ("direct_share.mostly_clear", d.mostly_clear.is_none()),
+            ("direct_share.partly_cloudy", d.partly_cloudy.is_none()),
+            ("direct_share.overcast", d.overcast.is_none()),
+            ("direct_share.rain", d.rain.is_none()),
+            ("direct_share.other", d.other.is_none()),
+            ("horizon", self.horizon.is_none()),
+        ]
+        .into_iter()
+        .filter_map(|(name, defaulted)| defaulted.then_some(name))
+        .collect()
     }
 }
 
@@ -157,8 +329,6 @@ mod tests {
     use super::*;
 
     const WEATHER: &str = "    weather:
-      latitude_deg: 46.9480
-      longitude_deg: 7.4474
       tilt_deg: 22.0
       azimuth_deg: 267.0
       rated_kwp: 14.4
@@ -196,9 +366,9 @@ mod tests {
 
     #[test]
     fn pv_arrays_from_yaml_names_an_incomplete_weather_block() {
-        let yaml = "assets:\n  - type: pv\n    id: pv\n    weather:\n      latitude_deg: 47.0\n";
+        let yaml = "assets:\n  - type: pv\n    id: pv\n    weather:\n      tilt_deg: 22.0\n";
         let err = pv_arrays_from_yaml(yaml).unwrap_err();
-        assert!(err.contains("longitude_deg"), "{err}");
+        assert!(err.contains("azimuth_deg"), "{err}");
     }
 
     #[test]
@@ -232,19 +402,84 @@ mod tests {
         assert!(base_load_measured_from_yaml("assets: [unclosed").is_err());
     }
 
+    const MINIMAL: &str = "tilt_deg: 30.0\nazimuth_deg: 180.0\nrated_kwp: 10.0\n";
+
+    /// 72 values, `v` everywhere, as a YAML flow list.
+    fn bands(v: f64) -> String {
+        format!("[{}]", vec![v.to_string(); HORIZON_BANDS].join(", "))
+    }
+
     #[test]
-    fn weather_pv_config_applies_defaults_for_the_tuning_fields() {
-        let cfg: WeatherPvConfig = serde_yaml::from_str(
-            "latitude_deg: 46.9480\nlongitude_deg: 7.4474\ntilt_deg: 30.0\nazimuth_deg: 180.0\nrated_kwp: 10.0\n",
-        )
-        .unwrap();
+    fn weather_pv_config_with_only_orientation_and_rating_takes_every_default() {
+        let cfg = WeatherPvConfig::from_yaml(MINIMAL).unwrap();
         let p = cfg.to_params();
-        assert_eq!(p.performance_ratio, 0.87);
-        assert_eq!(p.temp_coeff_pct_per_c, -0.35);
-        assert_eq!(p.noct_c, 45.0);
+        assert_eq!(p.performance_ratio, DEFAULT_PERFORMANCE_RATIO);
+        assert_eq!(p.temp_coeff_pct_per_c, DEFAULT_TEMP_COEFF_PCT_PER_C);
         assert_eq!(p.ac_limit_kw, None);
         assert_eq!(p.snow.snowfall_trigger_cm, 0.2);
         assert_eq!(p.snow.clear_threshold_c, 1.5);
         assert_eq!(p.snow.covered_output_fraction, 0.0);
+        assert_eq!(p.model.sky_diffuse_factor, DEFAULT_SKY_DIFFUSE_FACTOR);
+        assert_eq!(p.model.albedo, DEFAULT_ALBEDO);
+        assert_eq!(p.model.kt_mid, DEFAULT_KT_MID);
+        assert_eq!(p.model.kt_width, DEFAULT_KT_WIDTH);
+        assert_eq!(p.model.direct_share, DEFAULT_DIRECT_SHARE);
+        assert_eq!(p.horizon, None, "no horizon declared: a flat one");
+        let defaulted = cfg.defaulted_fields();
+        assert_eq!(defaulted.len(), 15, "{defaulted:?}");
+        assert!(defaulted.contains(&"horizon") && defaulted.contains(&"direct_share.rain"));
+    }
+
+    #[test]
+    fn weather_pv_config_reads_a_fitted_block_with_its_horizon() {
+        let yaml = format!(
+            "{MINIMAL}performance_ratio: 0.78\ntemp_coeff_pct_per_c: -0.4\nsnowfall_trigger_cm: 0.5\nclear_threshold_c: 2.0\nsky_diffuse_factor: 0.7\nalbedo: 0.25\nkt_mid: 0.45\nkt_width: 0.1\ndirect_share: {{clear: 1.0, mostly_clear: 0.9, partly_cloudy: 0.7, overcast: 0.2, rain: 0.05, other: 0.5}}\nhorizon:\n  low_deg: {}\n  high_deg: {}\n  near_obstacles: {{from_azimuth_deg: 60, to_azimuth_deg: 200, transmittance_summer: 0.36, transmittance_winter: 0.19}}\n",
+            bands(10.0),
+            bands(12.0)
+        );
+        let cfg = WeatherPvConfig::from_yaml(&yaml).unwrap();
+        let p = cfg.to_params();
+        assert_eq!(p.performance_ratio, 0.78);
+        assert_eq!(p.model.kt_mid, 0.45);
+        assert_eq!(p.model.direct_share.rain, 0.05);
+        let h = p.horizon.expect("declared");
+        assert_eq!(
+            h.bands[71],
+            HorizonBand {
+                low_deg: 10.0,
+                high_deg: 12.0
+            }
+        );
+        assert_eq!(h.near_obstacles.unwrap().transmittance_winter, 0.19);
+        assert!(
+            cfg.defaulted_fields().is_empty(),
+            "{:?}",
+            cfg.defaulted_fields()
+        );
+    }
+
+    #[test]
+    fn weather_pv_config_refuses_a_retired_field_by_name() {
+        for retired in ["noct_c: 45.0", "latitude_deg: 46.9", "longitude_deg: 7.4"] {
+            let err = WeatherPvConfig::from_yaml(&format!("{MINIMAL}{retired}\n")).unwrap_err();
+            let name = retired.split(':').next().unwrap();
+            assert!(err.contains(name), "{retired}: {err}");
+        }
+    }
+
+    #[test]
+    fn weather_pv_config_refuses_a_horizon_of_the_wrong_length_or_with_low_above_high() {
+        let short = format!("{MINIMAL}horizon:\n  low_deg: [1, 2]\n  high_deg: [1, 2]\n");
+        assert!(WeatherPvConfig::from_yaml(&short)
+            .unwrap_err()
+            .contains("72 values"));
+        let inverted = format!(
+            "{MINIMAL}horizon:\n  low_deg: {}\n  high_deg: {}\n",
+            bands(5.0),
+            bands(4.0)
+        );
+        assert!(WeatherPvConfig::from_yaml(&inverted)
+            .unwrap_err()
+            .contains("above high_deg"));
     }
 }

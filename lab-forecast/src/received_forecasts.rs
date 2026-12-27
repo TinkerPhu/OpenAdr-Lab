@@ -197,7 +197,7 @@ mod tests {
             PayloadMeta {
                 generated_at: generated,
                 valid_until: generated + chrono::Duration::minutes(90),
-                model_version: "pv-weather-1".into(),
+                model_version: "pv-weather-2".into(),
                 producer_id: "fc".into(),
                 confidence: 0.7,
             },
@@ -221,7 +221,7 @@ mod tests {
         r.apply(&pv_key("pv"), &pv_bytes(at(10, 0)), at(10, 1));
         let v = &views(&r, at(10, 20))["pv/pv"];
         assert_eq!(v.source, ForecastSourceKind::Forecaster);
-        assert_eq!(v.model_version.as_deref(), Some("pv-weather-1"));
+        assert_eq!(v.model_version.as_deref(), Some("pv-weather-2"));
         assert_eq!(v.age_s, Some(20 * 60));
         assert_eq!(v.valid_until, Some(at(11, 30)));
         assert_eq!(v.rejected_reason, None);

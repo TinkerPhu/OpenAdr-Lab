@@ -103,10 +103,27 @@ impl Profile {
         self.heuristics.to_config()
     }
 
+    /// Each PV array's model card (version, constants, defaulted names), by asset id: the arrays with a
+    /// `weather:` block, as `pv_weather_params`.
+    pub fn pv_model_cards(
+        &self,
+    ) -> std::collections::BTreeMap<String, lab_forecast::pv_profile::PvModelCard> {
+        self.assets
+            .iter()
+            .filter_map(|a| match a {
+                AssetProfile::Pv(pv) => {
+                    Some((pv.params.id.clone(), pv.weather.as_ref()?.model_card()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Which asset each external feed belongs to (`AssetFeedConfig`).
     pub fn asset_feeds(&self) -> crate::entities::asset_params::AssetFeedConfig {
         crate::entities::asset_params::AssetFeedConfig {
             pv_weather: self.pv_weather_params(),
+            pv_model_cards: self.pv_model_cards(),
             measured_pv: self.measured_pv_asset(),
             measured_base_load: self.measured_base_load_asset(),
         }

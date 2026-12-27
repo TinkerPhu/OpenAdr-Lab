@@ -12,8 +12,10 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::pv_model::LocationGuard;
+
 /// Major version 1 is what this crate reads and writes.
-pub const SCHEMA_VERSION: &str = "1.0.0";
+pub const SCHEMA_VERSION: &str = "1.1.0";
 /// Default freshness limit of a series: `valid_until - generated_at` (a setting of the producer).
 pub const DEFAULT_FRESHNESS_MINUTES: i64 = 90;
 
@@ -369,6 +371,10 @@ pub struct ForecastStatus {
     pub input_age_s: BTreeMap<String, Option<u64>>,
     /// Per PV array: whether the snow state is observed from a measurement.
     pub snow_state: BTreeMap<String, SnowState>,
+    /// How the latest weather forecast's location relates to the position the PV constants were fitted
+    /// at (`pv_model::location_guard`); `None` before the first forecast and from a 1.0 producer.
+    #[serde(default)]
+    pub location_guard: Option<LocationGuard>,
 }
 
 impl ForecastStatus {
@@ -381,6 +387,7 @@ impl ForecastStatus {
             state: ForecastState::Offline,
             input_age_s: BTreeMap::new(),
             snow_state: BTreeMap::new(),
+            location_guard: None,
         }
     }
 
@@ -408,7 +415,7 @@ mod tests {
         PayloadMeta {
             generated_at: t(10, 0),
             valid_until: t(11, 30),
-            model_version: "pv-weather-1".into(),
+            model_version: "pv-weather-2".into(),
             producer_id: "forecaster-a".into(),
             confidence: 0.8,
         }

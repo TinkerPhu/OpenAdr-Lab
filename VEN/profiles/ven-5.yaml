@@ -49,8 +49,6 @@ assets:
     # performance_ratio reuses ven-1's calibrated value since it's a site
     # electrical-loss factor, not size-dependent.
     weather:
-      latitude_deg: 46.9480
-      longitude_deg: 7.4474
       tilt_deg: 22.0
       azimuth_deg: 267.0
       rated_kwp: 9.0

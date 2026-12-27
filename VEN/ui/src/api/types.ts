@@ -127,6 +127,9 @@ import type { WeatherForecastSample } from "./generated/WeatherForecastSample";
 import type { WeatherPvForecastSlot } from "./generated/WeatherPvForecastSlot";
 import type { WeatherResponse } from "./generated/WeatherResponse";
 import type { WeatherStatus } from "./generated/WeatherStatus";
+import type { LocationGuard } from "./generated/LocationGuard";
+import type { PvForecastParams } from "./generated/PvForecastParams";
+import type { PvModelCard } from "./generated/PvModelCard";
 export type {
   ActivePenaltyRule,
   AlertWindow,
@@ -253,6 +256,9 @@ export type {
   WeatherPvForecastSlot,
   WeatherResponse,
   WeatherStatus,
+  LocationGuard,
+  PvForecastParams,
+  PvModelCard,
 };
 
 // ─── UI-side models derived from a wire type ──────────────────────────────────

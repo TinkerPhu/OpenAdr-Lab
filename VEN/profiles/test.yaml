@@ -16,15 +16,18 @@ assets:
   - type: pv
     id: pv
     rated_kw: 5.0
-    # Weather-sourced PV forecast (weather-forecast-plugin BDD scenarios). Site
-    # coordinates and rated_kwp match the "pv" asset above and the BDD test
-    # fixture's sample message location (Hometown, 46.9480/7.4474).
+    # Weather-sourced PV forecast (weather-forecast-plugin BDD scenarios). rated_kwp
+    # matches the "pv" asset above; the sun is placed at the forecast message's location.
+    # A low horizon with a near-obstacle sector, so the Weather page's model card has one
+    # to show; every other model constant is left to its default.
     weather:
-      latitude_deg: 46.9480
-      longitude_deg: 7.4474
       tilt_deg: 30.0
       azimuth_deg: 180.0
       rated_kwp: 5.0
+      horizon:
+        low_deg: [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]
+        high_deg: [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+        near_obstacles: {from_azimuth_deg: 60, to_azimuth_deg: 200, transmittance_summer: 0.4, transmittance_winter: 0.2}
     # Real-measurement MQTT feeds (real-measurement-mqtt BDD scenarios) — the
     # profile-level gate; the env-var/transport gate is set on the VEN-1 test
     # container in tests/docker-compose.test.yml.
