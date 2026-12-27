@@ -1,0 +1,6 @@
+# PV-fit experiment (licences: pvlib BSD-3, LightGBM MIT, SciPy/NumPy/pandas BSD-3)
+pvlib>=0.16,<0.17
+lightgbm>=4.7,<5
+scipy>=1.17,<2
+numpy>=2.4,<3
+pandas>=3.1,<4

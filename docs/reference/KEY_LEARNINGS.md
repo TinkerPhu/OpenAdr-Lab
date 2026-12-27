@@ -3957,3 +3957,28 @@ with a cold build, so it looked generous, until a lockfile update made the build
 limit and the suite went red with no test run, twice. A limit meant to catch a hung test must start
 when the tests start; the build gets a limit of its own (`ci/lanes.sh`: `suite_build_timeout_s`, then
 `suite_timeout_s`).
+
+## A feed can change under a fitted model; test the system without the feed first (PV fit, 2026-12-27)
+
+The fitted PV model over-forecast 2026 by about 230 W on average, which looked like panel ageing or
+soiling. It was the weather feed: for hours with the same sunshine minutes, SRF's irradiance rose
+about 26 % from around 2026-01, while the measured PV in those hours rose about 10 %. The test that
+settled it used no SRF at all: the clear-sky envelope (95th percentile of measured PV over the
+clear-sky plane-of-array irradiance, per month) stayed flat from 2025 to 2026. A model fitted to a
+feed is fitted to that feed's current product, so it trains on a rolling window (12 months beat all
+history and 6 months), not on everything ever stored.
+
+## An InfluxDB filter must name every tag of the series, or `keep()` merges two series (PV fit, 2026-12-27)
+
+The outside-temperature query filtered on node, quantity and signal; a second, sparse series with the
+same three tags but another source came along. After `keep(columns: ["_time", "_value"])` both tables
+land in one CSV with the same columns and the reader took the first value per hour, sometimes the
+wrong one. Filter on every identifying tag (here also `x_source` and `z_api`), and read the annotated
+CSV block by block: each table has its own header, and the column sets can differ.
+
+## A missing reading is an outage unless the source is known to stay silent (PV fit, 2026-12-27)
+
+The inverter reports nothing at night, so a missing hour was read as 0 W. On two bright days it
+stopped reporting at midday, and those hours counted as the model's worst errors. A bright hour
+(forecast GHI > 50 W/m2) with no reading at all is now an outage and is dropped; only dim hours count
+as 0.

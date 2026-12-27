@@ -17728,3 +17728,29 @@ span), tariff chart (look-ahead span, "announced for the next 48 hours" empty st
 file sizes and debt gate pass. The `@ui` scenario "The Fleet page lists the targeted tariff with its
 VEN" now also reads the planned-tariffs chart; the R-99 notes in `fleet_telemetry.feature` and
 `fleet_steps.py` name the new default window (the diagnosis probes 2880 min).
+
+## PV fit: the PV forecast learned from 2.5 years of SRF forecasts and inverter output (fix/pv-forecast-fit)
+
+**What:** `experiments/pv_fit/`, an offline experiment that fits a physical PV model to the SRF
+forecasts and the measured inverter output since 2024-06 and scores it against the live
+`pv-weather-1` model. `extract.sh` reads InfluxDB one day per query, its site-specific names in a
+config outside the repo; `horizon.py` turns the house project's terrain mesh into a horizon per
+azimuth; `timing_check.py`, `model_a.py`, `model_b.py` and `lead_check.py` answer one question each.
+The README holds the method and the findings. Nothing live changes.
+
+**Why:** the operator asked to train the PV prediction on the past: a physical model as close as
+possible (temperature, season, the mountains' shade), fitted with a standard method, with a
+data-driven model on top. Panel layout, nameplate (14.1 kWp), the chimney and the temperature source
+were decided with the operator in this session.
+
+**Findings:** SRF's `_time` is the hour start of an hour-mean value, so the live model's sun is
+30 min early (GB-72: the hour average lowers its MAE by 8 %). Model A beats the live model by 21 %
+hourly and 27 % in daily energy over 19 test months; a LightGBM residual model adds little, and the
+lead time hardly matters (A stays 160-190 W better than live at every lead up to 48 h). SRF's
+irradiance product shifted around 2026-01, which a model trained on all history reads as a 230 W
+over-forecast; a rolling 12-month training window follows it.
+
+**Issues:** two bright days with the inverter silent from midday were scored as the model's worst
+hours until a bright hour without a reading counted as an outage; the boiler's outside-temperature
+filter matched a second series until it named every tag; InfluxDB's annotated CSV repeats its header
+per table. Lessons in KEY_LEARNINGS.md. GB-72 now has its evidence and waits for the new model version.
