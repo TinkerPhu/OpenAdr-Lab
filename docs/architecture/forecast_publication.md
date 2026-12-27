@@ -6,7 +6,8 @@ over MQTT only. The container needs the broker and its own cache; no InfluxDB.
 
 ## Topics
 
-Under `<root>/forecast/<site>/`, all retained, QoS 1:
+Under `<root>/forecast/<site>/`, all retained, QoS 1 (the PV transform's request and reply topics, not
+retained, are in "PV transform"):
 
 | Topic | Content |
 |---|---|
@@ -119,6 +120,42 @@ The far model (`lab-forecast/src/far_pv.rs`) runs the hourly PV model (`weather_
   its three hours. `confidence` is the mean `slot_confidence` of the hours (the 0.2 floor beyond 48 h, times
   1 − variability).
 
+## PV transform
+
+The forecaster also turns weather hours that a caller sends into PV: what the live PV model makes of
+any hours, past ones included. The home coordinator's `pv_rebuild` uses it to rebuild the look-back
+history from stored past forecasts, so the model is never copied into another repo. Contract v2, agreed
+with the home coordinator on 2026-12-27; code in `lab-forecast/src/pv_transform.rs`, routed by
+`forecaster/src/dispatch.rs`.
+
+- **Topics.** Requests go to `<root>/forecast/<site>/pv_transform/request`. Each reply goes once to the
+  topic the request names in `reply_to`, which must lie under `<root>/forecast/<site>/pv_transform/reply/`
+  (`feed_topics::pv_transform_reply_prefix`). QoS 1, not retained.
+- **Request.** `{"v": 2, "request_id", "reply_to", "issued_at"?, "series": [{"valid_at", "ghi_w_m2",
+  "temperature_c", "sky_condition"?, "symbol_id"?, "wind_speed_kmh"?, "new_snowfall_cm"?}]}`, 1 to 72
+  hours, `valid_at` the hour start (UTC) and rising strictly.
+  - `sky_condition` is the weather message's vocabulary. A caller that holds only SRF's raw `symbol_id`
+    sends that instead; it is mapped by `lab-forecast/src/srf_symbol.rs`, the repo's one copy of the
+    weather publisher's table (the sign is dropped; an unlisted code is `unknown`).
+  - If both are present, `sky_condition` wins.
+- **Reply.** `{"v": 2, "request_id", "model_version", "constants_id", "location_guard", "series":
+  [{"valid_at", "kw", "snow_possible"}]}`.
+  - `kw` is the site total over all arrays, the hour's mean AC power. It is computed by
+    `solar::weather_pv_forecast_series`, the function the live forecast uses, with the snow state starting
+    clear. An hour without GHI or temperature gets a null `kw`.
+  - The sun is placed at the location of the last live weather message, and `location_guard` is that
+    location's guard (as in the status).
+  - `model_version` is the live forecast's (`pv-weather-2`). `constants_id` is an 8-hex FNV-1a hash of
+    the arrays' constants: a refit changes it, and runs with different ids are not comparable.
+- **Errors.** `{"v": 2, "request_id", "error", "detail"}`, where `error` is one of:
+  - `bad_request`: wrong `v`, an empty series, hours out of order, a fractional `symbol_id`, or a body
+    that does not parse;
+  - `too_large`: more than 72 hours;
+  - `not_ready`: no weather message since the start, so the sun's position is unknown; retry later;
+  - `internal`: the profile has no weather-sourced array.
+  A request without a `request_id` and an own `reply_to` is not answered, only logged. Every answer is
+  logged with its id and hour count.
+
 ## The VEN reads them
 
 A VEN with `FORECAST_MQTT_HOST` set (ven-1 on Node1; `FORECAST_MQTT_PORT`, `_ROOT`, `_SITE_ID` as for the weather feed)
@@ -149,8 +186,10 @@ goes through `ForecastPayload::parse`; the latest valid payload per series is ke
   `forecaster/src/engine.rs` and `dispatch.rs`.
 - The far series: `lab-forecast/src/far_pv.rs` (model), `weather_wire.rs` (`samples_3h` parse), `forecaster/src/engine.rs`
   and `dispatch.rs` (published beside the hourly series, a bad far forecast costs only the far series).
+- The PV transform: `lab-forecast/src/pv_transform_tests.rs` (validation, the live series per hour, the wire
+  shape), `srf_symbol.rs` (the table), `forecaster/src/dispatch.rs` (reply topic, not ready, foreign topic).
 - The container on a real broker: `tests/features/forecast_publication.feature` (`test-forecaster`, VEN-1's site),
-  including the far series.
+  including the far series and a PV transform round trip.
 - The VEN as a consumer: `tests/features/ven_forecast_feed.feature` (`test-ven-forecast-feed` on its own site
   `forecast-feed`; its messages are copies of the test-forecaster's, so the forecasts it retains never reach
   test-ven-1, whose weather scenarios expect the in-process forecast).

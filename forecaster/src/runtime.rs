@@ -75,7 +75,11 @@ pub async fn run(config: Config, profile_yaml: &str, clock: Clock) -> Result<(),
                     if let Some(reason) = handled.rejected {
                         warn!(topic = %p.topic, "{reason}");
                     }
+                    if let Some(answered) = handled.answered {
+                        info!(topic = %p.topic, "{answered}");
+                    }
                     publish_all(&client, handled.publications);
+                    publish_replies(&client, handled.replies);
                     log_problem(&engine);
                     log_location_guard(&engine, &mut guard_logged);
                 }
@@ -186,6 +190,15 @@ fn publish_all(client: &AsyncClient, publications: Vec<Publication>) {
     for p in publications {
         if let Err(e) = client.try_publish(&p.topic, QoS::AtLeastOnce, true, p.payload) {
             warn!(error = %e, topic = %p.topic, "publish dropped");
+        }
+    }
+}
+
+/// Answers to requests: QoS 1, NOT retained (a reply is for the one caller that asked, once).
+fn publish_replies(client: &AsyncClient, replies: Vec<Publication>) {
+    for p in replies {
+        if let Err(e) = client.try_publish(&p.topic, QoS::AtLeastOnce, false, p.payload) {
+            warn!(error = %e, topic = %p.topic, "reply dropped");
         }
     }
 }

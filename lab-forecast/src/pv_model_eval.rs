@@ -2,7 +2,9 @@
 //! through this loop (binary `pv_model_eval`), so what is fitted is exactly `pv_model::hour_ac_kw`.
 //!
 //! Protocol, JSON lines on stdin and stdout:
-//! - line 1: `{"location": {"latitude_deg": …, "longitude_deg": …}, "samples": [WeatherForecastSample, …]}`;
+//! - line 1: `{"location": {"latitude_deg": …, "longitude_deg": …}, "samples": [PvTransformHour, …]}`, the
+//!   PV transform's hour shape (an SRF `symbol_id` is mapped by `srf_symbol`, the one table); every hour
+//!   needs `ghi_w_m2` and `temperature_c`;
 //! - every further line: one `weather:` block as JSON (the profile's field names), answered with one line
 //!   `{"kw": [...]}` (snow-free mean AC kW per sample) or `{"error": "..."}`.
 //!
@@ -16,13 +18,14 @@ use serde_json::json;
 use crate::pv_model::{hour_ac_kw_under, POINTS_PER_HOUR};
 use crate::pv_profile::WeatherPvConfig;
 use crate::pv_snow::PvSnowState;
+use crate::pv_transform::PvTransformHour;
 use crate::solar::{hour_clear_sky, HourClearSky};
 use crate::weather::{GeoPosition, WeatherForecastSample};
 
 #[derive(Deserialize)]
 struct Samples {
     location: GeoPosition,
-    samples: Vec<WeatherForecastSample>,
+    samples: Vec<PvTransformHour>,
 }
 
 /// The samples with each hour's clear sky, computed once for every block evaluated on them.
@@ -61,6 +64,13 @@ pub fn run(input: impl BufRead, mut output: impl Write) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let Samples { location, samples } =
         serde_json::from_str(&first).map_err(|e| format!("samples line: {e}"))?;
+    let samples = samples
+        .iter()
+        .map(|h| {
+            h.sample()
+                .ok_or_else(|| format!("samples line: {} has no ghi or temperature", h.valid_at))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     let hours = Hours::new(&location, samples);
     for line in lines {
         let line = line.map_err(|e| e.to_string())?;
@@ -89,23 +99,29 @@ mod tests {
             longitude_deg: 7.4474,
         };
         let start = Utc.with_ymd_and_hms(2026, 6, 21, 9, 0, 0).unwrap();
-        let samples: Vec<WeatherForecastSample> = (0..3)
-            .map(|h| WeatherForecastSample {
-                valid_at: start + Duration::hours(h),
-                age_h: 0,
-                temperature_c: 20.0,
-                ghi_w_m2: 300.0 + 100.0 * h as f64,
-                wind_speed_kmh: Some(4.0),
-                rain_prob_pct: None,
-                new_snowfall_cm: None,
-                sky_condition: None,
-                irradiance_variability: None,
+        let hours: Vec<serde_json::Value> = (0..3)
+            .map(|h| {
+                json!({ "valid_at": start + Duration::hours(h), "temperature_c": 20.0,
+                        "ghi_w_m2": 300.0 + 100.0 * h as f64, "wind_speed_kmh": 4.0, "symbol_id": -3 })
             })
             .collect();
+        let samples: Vec<WeatherForecastSample> = hours
+            .iter()
+            .map(|h| {
+                serde_json::from_value::<PvTransformHour>(h.clone())
+                    .unwrap()
+                    .sample()
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(
+            samples[0].sky_condition,
+            Some(crate::weather::SkyCondition::PartlyCloudy)
+        );
         let block = r#"{"tilt_deg": 22, "azimuth_deg": 267, "rated_kwp": 14.1, "kt_mid": 0.45}"#;
         let input = format!(
             "{}\n{block}\n{{\"noct_c\": 45}}\n",
-            json!({ "location": location, "samples": samples })
+            json!({ "location": location, "samples": hours })
         );
         let mut out = Vec::new();
         run(input.as_bytes(), &mut out).unwrap();

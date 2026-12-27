@@ -5,9 +5,9 @@ Contract: docs/architecture/forecast_publication.md and docs/reference/WIRE_PROF
 """
 
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
-from behave import given, then
+from behave import given, then, when
 
 from features.helpers import mqtt
 from features.helpers.wait import poll_until
@@ -160,3 +160,44 @@ def step_base_load_coverage(context, hours):
     assert body["coverage_h"] == hours and body["step_s"] == 3600, body
     assert len(body["values"]) == hours, len(body["values"])
     assert body["model_version"].startswith("base-load-"), body["model_version"]
+
+
+TRANSFORM_REQUEST_TOPIC = f"{ROOT}/forecast/{SITE}/pv_transform/request"
+TRANSFORM_REPLY_TOPIC = f"{ROOT}/forecast/{SITE}/pv_transform/reply/bdd"
+
+
+@when("a PV transform request for {hours:d} past hours with SRF symbols is published for VEN-1's site")
+def step_pv_transform_request(context, hours):
+    # Midday hours of yesterday; the last one has no irradiance and must come back with a null kW.
+    day = (datetime.now(timezone.utc) - timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
+    series = [
+        {"valid_at": (day + timedelta(hours=i)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+         "ghi_w_m2": None if i == hours - 1 else 600.0, "temperature_c": 15.0, "symbol_id": -3,
+         "wind_speed_kmh": 5.0, "new_snowfall_cm": 0.0}
+        for i in range(hours)
+    ]
+    request = {"v": 2, "request_id": f"bdd-{time.time_ns()}", "reply_to": TRANSFORM_REPLY_TOPIC,
+               "series": series}
+    context.transform_request = request
+    context.transform_reply = mqtt.request(TRANSFORM_REQUEST_TOPIC, request, TRANSFORM_REPLY_TOPIC)
+    assert context.transform_reply is not None, "no reply to the PV transform request"
+
+
+@then('the reply names the model "{model}" with a constants id and the location guard')
+def step_pv_transform_reply_names(context, model):
+    reply = context.transform_reply
+    assert reply.get("error") is None, reply
+    assert reply["v"] == 2, reply
+    assert reply["request_id"] == context.transform_request["request_id"], reply
+    assert reply["model_version"] == model, reply
+    assert len(reply["constants_id"]) == 8, reply
+    assert reply["location_guard"]["state"] in ("within", "moved", "no_reference"), reply
+
+
+@then("the reply has {hours:d} hours, PV in daylight and a null kW for the hour without irradiance")
+def step_pv_transform_reply_series(context, hours):
+    series = context.transform_reply["series"]
+    assert len(series) == hours, series
+    assert [s["valid_at"] for s in series] == [h["valid_at"] for h in context.transform_request["series"]]
+    assert all(s["kw"] > 0 for s in series[:-1]), series
+    assert series[-1]["kw"] is None, series

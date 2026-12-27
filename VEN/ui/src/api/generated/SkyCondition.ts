@@ -3,6 +3,7 @@
 /**
  * Generic, supplier-agnostic sky-condition vocabulary. Each MQTT adapter
  * translates its own supplier's icon/description code into this shared set
- * — the translation table lives with the adapter, never here.
+ * — the translation table lives with the adapter, never here. The one exception is SRF's, for callers that
+ * hold only the raw code (`srf_symbol`).
  */
 export type SkyCondition = "clear" | "mostly_clear" | "partly_cloudy" | "overcast" | "fog" | "rain" | "sleet" | "snow" | "thunderstorm" | "unknown";

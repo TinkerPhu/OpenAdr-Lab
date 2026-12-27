@@ -17784,3 +17784,22 @@ a ts-rs type override dropped an import from the generated UI types; native Wind
 test period now comes out at 0.83 of the hour-by-hour reference (the steep direct-share switch
 magnifies the interpolated index); its floor was lowered from 0.85 to 0.80, the day's energy is still
 within 5 %. Lessons in KEY_LEARNINGS.md.
+
+## PV transform: the live PV model over MQTT request/reply (063-pv-transform)
+
+**What:** the lab-forecaster answers requests on `<root>/forecast/<site>/pv_transform/request`: a
+caller's weather hours in (GHI, temperature, sky condition or SRF `symbol_id`, wind, snowfall), the
+site's PV per hour out, with `model_version`, `constants_id` and the location guard, on the caller's
+reply topic, not retained. `lab-forecast/src/pv_transform.rs` holds the wire types, the validation and
+the conversion; the PV is `solar::weather_pv_forecast_series`, the live function. SRF's symbol table
+moved from the fitter's Python into `lab-forecast/src/srf_symbol.rs`; `pv_model_eval` reads the
+transform's hour shape, so the fitter and the transform map symbols with the one table.
+
+**Why:** the operator wants the home coordinator's 14-day look-back filled with what the current model
+makes of the stored past forecasts (R-231 job 1, unpaused once pv-weather-2 was live). The contract (v2)
+was agreed with the home coordinator's session: it sends SRF's raw `symbol_id`, takes `model_version`
+and `constants_id` as separate fields, and drops a run whose guard says `moved`.
+
+**Issues:** none beyond the design: the request carries no location, so the transform answers
+`not_ready` until the first live weather message after a restart (the weather is retained, so that is
+seconds).

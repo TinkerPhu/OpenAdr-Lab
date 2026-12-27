@@ -51,3 +51,36 @@ def retained(topic: str, wait_s: float = 4.0):
         client.loop_stop()
         client.disconnect()
     return got.get("body")
+
+
+def request(topic: str, payload: dict, reply_topic: str, wait_s: float = 20.0):
+    """Publish `payload` on `topic` once subscribed to `reply_topic`, and return the first (not retained)
+    reply as a dict, or None when none arrives within `wait_s`: one request/reply round trip."""
+    import paho.mqtt.client as mqtt
+
+    got = {}
+    arrived = threading.Event()
+    client = mqtt.Client()
+
+    def on_connect(c, _userdata, _flags, _rc):
+        c.subscribe(reply_topic, qos=1)
+
+    def on_subscribe(c, _userdata, _mid, _granted_qos):
+        c.publish(topic, json.dumps(payload), qos=1, retain=False)
+
+    def on_message(_c, _userdata, msg):
+        if msg.payload:
+            got["body"] = json.loads(msg.payload)
+            arrived.set()
+
+    client.on_connect = on_connect
+    client.on_subscribe = on_subscribe
+    client.on_message = on_message
+    client.connect(BROKER_HOST, BROKER_PORT, keepalive=10)
+    client.loop_start()
+    try:
+        arrived.wait(wait_s)
+    finally:
+        client.loop_stop()
+        client.disconnect()
+    return got.get("body")

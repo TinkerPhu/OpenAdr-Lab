@@ -25,38 +25,22 @@ import pandas as pd
 REPO = Path(__file__).resolve().parents[2]
 BIN = REPO / "lab-forecast" / "target" / "release" / ("pv_model_eval.exe" if os.name == "nt" else "pv_model_eval")
 
-# The weather publisher's SRF symbol -> sky_condition table (sign dropped), so the fit sees what the
-# forecaster receives. A code outside it goes out as "unknown", as the publisher sends it.
-SRF_SKY_CONDITION = {1: "clear", 10: "mostly_clear", 3: "partly_cloudy", 19: "overcast", 20: "rain", 4: "rain",
-                     25: "rain", 5: "thunderstorm", 21: "snow", 6: "snow", 22: "sleet", 8: "sleet", 2: "fog",
-                     17: "fog"}
-
-
-def sky_condition(symbol_id: float) -> str | None:
-    if symbol_id is None or (isinstance(symbol_id, float) and math.isnan(symbol_id)):
-        return None
-    return SRF_SKY_CONDITION.get(abs(int(symbol_id)), "unknown")
-
-
 def _num(v) -> float | None:
     return None if v is None or (isinstance(v, float) and math.isnan(v)) else float(v)
 
 
 def samples_json(hours: pd.DataFrame) -> list[dict]:
-    """WeatherForecastSample objects for hours indexed by hour start (UTC), columns as the InfluxDB
-    catalogue (temperature_c, irradiance_Wm2, windspeed_kmh, symbol_id)."""
+    """The PV transform's hour shape (`lab_forecast::pv_transform::PvTransformHour`) for hours indexed by
+    hour start (UTC), columns as the InfluxDB catalogue (temperature_c, irradiance_Wm2, windspeed_kmh,
+    symbol_id). The SRF symbol goes raw: the Rust side maps it with the one table (`srf_symbol`)."""
     out = []
     for t, r in zip(hours.index, hours.itertuples(index=False)):
         out.append({
             "valid_at": t.strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "age_h": 0,
             "temperature_c": float(r.temperature_c),
             "ghi_w_m2": float(r.irradiance_Wm2),
             "wind_speed_kmh": _num(r.windspeed_kmh),
-            "rain_prob_pct": None,
-            "new_snowfall_cm": None,
-            "sky_condition": sky_condition(r.symbol_id),
-            "irradiance_variability": None,
+            "symbol_id": _num(r.symbol_id),
         })
     return out
 

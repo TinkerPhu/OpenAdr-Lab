@@ -21,10 +21,10 @@ The site position is read from `experiments/results/pv_fit/site.json`
 azimuth for 9 points on the panel field; `horizon.band_from_csv` reduces it to the model's band (lowest
 and highest elevation per 5 deg).
 
-The sky condition of each historic hour is rebuilt from SRF's `symbol_id` with a copy of the weather
-publisher's table (`rust_model.SRF_SKY_CONDITION`; the source is `SrfWeatherToMqtt.py` in the data
-acquisition project): a code outside it goes out as `unknown`, as the publisher sends it. If the
-publisher's table changes, change the copy.
+The fitter sends each historic hour's raw SRF `symbol_id`; the Rust side maps it to the sky condition
+with the repo's one copy of the weather publisher's table (`lab-forecast/src/srf_symbol.rs`; the source
+is `SrfWeatherToMqtt.py` in the data acquisition project), the same table the PV transform uses. A code
+outside it is `unknown`, as the publisher sends it. If the publisher's table changes, change that file.
 
 ## Scripts
 

@@ -3,8 +3,9 @@
 //! Owns: the per-array PV series from the latest weather forecast (one call of
 //! `lab_forecast::solar::fresh_weather_pv_series`, the function the VEN's fallback uses), the snow-cover
 //! state per array (observed from the PV measurement with `lab_forecast::pv_snow_observation`), the site
-//! total, and the status. Reads: what was handed in (weather, measurement, `now`). Must never: read a
-//! clock, open a socket, or compute a PV value itself.
+//! total, the status, and the answer to a PV transform request (`lab_forecast::pv_transform`). Reads:
+//! what was handed in (weather, measurement, `now`). Must never: read a clock, open a socket, or compute
+//! a PV value itself.
 
 use std::collections::BTreeMap;
 
@@ -24,6 +25,9 @@ use lab_forecast::pv_model::{self, location_guard, LocationGuard};
 use lab_forecast::pv_profile::PvArraySettings;
 use lab_forecast::pv_snow::PvSnowState;
 use lab_forecast::pv_snow_observation::{observe_snow, SnowObservationInput};
+use lab_forecast::pv_transform::{
+    pv_transform, PvTransformModel, PvTransformReply, PvTransformRequest,
+};
 use lab_forecast::solar::weather_pv_forecast_series;
 use lab_forecast::weather::{GeoPosition, WeatherForecast, WeatherThreeHourSample};
 
@@ -249,6 +253,21 @@ impl Engine {
         self.weather
             .as_ref()
             .map(|w| location_guard(self.settings.location_reference.as_ref(), &w.location))
+    }
+
+    /// Answer one PV transform request with the arrays' live model, the sun at the latest weather
+    /// forecast's location (`not_ready` before the first).
+    pub fn pv_transform(&self, request: &PvTransformRequest) -> PvTransformReply {
+        let arrays: Vec<_> = self.settings.arrays.iter().map(|a| a.params).collect();
+        pv_transform(
+            &PvTransformModel {
+                arrays: &arrays,
+                model_version: pv_model::MODEL_VERSION,
+                location: self.weather.as_ref().map(|w| w.location),
+                location_guard: self.location_guard().unwrap_or(LocationGuard::NoReference),
+            },
+            request,
+        )
     }
 
     /// The state the last `recompute` ended in (`ColdStart` before the first).

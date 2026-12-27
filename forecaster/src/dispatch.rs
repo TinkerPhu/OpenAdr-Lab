@@ -5,9 +5,15 @@
 //! Reads: what is handed in. Must never: read a clock or open a socket.
 
 use chrono::{DateTime, Duration, Utc};
-use lab_forecast::feed_topics::{measurement_topic, weather_forecast_topic};
+use lab_forecast::feed_topics::{
+    measurement_topic, pv_transform_reply_prefix, pv_transform_request_topic,
+    weather_forecast_topic,
+};
 use lab_forecast::forecast_payload::ForecastStatus;
 use lab_forecast::measurement_wire::{parse_base_load_measurement, parse_pv_measurement};
+use lab_forecast::pv_transform::{
+    parse_pv_transform_request, PvTransformRefusal, PvTransformReply,
+};
 use lab_forecast::weather_wire::{parse_forecast_message, parse_three_hour_samples};
 
 use crate::engine::{Engine, Publication};
@@ -20,6 +26,10 @@ pub struct FeedTopics {
     pub pv_measurement: Option<String>,
     /// Only when the profile switches the base-load measurement on.
     pub base_load_measurement: Option<String>,
+    /// PV transform requests (always on: the transform needs only the PV arrays).
+    pub pv_transform_request: String,
+    /// The tree every PV transform reply goes to; a request naming another topic is not answered.
+    pub pv_transform_reply_prefix: String,
 }
 
 impl FeedTopics {
@@ -29,6 +39,8 @@ impl FeedTopics {
             pv_measurement: any_array_measured.then(|| measurement_topic(root, site, "pv")),
             base_load_measurement: base_load_enabled
                 .then(|| measurement_topic(root, site, "base_load")),
+            pv_transform_request: pv_transform_request_topic(root, site),
+            pv_transform_reply_prefix: pv_transform_reply_prefix(root, site),
         }
     }
 
@@ -37,6 +49,7 @@ impl FeedTopics {
         std::iter::once(&self.weather_forecast)
             .chain(self.pv_measurement.as_ref())
             .chain(self.base_load_measurement.as_ref())
+            .chain(std::iter::once(&self.pv_transform_request))
             .map(String::as_str)
             .collect()
     }
@@ -49,6 +62,10 @@ pub struct Handled {
     pub publications: Vec<Publication>,
     /// A message that was refused, for the log.
     pub rejected: Option<String>,
+    /// Answers to PV transform requests: published once, not retained.
+    pub replies: Vec<Publication>,
+    /// What was answered, for the log.
+    pub answered: Option<String>,
 }
 
 /// Route one incoming message. A weather forecast triggers a recompute and the status; a measurement is
@@ -75,6 +92,7 @@ pub fn handle_message(
                 Handled {
                     publications: handle_tick(engine, now),
                     rejected: far_rejected,
+                    ..Handled::default()
                 }
             }
             Err(reason) => rejected("weather forecast", &reason),
@@ -98,13 +116,48 @@ pub fn handle_message(
             Err(reason) => rejected("base-load measurement", &reason),
         };
     }
+    if topic == feeds.pv_transform_request {
+        return answer_pv_transform(engine, feeds, payload);
+    }
     Handled::default()
+}
+
+/// A PV transform request: computed by the engine, or refused on its own reply topic, or (without a
+/// usable reply topic) only logged.
+fn answer_pv_transform(engine: &Engine, feeds: &FeedTopics, payload: &[u8]) -> Handled {
+    let (reply_to, reply) =
+        match parse_pv_transform_request(payload, &feeds.pv_transform_reply_prefix) {
+            Ok(request) => {
+                let reply = engine.pv_transform(&request);
+                (request.reply_to, reply)
+            }
+            Err(PvTransformRefusal::Answer { reply_to, reply }) => (reply_to, *reply),
+            Err(PvTransformRefusal::Unanswerable(reason)) => {
+                return rejected("PV transform request", &reason)
+            }
+        };
+    let answered = match &reply {
+        PvTransformReply::Answer {
+            request_id, series, ..
+        } => format!("PV transform {request_id}: {} hours answered", series.len()),
+        PvTransformReply::Error {
+            request_id, error, ..
+        } => format!("PV transform {request_id}: refused ({error:?})"),
+    };
+    Handled {
+        replies: vec![Publication {
+            topic: reply_to,
+            payload: serde_json::to_vec(&reply).expect("a reply serialises"),
+        }],
+        answered: Some(answered),
+        ..Handled::default()
+    }
 }
 
 fn rejected(what: &str, reason: &str) -> Handled {
     Handled {
-        publications: Vec::new(),
         rejected: Some(format!("{what} rejected: {reason}")),
+        ..Handled::default()
     }
 }
 
@@ -199,6 +252,9 @@ mod tests {
                 weather_forecast: "openadr-lab/weather/hometown/forecast".into(),
                 pv_measurement: Some("openadr-lab/measurement/hometown/pv".into()),
                 base_load_measurement: None,
+                pv_transform_request: "openadr-lab/forecast/hometown/pv_transform/request".into(),
+                pv_transform_reply_prefix: "openadr-lab/forecast/hometown/pv_transform/reply/"
+                    .into(),
             }
         );
         assert_eq!(
@@ -216,10 +272,17 @@ mod tests {
                 "openadr-lab/weather/hometown/forecast",
                 "openadr-lab/measurement/hometown/pv",
                 "openadr-lab/measurement/hometown/base_load",
+                "openadr-lab/forecast/hometown/pv_transform/request",
             ]
         );
         let off = FeedTopics::new("openadr-lab", "hometown", false, false);
-        assert_eq!(off.all(), vec!["openadr-lab/weather/hometown/forecast"]);
+        assert_eq!(
+            off.all(),
+            vec![
+                "openadr-lab/weather/hometown/forecast",
+                "openadr-lab/forecast/hometown/pv_transform/request",
+            ]
+        );
     }
 
     #[test]
@@ -443,5 +506,88 @@ mod tests {
     #[test]
     fn the_guard_passes_for_a_retained_message_it_cannot_read() {
         assert!(check_single_producer(Some(b"{{"), "fc-a", NOW(), Duration::minutes(90)).is_ok());
+    }
+
+    fn transform_request(reply_to: &str) -> Vec<u8> {
+        serde_json::to_vec(&serde_json::json!({
+            "v": 2, "request_id": "r7", "reply_to": reply_to,
+            "series": [
+                { "valid_at": "2026-06-20T10:00:00Z", "ghi_w_m2": 700.0, "temperature_c": 20.0, "symbol_id": 1 },
+                { "valid_at": "2026-06-20T11:00:00Z", "ghi_w_m2": null, "temperature_c": 20.0 },
+            ]
+        }))
+        .unwrap()
+    }
+
+    const REPLY_TO: &str = "openadr-lab/forecast/hometown/pv_transform/reply/hc";
+
+    fn reply_of(h: &Handled) -> serde_json::Value {
+        assert_eq!(h.replies.len(), 1, "{h:?}");
+        assert_eq!(h.replies[0].topic, REPLY_TO);
+        assert!(
+            h.publications.is_empty(),
+            "a transform publishes nothing retained"
+        );
+        serde_json::from_slice(&h.replies[0].payload).unwrap()
+    }
+
+    #[test]
+    fn a_pv_transform_request_is_answered_on_its_reply_topic_at_the_weathers_location() {
+        let mut e = engine(false);
+        handle_message(
+            &mut e,
+            &feeds(),
+            &feeds().weather_forecast,
+            &weather_message(NOW()),
+            NOW(),
+        );
+        let h = handle_message(
+            &mut e,
+            &feeds(),
+            &feeds().pv_transform_request,
+            &transform_request(REPLY_TO),
+            NOW(),
+        );
+        let reply = reply_of(&h);
+        assert_eq!(reply["request_id"], "r7");
+        assert_eq!(
+            reply["model_version"],
+            lab_forecast::pv_model::MODEL_VERSION
+        );
+        assert_eq!(reply["constants_id"].as_str().unwrap().len(), 8);
+        assert_eq!(reply["location_guard"]["state"], "no_reference");
+        assert!(reply["series"][0]["kw"].as_f64().unwrap() > 1.0);
+        assert!(reply["series"][1]["kw"].is_null());
+        assert!(h.answered.unwrap().contains("2 hours answered"));
+    }
+
+    #[test]
+    fn a_pv_transform_request_before_any_weather_is_not_ready() {
+        let mut e = engine(false);
+        let h = handle_message(
+            &mut e,
+            &feeds(),
+            &feeds().pv_transform_request,
+            &transform_request(REPLY_TO),
+            NOW(),
+        );
+        assert_eq!(reply_of(&h)["error"], "not_ready");
+    }
+
+    #[test]
+    fn a_pv_transform_request_naming_a_foreign_topic_is_only_logged() {
+        let mut e = engine(false);
+        let h = handle_message(
+            &mut e,
+            &feeds(),
+            &feeds().pv_transform_request,
+            &transform_request("some/other/topic"),
+            NOW(),
+        );
+        assert!(h.replies.is_empty());
+        assert!(h
+            .rejected
+            .unwrap()
+            .contains("PV transform request rejected"));
     }
 }

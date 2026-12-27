@@ -10,7 +10,8 @@ use ts_rs::TS;
 
 /// Generic, supplier-agnostic sky-condition vocabulary. Each MQTT adapter
 /// translates its own supplier's icon/description code into this shared set
-/// — the translation table lives with the adapter, never here.
+/// — the translation table lives with the adapter, never here. The one exception is SRF's, for callers that
+/// hold only the raw code (`srf_symbol`).
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum SkyCondition {
