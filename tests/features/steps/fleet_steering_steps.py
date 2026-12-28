@@ -307,15 +307,26 @@ def _planned_slots(ven):
     return [(s, plan.get(s["start"])) for s in body["target"]["slots"]]
 
 
+def _plan_by_start(ven):
+    body = bff_get("/api/steering/gap", params={"vens": ven}).json()
+    return {h["start"]: h["plannedKw"] for h in body["planHours"]}
+
+
 @when('I start the steering target from the plan of "{ven}" for {hours:d} hours capped {below:g} kW below its peak')
 def step_target_capped(context, ven, hours, below):
-    body = bff_get("/api/steering/gap", params={"vens": ven}).json()
-    planned = [h["plannedKw"] for h in body["planHours"] if h["plannedKw"] is not None]
-    assert planned, body["planHours"]
-    context.cap_kw = round(max(planned) - below, 1)
-    # The plan the cap is applied to, read just before: a VEN may replan right after.
-    context.plan_by_start = {h["start"]: h["plannedKw"] for h in body["planHours"]}
-    _from_plan(context, ven, hours, {"kind": "cap", "capKw": context.cap_kw})
+    # The check needs the plan the BFF capped. The VEN can replan between our read and the BFF's
+    # (a shiftable load started by an earlier scenario does), so the target counts only when the
+    # plan reads the same before and after it was built.
+    for _ in range(5):
+        before = _plan_by_start(ven)
+        planned = [kw for kw in before.values() if kw is not None]
+        assert planned, before
+        context.cap_kw = round(max(planned) - below, 1)
+        _from_plan(context, ven, hours, {"kind": "cap", "capKw": context.cap_kw})
+        if _plan_by_start(ven) == before:
+            context.plan_by_start = before
+            return
+    raise AssertionError("the plan of " + ven + " changed during every one of 5 tries")
 
 
 @then("no target hour is above the cap and the target holds the plan's energy within {kwh:g} kWh")

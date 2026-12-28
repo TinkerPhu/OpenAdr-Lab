@@ -17899,3 +17899,15 @@ replaced the inputs, so a gap could close because the forecast moved rather than
 - An interrupted frozen run (BFF restart while waiting) releases its pins on Undo, or the VEN ends
   them at `until` (at most 6 h, `MAX_FORECAST_PIN_H`, which the VEN enforces).
 
+## The capped-target scenario raced a replan (fix/capped-target-bdd-race)
+
+**What:** "A capped target keeps the plan's energy below the cap" failed once in CI (066 run) and
+passed on retry: the target summed to -11.5 kWh against -4.49 kWh in the plan the step had read. The
+cockpit's plan line and the target both come from `steering_gap::planned_mean`, so the difference
+was ven-1 replanning between the step's read and the BFF's (shiftable loads started by earlier
+scenarios keep it replanning). The step now builds the target and keeps it only when the plan reads
+the same before and after, up to five tries.
+
+**Why:** a BDD check that compares a BFF result with a value the test read separately must read the
+value the BFF used, or prove it did not change in between.
+
