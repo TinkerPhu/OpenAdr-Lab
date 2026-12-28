@@ -20,6 +20,15 @@ export function WeatherPage() {
             color={data.source_alive ? "success" : "default"}
           />
         )}
+        {!isLoading && data?.forecast_pin.pinned && data.forecast_pin.until && (
+          <Chip
+            size="small"
+            color="info"
+            data-testid="weather-forecast-pin"
+            label={`Pinned by the fleet until ${new Date(data.forecast_pin.until).toLocaleTimeString()}`}
+            title="An experiment holds the weather forecast and the forecaster's series still: the planner and the simulator use the ones held when the pin began."
+          />
+        )}
       </Stack>
 
       {isLoading && <Typography color="text.secondary">Loading…</Typography>}

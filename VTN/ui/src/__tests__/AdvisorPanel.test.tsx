@@ -34,6 +34,14 @@ vi.mock("../api/hooks", () => ({
   useEvents: () => ({ data: [{ id: "ev-tou", programID: "prog-1", eventName: "tou", priority: 3, intervals: [{ payloads: [{ type: "PRICE" }] }] }] }),
   useSignalRegistry: () => ({ data: REGISTRY }),
   usePrograms: () => ({ data: [{ id: "prog-1" }] }),
+  useFleetPower: () => ({
+    data: {
+      vens: [
+        { venName: "ven-4", forecastPin: { pinned: true, since: H(9), until: H(15), weather_issued_at: H(8) } },
+        { venName: "ven-5", forecastPin: { pinned: false, since: null, until: null, weather_issued_at: null } },
+      ],
+    },
+  }),
 }));
 
 const hour = (from: number, to: number) => ({
@@ -70,6 +78,7 @@ function run(over: Partial<AdvisorRun>): AdvisorRun {
     gains: [0.005],
     suggestion: [hour(0.3, 0.34)],
     rounds: [],
+    frozen: false,
     ...over,
   };
 }
@@ -91,6 +100,20 @@ describe("AdvisorPanel", () => {
     expect(event.intervals[0].payloads[0]).toEqual({ type: "PRICE", values: [0.3] });
     expect(req.settings).toMatchObject({ priceMinEurPerKwh: -1, priceMaxEurPerKwh: 5, priceStepEurPerKwh: 0.01 });
     expect(req.thresholdKw).toBe(2);
+    expect(req.freeze).toBe(true);
+  });
+
+  it("starts a run with live forecasts when freeze is unticked", () => {
+    render(<AdvisorPanel vens={["ven-4"]} nowMs={Date.parse(H(9))} />);
+    fireEvent.click(screen.getByTestId("advisor-freeze"));
+    fireEvent.click(screen.getByTestId("advisor-start"));
+    expect(start.mock.calls[0][0].start.freeze).toBe(false);
+  });
+
+  it("says how many of a frozen run's VENs report their forecasts pinned", () => {
+    runData = { run: run({ frozen: true }), busy: false };
+    render(<AdvisorPanel vens={["ven-4"]} nowMs={Date.parse(H(9))} />);
+    expect(screen.getByTestId("advisor-frozen")).toHaveTextContent("Forecasts frozen: 1 of 1 VENs pinned");
   });
 
   it("shows the suggestion hour by hour, and accepts it or runs N rounds", () => {

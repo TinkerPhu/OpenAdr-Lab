@@ -47,6 +47,16 @@ export type FleetVenLive = {
   commandPending?: boolean;
   /** When the BFF saw this VEN's objective last change (not set by the first one seen). */
   objectiveChangedAt?: string | null;
+  /** The VEN's own `forecast_pin` leaf; null until it has reported one. */
+  forecastPin?: ForecastPin | null;
+};
+
+/** Whether a VEN holds its forecast inputs still (lab-core `ForecastPinState`, wire names kept). */
+export type ForecastPin = {
+  pinned: boolean;
+  since: string | null;
+  until: string | null;
+  weather_issued_at: string | null;
 };
 
 /** What a VEN says about its objective (VEN `ObjectiveSetting`, wire names kept). */
@@ -475,6 +485,8 @@ export type AdvisorRun = {
   gains: number[];
   suggestion: SuggestedHour[];
   rounds: AdvisorRound[];
+  /** The steered VENs' forecast inputs are pinned while the run is open. */
+  frozen: boolean;
 };
 
 export type AdvisorStart = {
@@ -482,5 +494,20 @@ export type AdvisorStart = {
   vens: string[];
   thresholdKw: number;
   settings: AdvisorSettings;
+  /** Pin the steered VENs' forecast inputs for the run. */
+  freeze: boolean;
+};
+
+/** One kept advisor run, as `GET /api/steering/runs` lists it. */
+export type AdvisorRunSummary = {
+  id: number;
+  createdAt: string;
+  state: RunState;
+  stopReason: StopReason | null;
+  vens: string[];
+  frozen: boolean;
+  rounds: number;
+  baselineGapKw: number | null;
+  lastGapKw: number | null;
 };
 

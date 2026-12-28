@@ -93,7 +93,8 @@ async fn spawn_rounds(ctx: &AppCtx, ports: BffPorts, run: Run, n: usize) {
             // The run as last saved, closed with the reason, so the page does not show it waiting.
             if let Ok(Some(last)) = runs::latest(&ports.pool).await {
                 let closed = steering_run::stopped(last, Some(format!("a round failed: {e}")));
-                let _ = runs::save(&ports.pool, &closed).await;
+                let mut closed = closed;
+                let _ = steering_run::save(&ports, &mut closed).await;
             }
         }
     });
@@ -143,8 +144,8 @@ pub async fn post_stop(State(ctx): State<AppCtx>) -> Result<Json<Value>, RouteEr
     let (ports, run) = open_run(&ctx).await?;
     ctx.steering.stop.store(true, Ordering::SeqCst);
     if !ctx.steering.busy().await {
-        let closed = steering_run::stopped(run, None);
-        runs::save(&ports.pool, &closed)
+        let mut closed = steering_run::stopped(run, None);
+        steering_run::save(&ports, &mut closed)
             .await
             .map_err(|e| failed("steering run save", e))?;
     }
@@ -171,6 +172,55 @@ pub async fn post_undo(State(ctx): State<AppCtx>) -> Result<Json<Value>, RouteEr
         )
     })?;
     Ok(Json(json!(run)))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ListQuery {
+    pub limit: Option<i64>,
+}
+
+/// The most runs one list returns.
+const MAX_LISTED_RUNS: i64 = 200;
+
+/// `GET /api/steering/runs?limit=`: the kept runs, newest first, one line each (default 20).
+pub async fn get_runs(
+    State(ctx): State<AppCtx>,
+    axum::extract::Query(q): axum::extract::Query<ListQuery>,
+) -> Result<Json<Value>, RouteError> {
+    let pool = store(&ctx).await?;
+    let limit = q.limit.unwrap_or(20).clamp(1, MAX_LISTED_RUNS);
+    let runs = runs::recent(&pool, limit)
+        .await
+        .map_err(|e| failed("steering run read", e))?;
+    Ok(Json(json!(runs
+        .iter()
+        .map(crate::steering_run_log::run_summary)
+        .collect::<Vec<_>>())))
+}
+
+/// `GET /api/steering/runs/{id}/csv`: one run as CSV (`steering_run_log::run_csv`).
+pub async fn get_run_csv(
+    State(ctx): State<AppCtx>,
+    axum::extract::Path(id): axum::extract::Path<i64>,
+) -> Result<impl axum::response::IntoResponse, RouteError> {
+    let pool = store(&ctx).await?;
+    let run = runs::by_id(&pool, id)
+        .await
+        .map_err(|e| failed("steering run read", e))?
+        .ok_or_else(|| refuse(StatusCode::NOT_FOUND, &format!("no advisor run {id}")))?;
+    Ok((
+        [
+            (
+                axum::http::header::CONTENT_TYPE,
+                "text/csv; charset=utf-8".to_string(),
+            ),
+            (
+                axum::http::header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"advisor-run-{id}.csv\""),
+            ),
+        ],
+        crate::steering_run_log::run_csv(&run),
+    ))
 }
 
 #[cfg(test)]

@@ -348,6 +348,17 @@ export function useSteeringRun() {
   });
 }
 
+/** The kept advisor runs, newest first (the run log). */
+export function useSteeringRuns(limit = 20) {
+  const { api } = useBffContext();
+  return useQuery({
+    queryKey: ["steering", "runs", limit],
+    queryFn: () => api.steeringRuns(limit),
+    refetchInterval: 15_000,
+    retry: false,
+  });
+}
+
 /** One advisor action: `/current/accept`, `/current/auto` ({rounds}), `/current/stop`, `/current/undo`. */
 export function useSteeringRunAction() {
   const { api } = useBffContext();

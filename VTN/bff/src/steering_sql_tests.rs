@@ -106,6 +106,7 @@ async fn runs_are_kept_and_a_waiting_one_is_interrupted_on_restart(pool: &PgPool
         gains: vec![0.005],
         suggestion: vec![],
         rounds: vec![],
+        frozen: false,
     };
     run.id = save(pool, &run).await.unwrap();
     assert_eq!(latest(pool).await.unwrap().unwrap().id, run.id);

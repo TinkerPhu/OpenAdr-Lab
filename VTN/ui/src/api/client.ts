@@ -1,4 +1,4 @@
-import type { EventInput, FleetHistory, FleetLive, FleetPlan, FleetService, AdvisorRun, AdvisorStart, PlanAccuracy, PlanChange, SteeringGapResponse, SteeringTarget, TargetShape, TargetSlot, FleetReactions, FleetSignals, HealthStatus, PatternInterval, Program, ProgramInput, Report, SignalPreview, Ven, VenPlan, VtnEvent, WireSignalFacts } from "./types";
+import type { EventInput, FleetHistory, FleetLive, FleetPlan, FleetService, AdvisorRun, AdvisorRunSummary, AdvisorStart, PlanAccuracy, PlanChange, SteeringGapResponse, SteeringTarget, TargetShape, TargetSlot, FleetReactions, FleetSignals, HealthStatus, PatternInterval, Program, ProgramInput, Report, SignalPreview, Ven, VenPlan, VtnEvent, WireSignalFacts } from "./types";
 import { debugLog } from "@lab/ui/debugLog";
 
 let reqCounter = 0;
@@ -285,5 +285,17 @@ export class BffApi {
 
   async startSteeringRun(start: AdvisorStart): Promise<AdvisorRun> {
     return (await this.steeringRunAction("", start)) as AdvisorRun;
+  }
+
+  /** The kept advisor runs, newest first. */
+  async steeringRuns(limit = 20): Promise<AdvisorRunSummary[]> {
+    const r = await this.getReq(`/api/steering/runs?limit=${limit}`);
+    if (!r.ok) throw new Error(`steering runs ${r.status}`);
+    return r.json();
+  }
+
+  /** Where one run's CSV is downloaded from. */
+  steeringRunCsvUrl(id: number): string {
+    return this.url(`/api/steering/runs/${id}/csv`);
   }
 }

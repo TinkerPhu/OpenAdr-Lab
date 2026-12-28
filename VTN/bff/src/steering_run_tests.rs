@@ -18,6 +18,9 @@ fn t(s: &str) -> DateTime<Utc> {
     DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc)
 }
 
+/// One `pin` call: the VENs and the `until` (`None`: a release).
+type PinCall = (Vec<String>, Option<DateTime<Utc>>);
+
 struct Fake {
     base: DateTime<Utc>,
     origin: tokio::time::Instant,
@@ -25,6 +28,8 @@ struct Fake {
     puts: Mutex<usize>,
     deleted: Mutex<bool>,
     saves: Mutex<Vec<Run>>,
+    /// Every pin asked for: the VENs and the `until` (`None`: a release).
+    pins: Mutex<Vec<PinCall>>,
     /// How long after an update the VENs have all replanned; `None`: one never does.
     replans_after: Option<chrono::Duration>,
 }
@@ -51,6 +56,7 @@ impl Fake {
             puts: Mutex::new(0),
             deleted: Mutex::new(false),
             saves: Mutex::new(vec![]),
+            pins: Mutex::new(vec![]),
             replans_after,
         }
     }
@@ -143,6 +149,10 @@ impl SteeringPorts for Fake {
         self.saves.lock().unwrap().push(run.clone());
         Ok(7)
     }
+    async fn pin(&self, vens: &[String], until: Option<DateTime<Utc>>) -> Result<()> {
+        self.pins.lock().unwrap().push((vens.to_vec(), until));
+        Ok(())
+    }
 }
 
 fn request(threshold_kw: f64) -> StartRequest {
@@ -151,7 +161,44 @@ fn request(threshold_kw: f64) -> StartRequest {
         vens: vec![],
         threshold_kw,
         settings: AdvisorSettings::default(),
+        freeze: false,
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_frozen_run_pins_its_vens_before_measuring_and_releases_them_when_it_ends() {
+    let fake = Fake::new(Some(chrono::Duration::seconds(30)));
+    let req = StartRequest {
+        vens: vec!["ven-4".into()],
+        freeze: true,
+        ..request(1.0)
+    };
+    let run = start(&fake, req, target(44.0)).await.unwrap();
+    assert!(run.frozen);
+    assert_eq!(
+        *fake.pins.lock().unwrap(),
+        vec![(
+            vec!["ven-4".to_string()],
+            Some(fake.base + chrono::Duration::hours(6))
+        )],
+        "pinned for at most 6 h before the baseline"
+    );
+    let mut closed = stopped(run, None);
+    save(&fake, &mut closed).await.unwrap();
+    assert_eq!(
+        fake.pins.lock().unwrap().last(),
+        Some(&(vec!["ven-4".to_string()], None)),
+        "released when the run closed"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_run_without_freeze_never_pins() {
+    let fake = Fake::new(Some(chrono::Duration::seconds(30)));
+    let run = start(&fake, request(1.0), target(44.0)).await.unwrap();
+    let mut closed = stopped(run, None);
+    save(&fake, &mut closed).await.unwrap();
+    assert!(fake.pins.lock().unwrap().is_empty());
 }
 
 #[tokio::test(start_paused = true)]

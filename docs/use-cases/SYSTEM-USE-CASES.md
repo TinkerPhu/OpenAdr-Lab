@@ -507,18 +507,33 @@ above the plan change it causes. What already happened is on the Fleet page.
   Every round is shown (hours changed, replans, mean gap) and kept by the BFF: a reload shows the
   run as it stands, a closed browser does not stop it, and a run waiting when the BFF restarts is
   shown interrupted, its event still on the VTN for Undo.
+- **Freeze forecasts during the run** (ticked by default): Start pins the steered VENs' forecast
+  inputs, the weather forecast and the lab-forecaster's series they hold at that moment, for at most
+  6 h, so between rounds the plans change only because of the prices; simulated usage is already
+  the same for the same day. The run's chip says how many of its VENs report "pinned", the Fleet page
+  marks each pinned VEN and the VEN's Weather page says "Pinned by the fleet until …". Every end of
+  the run releases the pins (stopped, done, failed, undone); an interrupted run releases them on Undo
+  or when the 6 h run out.
+- **Run log:** every kept run, newest first: when it started, its VENs, its state, rounds, the mean
+  gap before and after, frozen or live, and a CSV with one row per round and hour (round 0 is the
+  gap before the first round): published and measured time, target, plan, gap and the prices an hour
+  changed from and to.
 
 **What to test:**
 - `tests/features/fleet_steering.feature`: a group objective, the versioned target and a refused
   stale save, the plan of the next 48 hours before any target, a capped target that keeps the plan's
   energy, a flattened target, a target from the plan with no gap, a capacity limit reaching the VEN declared, one
-  advisor round published in place and measured after the replan, and Undo
+  advisor round published in place and measured after the replan, and Undo; a frozen run pinning its
+  VEN until undone, and its CSV
 - Unit behaviour: `VTN/bff/src/steering_shape.rs` (flatten, cap and water-fill), `steering_advice.rs`, `steering_run_tests.rs` (a whole run in
-  virtual time), `steering_event.rs`, `steering_gap.rs`, `plan_accuracy.rs`,
+  virtual time, pins and releases), `steering_run_log_tests.rs` (list and CSV), `fleet_command.rs`
+  (`pin_vens`); the VEN's `entities/forecast_pin_tests.rs`, `services/forecast_pin.rs`,
+  `controller/weather_port.rs`, `tasks/fleet_command.rs`; `steering_event.rs`, `steering_gap.rs`, `plan_accuracy.rs`,
   `replan_progress.rs`; the SQL against a throwaway Postgres in `steering_sql_tests.rs`
   (ignored unless `STEERING_TEST_DATABASE_URL` names a `steering_test` database); the UI in
   `VTN/ui/src/__tests__/TargetEditor.test.tsx`, `AdvisorPanel.test.tsx`, `advisorDraft.test.ts`,
-  `planAccuracy.test.tsx`, `Steering.test.tsx`, `SteeringChart.test.tsx`
+  `planAccuracy.test.tsx`, `Steering.test.tsx`, `SteeringChart.test.tsx`, `AdvisorRunLog.test.tsx`,
+  `Fleet.test.tsx`; the VEN UI's `Weather.test.tsx`
 
 ---
 

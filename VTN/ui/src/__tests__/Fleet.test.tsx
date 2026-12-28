@@ -22,6 +22,7 @@ const mockLive = {
       command: { objective: "opportunistic", requested_at: "2026-10-17T12:00:00Z" },
       commandPending: true,
       objectiveChangedAt: "2026-09-22T09:10:00Z",
+      forecastPin: { pinned: true, since: "2026-12-28T09:00:00Z", until: "2026-12-28T15:00:00Z", weather_issued_at: null },
     },
     {
       venName: "ven-2",
@@ -278,6 +279,12 @@ describe("FleetPage", () => {
     expect(cell).toHaveTextContent("profile");
     expect(screen.getByTestId("fleet-pending-ven-1")).toHaveTextContent("pending: opportunistic");
     expect(screen.getByTestId("fleet-objective-ven-2")).toHaveTextContent("—");
+  });
+
+  it("marks a VEN whose forecasts an advisor run has pinned", () => {
+    renderFleet();
+    expect(screen.getByTestId("fleet-pinned-ven-1")).toHaveTextContent("forecasts pinned");
+    expect(screen.queryByTestId("fleet-pinned-ven-2")).toBeNull();
   });
 
   it("releases one VEN's command", () => {

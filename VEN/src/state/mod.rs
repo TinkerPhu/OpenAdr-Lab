@@ -182,6 +182,9 @@ pub struct AppState {
     /// BL-43: bounded log of `SiteHeadroom` snapshots (`site_headroom`
     /// holds only the latest).
     pub flexibility_history: bounded_log::BoundedLog<SiteHeadroomSample>,
+    /// The forecast inputs held still on the fleet's command (`entities::forecast_pin`); read through
+    /// `received_forecasts` and the `PinnedWeather` port, never directly.
+    pub forecast_pin: crate::app_ctx::SharedForecastPin,
 }
 
 /// WP4.3: in-memory notification ring capacity (mirrors the /trace/events ring).
@@ -219,6 +222,7 @@ impl AppState {
             flexibility_history: bounded_log::BoundedLog::new(
                 flexibility_history::FLEXIBILITY_HISTORY_RING_CAP,
             ),
+            forecast_pin: Default::default(),
         }
     }
 

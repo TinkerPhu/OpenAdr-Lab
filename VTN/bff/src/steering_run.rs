@@ -7,7 +7,9 @@
 //! before the next begins, so the page shows the run as it stands and a restart finds it.
 //!
 //! What a round changes is decided by `steering_advice`; how the event is written, by
-//! `steering_event`. This module only orders the steps and records them.
+//! `steering_event`. This module only orders the steps and records them. A frozen run pins the
+//! steered VENs' forecast inputs before its first measurement and releases them on every save of
+//! the run once it is closed (openspec `fleet-cockpit-freeze`), so no end can forget them.
 
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -100,6 +102,9 @@ pub struct Run {
     /// The suggestion awaiting acceptance (empty once the run is closed).
     pub suggestion: Vec<SuggestedHour>,
     pub rounds: Vec<Round>,
+    /// The steered VENs' forecast inputs are pinned while the run is open.
+    #[serde(default)]
+    pub frozen: bool,
 }
 
 impl Run {
@@ -136,6 +141,12 @@ pub trait SteeringPorts: Send + Sync + 'static {
     ) -> impl Future<Output = Result<ReplanProgress>> + Send;
     /// Store the run; returns its id (assigned on the first save).
     fn save(&self, run: &Run) -> impl Future<Output = Result<i64>> + Send;
+    /// Pin the forecast inputs of `vens` (empty: every VEN) until `until`; `None` releases them.
+    fn pin(
+        &self,
+        vens: &[String],
+        until: Option<DateTime<Utc>>,
+    ) -> impl Future<Output = Result<()>> + Send;
 }
 
 /// What the page asks for to start a run.
@@ -149,6 +160,9 @@ pub struct StartRequest {
     pub threshold_kw: f64,
     #[serde(default)]
     pub settings: AdvisorSettings,
+    /// Pin the steered VENs' forecast inputs for the run.
+    #[serde(default)]
+    pub freeze: bool,
 }
 
 async fn suggestion_for<P: SteeringPorts>(
@@ -161,8 +175,15 @@ async fn suggestion_for<P: SteeringPorts>(
     Ok(suggest(&prices, gap, &run.gains, &run.settings))
 }
 
-async fn save<P: SteeringPorts>(ports: &P, run: &mut Run) -> Result<()> {
+/// Store the run; a closed frozen run also releases its VENs' pins (again on a later save: a
+/// release is idempotent, and the one that failed is retried).
+pub async fn save<P: SteeringPorts>(ports: &P, run: &mut Run) -> Result<()> {
     run.id = ports.save(run).await?;
+    if run.frozen && !run.state.is_open() {
+        if let Err(e) = ports.pin(&run.vens, None).await {
+            tracing::warn!(run = run.id, error = %e, "forecast pins not released");
+        }
+    }
     Ok(())
 }
 
@@ -172,6 +193,10 @@ pub async fn start<P: SteeringPorts>(
     req: StartRequest,
     target: Vec<TargetSlot>,
 ) -> Result<Run> {
+    if req.freeze {
+        let until = ports.now() + Duration::hours(lab_core::fleet_channel::MAX_FORECAST_PIN_H);
+        ports.pin(&req.vens, Some(until)).await?;
+    }
     let gap = ports.gap(&req.vens, &target).await?;
     let mut run = Run {
         id: 0,
@@ -190,6 +215,7 @@ pub async fn start<P: SteeringPorts>(
         gains: vec![],
         suggestion: vec![],
         rounds: vec![],
+        frozen: req.freeze,
     };
     let suggestion = suggestion_for(ports, &run, &gap).await?;
     run.hours = suggestion.iter().map(|s| s.start).collect();

@@ -17866,4 +17866,36 @@ any. The repo had no fixture with the name; this journal keeps its past mentions
 **Issues:** rustc 1.9x panicked in the resolver (`slice index starts at 46 but ends at 44`) on the red
 run, while the new tests named functions that did not exist yet; clearing the incremental cache did not
 help, and the panic went away once the names existed.
+## Fleet cockpit step 3: freeze switch and run log (067-fleet-cockpit-freeze)
+
+**What:** an advisor run can freeze the steered VENs' forecast inputs, and every kept run is listed
+on the Steering page with a CSV export. A new pair of fleet-channel leaves carries the freeze:
+`command/forecast_pin` (BFF to VEN, retained, `{until, requested_at}`, empty releases) and
+`forecast_pin` (VEN to BFF, the pin in force). The VEN holds the weather forecast and the
+lab-forecaster's series it has at pin time (`entities::forecast_pin::ForecastPin`) behind the two
+existing accessors, the new `PinnedWeather` decorator of the weather port and
+`AppState::received_forecasts`, so no reader changed. `tasks::fleet_command` now dispatches the
+command leaves by name (`FleetCommandMessage`). In the BFF, `StartRequest.freeze` pins before the
+baseline is measured, and `steering_run::save` releases the pins whenever it stores a closed frozen
+run, so every end (done, stopped, failed, undone) goes through it. `steering_run_log` builds the list
+lines and the CSV; `GET /api/steering/runs` and `GET /api/steering/runs/:id/csv` serve them.
+Surfaces: the advisor's freeze checkbox (ticked by default) and "n of m VENs pinned" chip, the run
+log card, the Fleet page's "forecasts pinned" badge, the VEN Weather page's "Pinned by the fleet
+until" chip.
+
+**Why:** the operator's cockpit decisions of 2026-12-27 (step 3: freeze only the VENs in the run;
+run log in the BFF database plus CSV). Between rounds the hourly weather and forecaster messages
+replaced the inputs, so a gap could close because the forecast moved rather than the price.
+
+**Issues and decisions:**
+- The plan asked for "no new usage randomness" too; there was none to stop: base load and EV trips
+  are drawn from a seed per day, so the same day repeats.
+- A held forecast would go stale mid-run (forecaster series are valid 90 to 120 min, the weather
+  2 h), and the planner would fall back to another source, which is a jump, not a freeze. The held
+  copy keeps the values from pin time and takes its freshness from the newest live message, so a
+  healthy feed keeps the pin in effect and a dead one still goes stale.
+- A pin redelivered after a VEN restart is ignored: the inputs it held died with the process, and
+  pinning whatever arrived since would freeze something else.
+- An interrupted frozen run (BFF restart while waiting) releases its pins on Undo, or the VEN ends
+  them at `until` (at most 6 h, `MAX_FORECAST_PIN_H`, which the VEN enforces).
 

@@ -19,6 +19,7 @@ mod steering_advice;
 mod steering_event;
 mod steering_gap;
 mod steering_run;
+mod steering_run_log;
 mod steering_run_store;
 mod steering_shape;
 #[cfg(test)]
@@ -274,7 +275,14 @@ fn api_routes() -> Router<AppCtx> {
             post(routes::steering::target_from_plan),
         )
         .route("/api/steering/gap", get(routes::steering::get_gap))
-        .route("/api/steering/runs", post(routes::steering_runs::post_run))
+        .route(
+            "/api/steering/runs",
+            post(routes::steering_runs::post_run).get(routes::steering_runs::get_runs),
+        )
+        .route(
+            "/api/steering/runs/:id/csv",
+            get(routes::steering_runs::get_run_csv),
+        )
         .route(
             "/api/steering/runs/current",
             get(routes::steering_runs::get_current),

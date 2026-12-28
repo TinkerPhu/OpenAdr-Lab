@@ -82,6 +82,21 @@ pub trait WeatherForecastPort: Send + Sync {
 unaware of MQTT entirely. A second transport (e.g. a supplier that only
 offers a polling REST API) would be a second adapter behind the same trait.
 
+### Held still by a fleet experiment
+
+A frozen advisor run (UC 16) pins the steered VENs' forecast inputs: the BFF publishes
+`command/forecast_pin`, and the VEN holds the weather forecast and the lab-forecaster's series it has
+at that moment (`entities::forecast_pin::ForecastPin`). Every reader still goes through the same two
+accessors, the `PinnedWeather` port (`controller/weather_port.rs`, the port the composition root hands
+out) and `AppState::received_forecasts`, so the planner, the simulator's PV and the Weather page all
+use the held copy. A held input keeps the values from pin time and takes its freshness from the live
+feed: the held weather carries the newest live `fetched_at`, a held series the newest live
+`valid_until`. A healthy source therefore keeps a pinned VEN planning on the held forecast, and a source
+that dies still goes stale as it would without the pin. `is_alive` stays the live source's. The pin
+ends at its `until`, on withdrawal, or with the VEN process (a pin from before a restart is not
+re-applied). The Weather page shows "Pinned by the fleet until …". Simulated usage needs no pin: base
+load and EV trips are drawn from a seed per day (`assets/base_load.rs`, `assets/ev_schedule.rs`).
+
 ## Rust data structures
 
 ```rust

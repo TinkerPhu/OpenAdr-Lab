@@ -4,6 +4,7 @@ import { useFleetPower, useFleetSignals, usePlanAccuracy } from "../api/hooks";
 import { PlanAccuracyNote } from "../components/PlanAccuracyNote";
 import { errorHalfWidth } from "../utils/planAccuracy";
 import { AdvisorPanel } from "../components/AdvisorPanel";
+import { AdvisorRunLog } from "../components/AdvisorRunLog";
 import { COCKPIT_WINDOW, fleetChartWindow } from "../components/fleetChartWindow";
 import { FleetSignalChart } from "../components/FleetSignalChart";
 import { ObjectiveControl } from "../components/ObjectiveControl";
@@ -108,6 +109,14 @@ export function SteeringPage() {
           each round publishes, waits until the steered VENs have replanned, and measures again.
         </Typography>
         <AdvisorPanel vens={selected} nowMs={nowMs} />
+      </Paper>
+
+      <Paper sx={{ p: 2 }} data-testid="steering-run-log-card">
+        <Typography variant="h6">Run log</Typography>
+        <Typography variant="caption" color="text.secondary">
+          Every advisor run the BFF keeps, newest first; the CSV has one row per round and hour.
+        </Typography>
+        <AdvisorRunLog />
       </Paper>
 
       <SignalWorkbench kind={TARIFF_KIND} idPrefix="steer-tariff" window={COCKPIT_WINDOW} newDraftHours={48} />

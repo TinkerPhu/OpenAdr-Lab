@@ -31,6 +31,9 @@ vi.mock("../components/ObjectiveControl", () => ({
     return <div data-testid="objective-stub" />;
   },
 }));
+vi.mock("../components/AdvisorRunLog", () => ({
+  AdvisorRunLog: () => <div data-testid="run-log-stub" />,
+}));
 vi.mock("../components/TargetEditor", () => ({
   TargetEditor: (p: { vens: string[]; window?: unknown; tickMinutes?: number }) => {
     seen.target.push(p.vens);

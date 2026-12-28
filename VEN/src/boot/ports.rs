@@ -11,6 +11,7 @@ use std::sync::Arc;
 use tracing::{error, info};
 
 use crate::config::Config;
+use crate::controller::telemetry_port::FleetCommandMessage;
 use crate::controller::{
     HistoryPort, MeasurementPort, NoopMeasurementPort, NoopWeatherPort, SettingsPort, SolverPort,
     VtnPort, WeatherForecastPort,
@@ -26,9 +27,9 @@ pub struct Ports {
     pub pv_measurement: Arc<dyn MeasurementPort>,
     pub base_load_measurement: Arc<dyn MeasurementPort>,
     pub telemetry: Arc<dyn controller::telemetry_port::TelemetryPort>,
-    /// Payloads arriving on this VEN's `command/objective` leaf, for
+    /// Messages arriving on this VEN's command leaves, for
     /// `tasks::fleet_command`; `None` when the VEN is not part of a fleet.
-    pub fleet_commands: Option<tokio::sync::mpsc::Receiver<Vec<u8>>>,
+    pub fleet_commands: Option<tokio::sync::mpsc::Receiver<FleetCommandMessage>>,
     /// `None` when `profile.history.enabled` is false or the SQLite file could
     /// not be opened — the run continues without history rather than failing.
     pub history: Option<Arc<dyn HistoryPort>>,
@@ -109,7 +110,7 @@ fn measurement_port(
 /// becomes a no-op and no commands arrive.
 type FleetPorts = (
     Arc<dyn controller::telemetry_port::TelemetryPort>,
-    Option<tokio::sync::mpsc::Receiver<Vec<u8>>>,
+    Option<tokio::sync::mpsc::Receiver<FleetCommandMessage>>,
 );
 
 fn fleet_ports(ven_name: &str) -> FleetPorts {

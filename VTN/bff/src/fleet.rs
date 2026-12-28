@@ -44,6 +44,9 @@ pub struct VenLiveState {
     /// When the objective this VEN reports last changed (not set by the first one seen): the
     /// instant the Fleet page asks the fleet plan "as of" for its line from before the change.
     pub objective_changed_at: Option<DateTime<Utc>>,
+    /// Whether the VEN's forecast inputs are pinned, as it reports on its `forecast_pin` leaf;
+    /// `None` until it has reported (a VEN that predates pins never does).
+    pub forecast_pin: Option<ForecastPinState>,
 }
 
 impl VenLiveState {
@@ -55,6 +58,7 @@ impl VenLiveState {
             objective: None,
             command: None,
             objective_changed_at: None,
+            forecast_pin: None,
         }
     }
 
@@ -106,7 +110,7 @@ pub struct FleetIngestStatus {
     pub last_error: Option<String>,
 }
 
-use lab_core::fleet_channel::{fleet_subscription, leaf, ObjectiveCommand};
+use lab_core::fleet_channel::{fleet_subscription, leaf, ForecastPinState, ObjectiveCommand};
 /// The topic shape, leaf names and broker settings are shared with the VEN.
 pub use lab_core::fleet_channel::{parse_topic, BrokerConfig as FleetMqttConfig};
 
@@ -148,6 +152,10 @@ pub fn apply_message(
         leaf::COMMAND_OBJECTIVE => match serde_json::from_slice(payload) {
             Ok(command) => entry.command = Some(command),
             Err(e) => tracing::warn!(ven, error = %e, "unreadable fleet objective command"),
+        },
+        leaf::FORECAST_PIN => match serde_json::from_slice(payload) {
+            Ok(pin) => entry.forecast_pin = Some(pin),
+            Err(e) => tracing::warn!(ven, error = %e, "unreadable forecast pin"),
         },
         // Other leaves are not part of the live state. `trace` and `plan` go to the store from
         // the ingest loop; `signals` is published by no VEN yet. Ignored rather than warned
@@ -487,5 +495,18 @@ mod tests {
         assert!(!state["ven-1"].command_pending());
         apply_message(&mut state, "ven-1", "command/objective", b"", now());
         assert!(!state["ven-1"].command_pending(), "released");
+    }
+
+    #[test]
+    fn apply_message_keeps_the_forecast_pin_a_ven_reports() {
+        let mut state = BTreeMap::new();
+        let pin = br#"{"pinned": true, "since": "2026-12-28T09:00:00Z", "until": "2026-12-28T11:00:00Z", "weather_issued_at": null}"#;
+        apply_message(&mut state, "ven-1", "forecast_pin", pin, now());
+        assert!(state["ven-1"].forecast_pin.as_ref().unwrap().pinned);
+        apply_message(&mut state, "ven-1", "forecast_pin", b"garbled", now());
+        assert!(
+            state["ven-1"].forecast_pin.as_ref().unwrap().pinned,
+            "an unreadable message keeps the last pin"
+        );
     }
 }

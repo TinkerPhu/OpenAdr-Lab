@@ -16,14 +16,14 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use lab_core::fleet_channel::{leaf, ven_topic_root, BrokerConfig};
+use lab_core::fleet_channel::{leaf, ven_topic_root, BrokerConfig, ForecastPinState};
 use rumqttc::{AsyncClient, Event, MqttOptions, Packet, QoS};
 use serde::Serialize;
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 
 use crate::controller::telemetry_port::{
-    to_wire, PlanBody, TelemetryBody, TelemetryPort, TraceBody,
+    to_wire, FleetCommandMessage, PlanBody, TelemetryBody, TelemetryPort, TraceBody,
 };
 use crate::entities::objective_setting::ObjectiveSetting;
 
@@ -96,7 +96,11 @@ fn cadence_reached(last_ms: i64, now_ms: i64, every_ms: i64) -> bool {
 #[derive(Default)]
 struct LatestLeaves {
     objective: Option<Arc<ObjectiveSetting>>,
+    forecast_pin: Option<Arc<ForecastPinState>>,
 }
+
+/// The command leaves this VEN subscribes to.
+const COMMAND_LEAVES: [&str; 2] = [leaf::COMMAND_OBJECTIVE, leaf::COMMAND_FORECAST_PIN];
 
 /// Commands queued for `tasks::fleet_command` before the broker's are dropped.
 /// A command is a person's click; eight unconsumed ones means the consumer is
@@ -117,13 +121,13 @@ pub struct FleetMqttPublisher {
 }
 
 impl FleetMqttPublisher {
-    /// Connect and start the event loop. The receiver yields every payload
-    /// that arrives on `command/objective`, for `tasks::fleet_command`.
+    /// Connect and start the event loop. The receiver yields every message
+    /// that arrives on a command leaf (`COMMAND_LEAVES`), for `tasks::fleet_command`.
     ///
     /// `rumqttc` reconnects internally, so the loop is spawned once and
     /// outlives any broker restart. `connected` tracks what the loop last saw,
     /// which is what `/health` and the VEN UI report.
-    pub fn spawn(config: FleetMqttConfig) -> (Self, mpsc::Receiver<Vec<u8>>) {
+    pub fn spawn(config: FleetMqttConfig) -> (Self, mpsc::Receiver<FleetCommandMessage>) {
         let broker = &config.broker;
         let status_topic = format!("{}/{}", config.topic_root, leaf::STATUS);
         let (client, mut eventloop) = AsyncClient::new(mqtt_options(&config, &status_topic), 32);
@@ -135,7 +139,10 @@ impl FleetMqttPublisher {
         let loop_client = client.clone();
         let loop_latest = latest.clone();
         let topic_root = config.topic_root.clone();
-        let command_topic = format!("{topic_root}/{}", leaf::COMMAND_OBJECTIVE);
+        let command_topics: Vec<(String, &'static str)> = COMMAND_LEAVES
+            .iter()
+            .map(|l| (format!("{topic_root}/{l}"), *l))
+            .collect();
         let (host, port) = (broker.host.clone(), broker.port);
         tokio::spawn(async move {
             loop {
@@ -161,16 +168,25 @@ impl FleetMqttPublisher {
                         // runs on every connect; a retained command arrives
                         // right after it. `try_`: this task is the one that
                         // drains the request queue, so it must not wait on it.
-                        if let Err(e) = loop_client.try_subscribe(&command_topic, QoS::AtLeastOnce)
-                        {
-                            warn!(topic = command_topic, error = %e, "could not subscribe to fleet commands");
+                        for (topic, _) in &command_topics {
+                            if let Err(e) = loop_client.try_subscribe(topic, QoS::AtLeastOnce) {
+                                warn!(topic, error = %e, "could not subscribe to fleet commands");
+                            }
                         }
                         republish_latest(&loop_client, &topic_root, &loop_latest);
                     }
-                    Ok(Event::Incoming(Packet::Publish(p))) if p.topic == command_topic => {
-                        if command_tx.try_send(p.payload.to_vec()).is_err() {
+                    Ok(Event::Incoming(Packet::Publish(p))) => {
+                        let Some(&(_, leaf)) = command_topics.iter().find(|(t, _)| *t == p.topic)
+                        else {
+                            continue;
+                        };
+                        let message = FleetCommandMessage {
+                            leaf,
+                            payload: p.payload.to_vec(),
+                        };
+                        if command_tx.try_send(message).is_err() {
                             warn!(
-                                topic = command_topic,
+                                topic = p.topic,
                                 "fleet command dropped: consumer not keeping up"
                             );
                         }
@@ -254,11 +270,17 @@ fn announce_online(client: AsyncClient, topic: String) {
 
 /// Re-send the newest objective after a (re)connect.
 fn republish_latest(client: &AsyncClient, topic_root: &str, latest: &Mutex<LatestLeaves>) {
-    let objective = latest
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .objective
-        .clone();
+    let (objective, forecast_pin) = {
+        let l = latest.lock().unwrap_or_else(|e| e.into_inner());
+        (l.objective.clone(), l.forecast_pin.clone())
+    };
+    if let Some(p) = forecast_pin {
+        publish_leaf_detached(
+            client.clone(),
+            format!("{topic_root}/{}", leaf::FORECAST_PIN),
+            p,
+        );
+    }
     if let Some(o) = objective {
         publish_leaf_detached(
             client.clone(),
@@ -398,6 +420,16 @@ impl TelemetryPort for FleetMqttPublisher {
             self.client.clone(),
             self.leaf_topic(leaf::OBJECTIVE),
             setting,
+        );
+    }
+
+    fn publish_forecast_pin(&self, state: &ForecastPinState) {
+        let state = Arc::new(state.clone());
+        self.remember(|l| l.forecast_pin = Some(state.clone()));
+        publish_leaf_detached(
+            self.client.clone(),
+            self.leaf_topic(leaf::FORECAST_PIN),
+            state,
         );
     }
 }

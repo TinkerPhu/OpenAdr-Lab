@@ -108,11 +108,30 @@ pub async fn save(pool: &PgPool, run: &Run) -> Result<i64> {
 
 /// The newest run, if there was one.
 pub async fn latest(pool: &PgPool) -> Result<Option<Run>> {
-    let row: Option<Value> = sqlx::query_scalar(
-        "SELECT payload_json FROM lab_recorder.steering_run ORDER BY id DESC LIMIT 1",
+    Ok(recent(pool, 1).await?.into_iter().next())
+}
+
+/// The newest `limit` runs, newest first.
+pub async fn recent(pool: &PgPool, limit: i64) -> Result<Vec<Run>> {
+    let rows: Vec<Value> = sqlx::query_scalar(
+        "SELECT payload_json FROM lab_recorder.steering_run ORDER BY id DESC LIMIT $1",
     )
-    .fetch_optional(pool)
+    .bind(limit)
+    .fetch_all(pool)
     .await?;
+    Ok(rows
+        .into_iter()
+        .map(serde_json::from_value)
+        .collect::<Result<_, _>>()?)
+}
+
+/// One run by its id.
+pub async fn by_id(pool: &PgPool, id: i64) -> Result<Option<Run>> {
+    let row: Option<Value> =
+        sqlx::query_scalar("SELECT payload_json FROM lab_recorder.steering_run WHERE id = $1")
+            .bind(id)
+            .fetch_optional(pool)
+            .await?;
     Ok(row.map(serde_json::from_value).transpose()?)
 }
 
@@ -201,5 +220,25 @@ impl SteeringPorts for BffPorts {
     }
     async fn save(&self, run: &Run) -> Result<i64> {
         save(&self.pool, run).await
+    }
+    async fn pin(&self, vens: &[String], until: Option<DateTime<Utc>>) -> Result<()> {
+        let publisher = self
+            .ctx
+            .fleet_commands
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("no fleet broker is configured"))?;
+        let vens = if vens.is_empty() {
+            self.known().await
+        } else {
+            vens.to_vec()
+        };
+        crate::fleet_command::pin_vens(
+            publisher.as_ref(),
+            &self.ctx.fleet_root,
+            &vens,
+            until,
+            Utc::now(),
+        )
+        .map_err(|e| anyhow::anyhow!("forecast pin not published: {e}"))
     }
 }

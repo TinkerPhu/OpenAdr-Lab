@@ -60,3 +60,17 @@ Feature: Steering the fleet from one page (fleet steering)
     And the advisor's event on the VTN carries that round's prices
     When I undo the advisor run
     Then the advisor's event is gone from the VTN
+
+  Scenario: A frozen advisor run pins its VEN's forecasts until it is undone, and its rounds export as CSV
+    Given I create a rate-system program and save its ID
+    And the steering target is cleared
+    And I wait for the fleet plan to carry the plan the VEN is working to
+    And I start the steering target from the plan of "ven-1" for 3 hours
+    And I lower the steering target 5 kW below the plan
+    And I publish the advisor's starting tariff of 0.30 EUR/kWh over the target for "ven-1"
+    When I start the advisor on that event for "ven-1" with a threshold of 0.1 kW, freezing its forecasts
+    Then within 60 seconds the Weather page of "VEN-1" says its forecasts are pinned
+    And within 60 seconds the fleet shows "ven-1" with its forecasts pinned
+    When I undo the advisor run
+    Then within 60 seconds the Weather page of "VEN-1" says its forecasts are live
+    And the advisor run log lists the run as frozen, and its CSV has the baseline row

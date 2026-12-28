@@ -11,7 +11,8 @@ from datetime import datetime, timedelta, timezone
 from behave import given, then, when
 from features.helpers.api_client import bff_get, bff_post, bff_put, vtn_delete, vtn_get
 from features.helpers.wait import poll_until
-from features.steps.fleet_objective_steps import _commanded
+import requests
+from features.steps.fleet_objective_steps import VEN_URLS, _commanded
 
 ISO = "%Y-%m-%dT%H:%M:%S.000Z"
 
@@ -194,6 +195,16 @@ def _undo_if_open():
 
 @when('I start the advisor on that event for "{ven}" with a threshold of {kw:g} kW')
 def step_start_advisor(context, ven, kw):
+    _start_advisor(context, ven, kw, freeze=False)
+
+
+@when('I start the advisor on that event for "{ven}" with a threshold of {kw:g} kW, freezing its forecasts')
+def step_start_advisor_frozen(context, ven, kw):
+    _start_advisor(context, ven, kw, freeze=True)
+    assert context.run["frozen"], context.run
+
+
+def _start_advisor(context, ven, kw, freeze):
     context.add_cleanup(_undo_if_open)
     r = bff_post(
         "/api/steering/runs",
@@ -201,6 +212,7 @@ def step_start_advisor(context, ven, kw):
             "eventId": context.advisor_event_id,
             "vens": [ven],
             "thresholdKw": kw,
+            "freeze": freeze,
             # The editor's PRICE entry (signalRegistry EDITOR_FACTS), as the page sends it.
             "settings": {
                 "k0EurPerKwhPerKw": 0.005,
@@ -328,3 +340,37 @@ def step_target_flat(context, ven, hours):
 def step_target_flat_check(context):
     values = {s["targetKw"] for s, p in _planned_slots(context.steered_ven) if p is not None}
     assert len(values) == 1, values
+
+
+@then('within {seconds:d} seconds the Weather page of "{ven_label}" says its forecasts are {pin_state}')
+def step_weather_pin(context, seconds, ven_label, pin_state):
+    want = {"pinned": True, "live": False}[pin_state]
+    poll_until(
+        lambda: requests.get(f"{VEN_URLS[ven_label]}/weather", timeout=30).json().get("forecast_pin", {}),
+        lambda pin: pin.get("pinned") is want,
+        timeout=seconds,
+        interval=3,
+        description=f"{ven_label} forecasts {pin_state}",
+    )
+
+
+@then('within {seconds:d} seconds the fleet shows "{ven}" with its forecasts pinned')
+def step_fleet_pinned(context, seconds, ven):
+    def pin():
+        vens = bff_get("/api/fleet/power").json()["vens"]
+        return next((v.get("forecastPin") or {} for v in vens if v["venName"] == ven), {})
+
+    poll_until(pin, lambda p: p.get("pinned") is True, timeout=seconds, interval=3, description=f"{ven} pinned in the fleet")
+
+
+@then("the advisor run log lists the run as frozen, and its CSV has the baseline row")
+def step_run_log(context):
+    runs = bff_get("/api/steering/runs?limit=5").json()
+    listed = next((r for r in runs if r["id"] == context.run["id"]), None)
+    assert listed is not None and listed["frozen"], runs
+    r = bff_get(f"/api/steering/runs/{context.run['id']}/csv")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv"), r.text
+    lines = r.text.splitlines()
+    assert lines[0].startswith("run_id,round,"), lines[:2]
+    assert any(line.split(",")[1] == "0" for line in lines[1:]), "the baseline before round 1: " + str(lines[:3])
+

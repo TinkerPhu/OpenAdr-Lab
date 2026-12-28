@@ -67,6 +67,15 @@ function ObjectiveCell({ ven }: { ven: FleetVenLive }) {
             data-testid={`fleet-pending-${ven.venName}`}
           />
         )}
+        {ven.forecastPin?.pinned && (
+          <Chip
+            size="small"
+            color="info"
+            label="forecasts pinned"
+            title={`An advisor run holds this VEN's forecasts still until ${ven.forecastPin.until ? new Date(ven.forecastPin.until).toLocaleTimeString() : "it ends"}`}
+            data-testid={`fleet-pinned-${ven.venName}`}
+          />
+        )}
       </Stack>
     </TableCell>
   );

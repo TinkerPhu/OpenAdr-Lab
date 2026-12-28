@@ -2,7 +2,9 @@ import { useMemo, useState } from "react";
 import {
   Alert,
   Button,
+  Checkbox,
   Chip,
+  FormControlLabel,
   Stack,
   Table,
   TableBody,
@@ -14,6 +16,7 @@ import {
 } from "@mui/material";
 import {
   useEvents,
+  useFleetPower,
   useFleetSignals,
   usePrograms,
   useSignalRegistry,
@@ -22,10 +25,18 @@ import {
   useSteeringRun,
   useSteeringRunAction,
 } from "../api/hooks";
-import type { AdvisorRun, StopReason, SuggestedHour, VtnEvent } from "../api/types";
+import type { AdvisorRun, FleetVenLive, StopReason, SuggestedHour, VtnEvent } from "../api/types";
 import { advisorDraft } from "../utils/advisorDraft";
 import { replacedPriorities, toEventInput } from "../utils/signalDraft";
 import { TARIFF_KIND } from "../utils/signalKinds";
+
+/** What a frozen run's chip says: while open, how many of its VENs report their forecasts pinned. */
+function frozenLabel(run: AdvisorRun, open: boolean, live: FleetVenLive[]): string {
+  if (!open) return "Forecasts were frozen";
+  const steered = run.vens.length === 0 ? live : live.filter((v) => run.vens.includes(v.venName));
+  const pinned = steered.filter((v) => v.forecastPin?.pinned).length;
+  return `Forecasts frozen: ${pinned} of ${steered.length} VENs pinned`;
+}
 
 /** The tariff ahead the advisor starts from: as far as the longest target reaches. */
 const SIGNALS_AHEAD_MINUTES = 48 * 60;
@@ -132,6 +143,8 @@ export function AdvisorPanel({ vens, nowMs }: { vens: string[]; nowMs: number })
   const [rounds, setRounds] = useState(3);
   const [k0, setK0] = useState(0.005);
   const [maxStep, setMaxStep] = useState(0.1);
+  const [freeze, setFreeze] = useState(true);
+  const fleet = useFleetPower();
 
   const run = runQuery.data?.run ?? null;
   const busy = runQuery.data?.busy ?? false;
@@ -159,6 +172,7 @@ export function AdvisorPanel({ vens, nowMs }: { vens: string[]; nowMs: number })
       start: {
         vens,
         thresholdKw,
+        freeze,
         settings: {
           k0EurPerKwhPerKw: k0,
           maxStepEurPerKwh: maxStep,
@@ -219,6 +233,17 @@ export function AdvisorPanel({ vens, nowMs }: { vens: string[]; nowMs: number })
               inputProps={{ "data-testid": "advisor-max-step", step: 0.01, min: 0 }}
               sx={{ width: 170 }}
             />
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={freeze}
+                  onChange={(e) => setFreeze(e.target.checked)}
+                  inputProps={{ "data-testid": "advisor-freeze" } as React.InputHTMLAttributes<HTMLInputElement>}
+                />
+              }
+              label="Freeze forecasts during the run"
+              title="The steered VENs hold the weather forecast and the forecaster's series they have at the start (at most 6 h), so the plans change only because of the prices"
+            />
             <Button
               variant="contained"
               disabled={!draft.ok || startRun.isPending}
@@ -247,6 +272,14 @@ export function AdvisorPanel({ vens, nowMs }: { vens: string[]; nowMs: number })
         <Stack spacing={1} data-testid="advisor-run">
           <Stack direction="row" spacing={1} alignItems="center">
             <Chip label={`Run ${run.id}: ${run.state}`} data-testid="advisor-state" />
+            {run.frozen && (
+              <Chip
+                size="small"
+                color={open ? "info" : "default"}
+                label={frozenLabel(run, open, fleet.data?.vens ?? [])}
+                data-testid="advisor-frozen"
+              />
+            )}
             {run.stopReason && (
               <Typography variant="body2" data-testid="advisor-stop-reason">
                 {STOP_WORDS[run.stopReason]}

@@ -279,23 +279,23 @@ pub fn spawn_fleet_plan(
     );
 }
 
-/// The objective on the fleet channel (openspec `opportunistic-objective` D10): the
-/// start-up setting goes out on the `objective` leaf (the publisher re-sends it on every
-/// connect), and the commands arriving on `command/objective` are carried out. Spawned during
+/// The fleet channel's commands (openspec `opportunistic-objective` D10, `fleet-cockpit-freeze`): the
+/// start-up objective and "no forecast pin" go out on their leaves (the publisher re-sends them on
+/// every connect), and the commands arriving on the command leaves are carried out. Spawned during
 /// assembly like the trace bridge, so a retained command is consumed as soon as it arrives.
 pub async fn spawn_fleet_commands(
-    commands: Option<tokio::sync::mpsc::Receiver<Vec<u8>>>,
-    active_objective: &crate::app_ctx::ActiveObjective,
-    trigger_tx: &crate::app_ctx::PlanTriggerTx,
-    telemetry: &crate::app_ctx::Telemetry,
+    commands: Option<
+        tokio::sync::mpsc::Receiver<crate::controller::telemetry_port::FleetCommandMessage>,
+    >,
+    targets: tasks::fleet_command::FleetCommandTargets,
 ) {
-    telemetry.publish_objective(&*active_objective.read().await);
+    targets
+        .telemetry
+        .publish_objective(&*targets.setting.read().await);
+    targets
+        .telemetry
+        .publish_forecast_pin(&targets.state.forecast_pin_state().await);
     if let Some(commands) = commands {
-        tasks::fleet_command::spawn(
-            commands,
-            active_objective.clone(),
-            trigger_tx.clone(),
-            telemetry.clone(),
-        );
+        tasks::fleet_command::spawn(commands, targets);
     }
 }
