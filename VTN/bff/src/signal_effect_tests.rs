@@ -94,6 +94,19 @@ fn ven_effect_without_a_plan_before_compares_nothing() {
 }
 
 #[test]
+fn ven_effect_with_no_hour_both_plans_cover_knows_no_cost() {
+    let before = plan("p1", &[(4.0, 0.0); 4]);
+    let mut after = plan("p2", &[(4.0, 0.0); 4]);
+    for s in &mut after.slots {
+        s.start += Duration::hours(1);
+        s.end += Duration::hours(1);
+    }
+    let e = ven_effect("ven-1", Some(&before), Some(&after), &grid()[..1]);
+    assert!(e.hours.is_empty());
+    assert_eq!(e.extra_cost_eur, None);
+}
+
+#[test]
 fn ven_hours_touched_counts_each_interval_hour_once_per_targeted_ven() {
     assert_eq!(ven_hours_touched(&[(t(0), t(4)), (t(4), t(8))], 5), 10.0);
 }

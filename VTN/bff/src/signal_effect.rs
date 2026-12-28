@@ -147,6 +147,8 @@ pub fn ven_effect(
             });
         }
     }
+    // No hour compared is no cost known, not a cost of zero.
+    let extra_cost_eur = if hours.is_empty() { None } else { extra_cost };
     let net_change_kwh = hours
         .iter()
         .map(|h| (h.after_kw - h.before_kw) * (h.end - h.start).num_seconds() as f64 / 3600.0)
@@ -169,13 +171,9 @@ pub fn ven_effect(
                 removed_kwh,
             })
             .collect(),
-        hours,
         net_change_kwh,
-        extra_cost_eur: if before.is_some() && after.is_some() {
-            extra_cost
-        } else {
-            None
-        },
+        hours,
+        extra_cost_eur,
     }
 }
 
