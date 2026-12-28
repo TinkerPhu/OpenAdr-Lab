@@ -1,4 +1,4 @@
-"""Model A: the constants of the running PV model pv-weather-2, fitted to the measured inverter output.
+"""Model A: the constants of the running PV model pv-2026-12-27, fitted to the measured inverter output.
 
 The model is lab-forecast's `pv_model::hour_ac_kw`, called through the binary `pv_model_eval`
 (`rust_model.py`), so what is fitted is what the forecaster and the VEN run. Per SRF hour (hour-start
@@ -17,6 +17,7 @@ and the location guard's reference values (for the host's VEN/.env only; never c
 
 from __future__ import annotations
 
+import datetime
 import json
 import sys
 
@@ -120,7 +121,7 @@ def yaml_block(b: dict) -> str:
     """ven-1's `weather:` block as profile YAML (indented for the asset)."""
     flat = lambda xs: "[" + ", ".join(f"{x:g}" for x in xs) + "]"
     h, n = b["horizon"], b["horizon"]["near_obstacles"]
-    lines = ["    weather:"]
+    lines = ["    weather:", f"      fit: pv-{datetime.date.today().isoformat()}"]
     for k in ("tilt_deg", "azimuth_deg", "rated_kwp", "performance_ratio", "temp_coeff_pct_per_c",
               "sky_diffuse_factor", "albedo", "kt_mid", "kt_width"):
         lines.append(f"      {k}: {b[k]:g}")
@@ -146,7 +147,7 @@ def main() -> None:
         keep = ~((temp < 3) & (f > 1500) & (y < 0.2 * f))
         print(f"dropped as snow/outage: {int((~keep).sum())} hours", flush=True)
         p = fit(model, y, keep, p)
-        lines = ["Model A (pv-weather-2 through pv_model_eval), full fit (all months):"]
+        lines = ["Model A (pv-2026-12-27 through pv_model_eval), full fit (all months):"]
         lines += [f"  {n:22s} {v:10.4f}" for n, v in zip(NAMES, p)]
 
         committed = model(committed_block()) * 1000.0

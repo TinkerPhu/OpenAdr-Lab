@@ -1,6 +1,6 @@
 # PV fit: learning the PV forecast from the past
 
-Fits the constants of the running PV model (`pv-weather-2`, `lab-forecast/src/pv_model.rs`,
+Fits the constants of the running PV model (`lab-forecast/src/pv_model.rs`; the live fit is `pv-2026-12-27`,
 docs/architecture/weather_forecast.md "The PV model") to 2.5 years of SRF forecasts and the measured
 inverter output. The model is evaluated through the binary `pv_model_eval` (`rust_model.py`), so what
 is fitted is exactly what the forecaster and the VEN run. Nothing here changes the live forecast: new
@@ -66,6 +66,10 @@ when the committed constants' monthly score drifts.
 2. **Fit**: build the binary (above), then `python model_a.py | tee ../results/pv_fit/model_a.log`. It
    prints each test month with the refit's and the committed constants' MAE and bias, the weighted
    totals, ven-1's `weather:` block fitted on the last 12 months, and the two location-guard values.
+   The block names the fit by the day it ran, `fit: pv-YYYY-MM-DD`. It is the `model_version` of
+   every series the array produces, so a refit is told apart by its name; for a second fit committed
+   on the same day, change it to `pv-YYYY-MM-DD-b` (`-c`, … after that). The profile refuses any
+   other form.
 3. **Decide.** Do not commit when
    - the refit's validation MAE is not better than the committed constants' (a refit must earn its
      place), or the bias grows beyond about ±100 W;
@@ -75,7 +79,9 @@ when the committed constants' monthly score drifts.
    - the training data mix two supplier products (as SRF's 2026-01 shift): wait until 12 months of the
      new one exist.
 4. **Commit** the printed block into `VEN/profiles/ven-1.yaml` (the `weather:` block of the `pv`
-   asset) on a branch, and hand it to CI. The profile is in the repo: it carries constants, never a
+   asset) on a branch, and hand it to CI. When the defaults should follow the new fit as well (they
+   are ven-1's constants), change the `DEFAULT_*` constants and `DEFAULT_FIT` in
+   `lab-forecast/src/pv_profile.rs` in the same commit. The profile is in the repo: it carries constants, never a
    position.
 5. **Set the guard's reference** on each host: the two printed `PV_FIT_REFERENCE_*` lines go into
    `VEN/.env` on Node1 and Node2 (gitignored). Never into a file in the repo, a commit message or an
@@ -88,11 +94,11 @@ when the committed constants' monthly score drifts.
 
 - **Time base.** SRF's `_time` is the hour start and its irradiance the hour mean: the clear-sky
   match is best with no shift and twice as bad 30 min off. Evaluating the sun over the hour instead of
-  at its start lowered the old model's error by 8 %; pv-weather-2 averages 12 points per hour.
-- **pv-weather-2 through the Rust model** (19 test months, 5579 daylight hours, forward-chained):
+  at its start lowered the old model's error by 8 %; the model averages 12 points per hour.
+- **Fit pv-2026-12-27 through the Rust model** (19 test months, 5579 daylight hours, forward-chained):
   hourly MAE 665 W, RMSE 984 W, bias +86 W, daily energy MAE 4.5 kWh. The same hours with the
-  constants committed before the refit (pv-weather-2 with ven-1's old block, PR 0.84 and defaults):
-  814 W, 1129 W, +388 W, 6.5 kWh. The retired pv-weather-1 scored 816 W. The earlier Python
+  constants committed before the refit (the same model with ven-1's old block, PR 0.84 and defaults):
+  814 W, 1129 W, +388 W, 6.5 kWh. The model before this one scored 816 W. The earlier Python
   prototype of the same chain (Ineichen clear sky, 9 field points instead of the band) reached
   654 W: the Rust chain's own clear sky and the 5-deg band together cost 1.7 %.
 - **The direct share** follows the clear-sky index with a steep switch around kt 0.42 (width 0.07);

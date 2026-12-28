@@ -1,4 +1,4 @@
-//! The PV hour model `pv-weather-2`: one hour of a weather forecast to the mean AC power of one array
+//! The PV hour model: one hour of a weather forecast to the mean AC power of one array
 //! (`docs/architecture/weather_forecast.md`, "PV model"). Fitted to the site by `experiments/pv_fit`,
 //! which evaluates this very function through the `pv_model_eval` binary.
 //!
@@ -19,8 +19,20 @@ use crate::pv_snow::PvSnowState;
 use crate::solar::{hour_clear_sky, HourClearSky, SolarPosition};
 use crate::weather::{GeoPosition, WeatherForecastSample};
 
-/// `model_version` of every PV series this model produces.
-pub const MODEL_VERSION: &str = "pv-weather-2";
+/// The `model_version` of a PV series summed over arrays that run on `fits` (their fit names,
+/// `pv_profile::WeatherPvConfig::fit_name`): the one fit, or the distinct fits sorted and joined by
+/// `+`; the defaults' fit when there is none. The model is named by the fit, not by the code: the
+/// formula is the same for every fit, the constants are not.
+pub fn model_version(fits: &[&str]) -> String {
+    let mut names: Vec<&str> = fits.to_vec();
+    names.sort_unstable();
+    names.dedup();
+    if names.is_empty() {
+        crate::pv_profile::DEFAULT_FIT.to_string()
+    } else {
+        names.join("+")
+    }
+}
 /// Points per hour: the middles of 5-minute steps.
 pub const POINTS_PER_HOUR: u32 = 12;
 /// Below this mean clear-sky GHI an hour has no usable clear-sky index: all its light counts as diffuse.

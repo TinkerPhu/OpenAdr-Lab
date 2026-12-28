@@ -183,14 +183,14 @@ def step_pv_transform_request(context, hours):
     assert context.transform_reply is not None, "no reply to the PV transform request"
 
 
-@then('the reply names the model "{model}" with a constants id and the location guard')
+@then('the reply names the model by its fit "{model}" and carries the location guard')
 def step_pv_transform_reply_names(context, model):
     reply = context.transform_reply
     assert reply.get("error") is None, reply
     assert reply["v"] == 2, reply
     assert reply["request_id"] == context.transform_request["request_id"], reply
     assert reply["model_version"] == model, reply
-    assert len(reply["constants_id"]) == 8, reply
+    assert "constants_id" not in reply, reply
     assert reply["location_guard"]["state"] in ("within", "moved", "no_reference"), reply
 
 

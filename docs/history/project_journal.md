@@ -17839,3 +17839,31 @@ fleet moves load, it does not drop it). The target stays advice for the advisor;
 still be published by hand.
 
 **Issues:** none.
+
+## PV models named by their fit (066-pv-fit-name)
+
+**What:** a PV model is now named by the date its constants were fitted. The `weather:` block of a PV
+asset takes `fit: pv-2026-12-27` (a second fit on one day `-b`; the profile refuses any other form), and
+`lab_forecast::pv_profile::DEFAULT_FIT` names the defaults' fit for a block without one. Each array's
+series carries its fit as `model_version`, the site total the distinct fits joined by `+`
+(`pv_model::model_version`), the far series `pv-far-<date>` (`far_pv::model_version`); the Weather page's
+model card shows the array's fit. The PV transform's reply drops `constants_id` and stays `v` 2. The
+constants `pv_model::MODEL_VERSION` ("pv-weather-2") and `far_pv::MODEL_VERSION` are gone; the fitter
+prints the `fit:` line with the block (`experiments/pv_fit/model_a.py`, README "Refit and go live").
+
+**Why:** the operator's decisions R-231 (4) (c) and (d), relayed by the home coordinator's session
+2026-12-28: the fit date replaces "pv-weather-2" and the separate constants id, and pv-weather-1 leaves
+the lab's code and stored outputs. The reply change was agreed with the home coordinator's session;
+its pv_rebuild is redeployed first (it accepts a reply with or without `constants_id`), then the
+forecaster.
+
+**Stored outputs:** retained messages on both brokers carried no pv-weather-1 (the home broker's
+forecast topics and the coordinator's `pv_rebuilt` carry pv-weather-2 until the next run after the
+deploy). ven-1's history held 28,638 forecast-accuracy samples labelled pv-weather-1 (2026-11 to
+2026-12-27); they were exported to a CSV beside the database on Node1 and deleted. No other VEN had
+any. The repo had no fixture with the name; this journal keeps its past mentions as history.
+
+**Issues:** rustc 1.9x panicked in the resolver (`slice index starts at 46 but ends at 44`) on the red
+run, while the new tests named functions that did not exist yet; clearing the incremental cache did not
+help, and the panic went away once the names existed.
+

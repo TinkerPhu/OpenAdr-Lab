@@ -818,7 +818,7 @@ mod tests {
             base_load_asset: Some("house".into()),
             ..Default::default()
         };
-        let pv = ForecastPayload::pv_natural(meta("pv-weather-2"), grid, vec![1.0, 1.0]).unwrap();
+        let pv = ForecastPayload::pv_natural(meta("pv-2026-12-27"), grid, vec![1.0, 1.0]).unwrap();
         let load =
             ForecastPayload::base_load(meta("base-load-profile-1"), grid, vec![0.9, 0.9]).unwrap();
         received.apply("pv/pv", &serde_json::to_vec(&pv).unwrap(), ts(0));
@@ -839,7 +839,7 @@ mod tests {
                 .find(|s| s.asset_id == id && s.lead_kind == ForecastLeadKind::Near)
                 .unwrap()
         };
-        assert_eq!(near("pv").model_version.as_deref(), Some("pv-weather-2"));
+        assert_eq!(near("pv").model_version.as_deref(), Some("pv-2026-12-27"));
         assert_eq!(
             near("house").model_version.as_deref(),
             Some("base-load-profile-1")

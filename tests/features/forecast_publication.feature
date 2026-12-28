@@ -40,12 +40,12 @@ Feature: Forecast publication — the lab-forecaster publishes retained PV forec
     And the lab-forecaster has published a retained far PV forecast for VEN-1's site
     And that forecast declares power in kW, positive for generation, natural, as the average over each step
     And that forecast is valid for 90 minutes and covers 48 hours
-    And that forecast starts at the first three-hour sample in 3-hour steps and names the model "pv-weather-far-2"
+    And that forecast starts at the first three-hour sample in 3-hour steps and names the model "pv-far-2026-12-27"
 
   @forecast-publication
   Scenario: A PV transform request is answered with the live model's PV for the past hours it names
     Given a weather forecast message is published to the test Mosquitto broker for VEN-1
     Then the lab-forecaster has published a retained PV forecast for the array "pv" of VEN-1's site
     When a PV transform request for 3 past hours with SRF symbols is published for VEN-1's site
-    Then the reply names the model "pv-weather-2" with a constants id and the location guard
+    Then the reply names the model by its fit "pv-2026-12-27" and carries the location guard
     And the reply has 3 hours, PV in daylight and a null kW for the hour without irradiance

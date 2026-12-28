@@ -415,7 +415,7 @@ mod tests {
         PayloadMeta {
             generated_at: t(10, 0),
             valid_until: t(11, 30),
-            model_version: "pv-weather-2".into(),
+            model_version: "pv-2026-12-27".into(),
             producer_id: "forecaster-a".into(),
             confidence: 0.8,
         }

@@ -1,4 +1,4 @@
-"""The running PV model, pv-weather-2, called from Python: the fit evaluates exactly what the forecaster
+"""The running PV model, pv-2026-12-27, called from Python: the fit evaluates exactly what the forecaster
 and the VEN run (lab-forecast `pv_model::hour_ac_kw`, through the binary `pv_model_eval`).
 
 Build the binary once:

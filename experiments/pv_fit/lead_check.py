@@ -1,4 +1,4 @@
-"""Forecast skill by lead time. Model A (pv-weather-2 through `pv_model_eval`) is fitted on the age-0
+"""Forecast skill by lead time. Model A (pv-2026-12-27 through `pv_model_eval`) is fitted on the age-0
 hours of the TRAIN_MONTHS before 2026 and applied to the SRF forecasts of 2026 at every lead
 (age_h 0..48), with the forecast's own temperature (the measured one is not known ahead). A per-lead-band
 gain is fitted on the pre-2026 forecasts (the calibration candidate) and tested on 2026.

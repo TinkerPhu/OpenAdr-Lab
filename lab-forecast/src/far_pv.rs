@@ -16,8 +16,15 @@ use crate::pv_snow::PvSnowState;
 use crate::solar::{hour_clear_sky, interpolate_clamped, weather_pv_forecast_series};
 use crate::weather::{GeoPosition, WeatherForecast, WeatherForecastSample, WeatherThreeHourSample};
 
-/// `model_version` of the far series.
-pub const MODEL_VERSION: &str = "pv-weather-far-2";
+/// The `model_version` of the far series over arrays that run on `fits`: the hourly series' name
+/// (`pv_model::model_version`) with every fit as `pv-far-<date>`.
+pub fn model_version(fits: &[&str]) -> String {
+    crate::pv_model::model_version(fits)
+        .split('+')
+        .map(|fit| fit.replacen("pv-", "pv-far-", 1))
+        .collect::<Vec<_>>()
+        .join("+")
+}
 /// The far series' step: the weather's own three-hour period.
 pub const STEP_S: u32 = 10_800;
 const PERIOD_H: u32 = 3;
@@ -195,6 +202,15 @@ mod tests {
         WeatherPvConfig::from_yaml("tilt_deg: 30.0\nazimuth_deg: 180.0\nrated_kwp: 10.0\n")
             .unwrap()
             .to_params()
+    }
+
+    #[test]
+    fn model_version_is_the_fit_name_of_the_far_series() {
+        assert_eq!(model_version(&["pv-2026-12-27"]), "pv-far-2026-12-27");
+        assert_eq!(
+            model_version(&["pv-2027-01-05-b", "pv-2026-12-27"]),
+            "pv-far-2026-12-27+pv-far-2027-01-05-b"
+        );
     }
 
     fn utc(d: u32, h: u32) -> DateTime<Utc> {
@@ -504,7 +520,7 @@ mod tests {
             .collect();
         for (far, reference) in far_kw.iter().zip(&reference_period_kw) {
             if *reference > 0.5 {
-                // pv-weather-2's direct share switches steeply around a clear-sky index of 0.5, so an
+                // pv-2026-12-27's direct share switches steeply around a clear-sky index of 0.5, so an
                 // index interpolated across the period misses a single period by up to ~17 % (12–15 UTC
                 // here); the day's energy below stays within 5 %.
                 let ratio = far / reference;

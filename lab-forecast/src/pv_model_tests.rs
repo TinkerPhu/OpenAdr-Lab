@@ -1,6 +1,6 @@
 use super::*;
 use crate::pv_params::{HorizonBand, NearObstacles};
-use crate::pv_profile::WeatherPvConfig;
+use crate::pv_profile::{WeatherPvConfig, DEFAULT_FIT};
 use crate::solar::solar_position;
 use crate::weather::SkyCondition;
 use chrono::{Duration, TimeZone};
@@ -286,7 +286,7 @@ fn location_guard_same_state_ignores_the_distance() {
     assert!(!a.same_state(&LocationGuard::Moved { distance_km: 3.0 }));
 }
 
-/// Cost measurement (pv-weather-2 task 2.6), not a pass/fail check: run with
+/// Cost measurement (pv-2026-12-27 task 2.6), not a pass/fail check: run with
 /// `cargo test --release -p lab-forecast series_cost -- --ignored --nocapture`.
 #[test]
 #[ignore = "timing measurement, run by hand"]
@@ -319,5 +319,18 @@ fn series_cost_of_49_hourly_samples() {
     println!(
         "weather_pv_forecast_series, 49 samples: {:.3} ms per call",
         t.elapsed().as_secs_f64() * 1000.0 / f64::from(runs)
+    );
+}
+
+#[test]
+fn model_version_names_the_fits_behind_a_series() {
+    assert_eq!(model_version(&[]), DEFAULT_FIT);
+    assert_eq!(
+        model_version(&["pv-2026-12-27", "pv-2026-12-27"]),
+        "pv-2026-12-27"
+    );
+    assert_eq!(
+        model_version(&["pv-2027-01-05", "pv-2026-12-27"]),
+        "pv-2026-12-27+pv-2027-01-05"
     );
 }

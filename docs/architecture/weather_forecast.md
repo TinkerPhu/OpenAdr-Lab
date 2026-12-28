@@ -120,7 +120,12 @@ cached forecast older than `max_age` (2 hours by default — a starting value,
 tune once real forecast-accuracy data exists) is rejected for planning
 purposes and the planner falls back to the sin model.
 
-## The PV model (`pv-weather-2`)
+## The PV model
+
+A model is named by its fit: the date the constants were fitted, `pv-2026-12-27` for the live one
+(`-b`, `-c`… for a second fit on one day). The name is the `fit` of the array's `weather:` block in the
+VEN profile, the defaults' fit (`lab_forecast::pv_profile::DEFAULT_FIT`) for a block without one, and the
+`model_version` of every series the array produces; the formula is the same for every fit.
 
 The weather feed's `ghi_w_m2` is Global Horizontal Irradiance: what a flat sensor measures, as the mean
 over one hour. The PV model turns one such hour into the mean AC power of one array over that hour. It is

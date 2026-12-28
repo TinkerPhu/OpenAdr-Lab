@@ -127,7 +127,7 @@ mod tests {
             PayloadMeta {
                 generated_at: at(10, 0),
                 valid_until: at(11, 30),
-                model_version: "pv-weather-2".into(),
+                model_version: "pv-2026-12-27".into(),
                 producer_id: "fc".into(),
                 confidence: 0.7,
             },
@@ -199,7 +199,7 @@ mod tests {
         assert_eq!(
             source,
             SeriesSource::Forecaster {
-                model_version: "pv-weather-2".into(),
+                model_version: "pv-2026-12-27".into(),
                 generated_at: at(10, 0)
             }
         );

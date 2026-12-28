@@ -31,7 +31,7 @@ fn request(series: Vec<serde_json::Value>) -> Vec<u8> {
 fn model(arrays: &[PvForecastParams], location: Option<GeoPosition>) -> PvTransformModel<'_> {
     PvTransformModel {
         arrays,
-        model_version: "pv-weather-2",
+        model_version: "pv-2026-12-27",
         location,
         location_guard: LocationGuard::Within { distance_km: 0.0 },
     }
@@ -135,12 +135,17 @@ fn pv_transform_is_the_live_series_for_each_hour() {
         PREFIX,
     )
     .unwrap();
+    let reply = pv_transform(&model(&arrays, Some(BERN)), &r);
+    // The model is named by its fit (model_version); there is no separate constants id.
+    assert!(serde_json::to_value(&reply)
+        .unwrap()
+        .get("constants_id")
+        .is_none());
     let PvTransformReply::Answer {
         series,
         model_version,
-        constants_id: id,
         ..
-    } = pv_transform(&model(&arrays, Some(BERN)), &r)
+    } = reply
     else {
         panic!("expected an answer")
     };
@@ -158,8 +163,7 @@ fn pv_transform_is_the_live_series_for_each_hour() {
         },
         PvSnowState::default(),
     );
-    assert_eq!(model_version, "pv-weather-2");
-    assert_eq!(id.len(), 8);
+    assert_eq!(model_version, "pv-2026-12-27");
     for (slot, live) in series.iter().zip(&live) {
         assert_eq!(slot.kw, Some(live.forecast_ac_kw));
         assert!(slot.kw.unwrap() > 0.5);
@@ -221,13 +225,4 @@ fn pv_transform_reply_has_the_agreed_wire_shape() {
         err,
         json!({ "v": 2, "request_id": "r2", "error": "not_ready", "detail": "d" })
     );
-}
-
-#[test]
-fn constants_id_changes_with_a_refit() {
-    let a = south_roof();
-    let mut b = a;
-    b.performance_ratio += 0.01;
-    assert_eq!(constants_id(&[a]), constants_id(&[a]));
-    assert_ne!(constants_id(&[a]), constants_id(&[b]));
 }

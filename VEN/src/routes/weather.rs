@@ -243,7 +243,7 @@ mod tests {
         };
         let resp = respond(None);
         let card = &resp.pv_model["pv"];
-        assert_eq!(card.model_version, lab_forecast::pv_model::MODEL_VERSION);
+        assert_eq!(card.model_version, lab_forecast::pv_profile::DEFAULT_FIT);
         assert_eq!(card.params.model.kt_mid, 0.45);
         assert_eq!(card.params.horizon.unwrap().bands[0].high_deg, 6.0);
         assert!(card.defaulted.contains(&"kt_width".to_string()));

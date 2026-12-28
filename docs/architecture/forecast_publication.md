@@ -91,12 +91,15 @@ Deleting the cache file loses only learned history.
 `pv_far/total/power_kw` carries the site's PV for the days after the hourly series, from the weather message's
 three-hour samples (`samples_3h`, schema 1.5.0, about 9 days). It is for display (the home console's 9-day curve via the
 digest); the VEN does not subscribe to it. `step_s` 10800, `start` the first three-hour period (it covers the end of the hourly
-series, so the two overlap by up to 2 h; SRF's grid rarely meets that end), one value per period, `model_version` `pv-weather-far-2`, natural PV, the same
+series, so the two overlap by up to 2 h; SRF's grid rarely meets that end), one value per period, `model_version` `pv-far-2026-12-27`, natural PV, the same
 freshness as the other series. No three-hour samples: no far series. Periods that are not 3 h back to back, or a
 `samples_3h` that breaks the bounds: no far series, the problem is logged, and the hourly series are published as usual.
 
-Every hourly PV series names its model as `model_version` `pv-weather-2`, the constant `pv_model::MODEL_VERSION` of the model that
-computed it (weather_forecast.md, "The PV model"); there is no setting for it.
+Every PV series names its model by the fit its arrays run on (weather_forecast.md, "The PV model"):
+an array's series carries the `fit` of its `weather:` block (`pv-2026-12-27`; the defaults' fit,
+`pv_profile::DEFAULT_FIT`, when the block has none), the site total the distinct fits of its arrays
+joined by `+` (`pv_model::model_version`), and the far series the same names as `pv-far-<date>`
+(`far_pv::model_version`). A refit commits a new name, so series of two fits are never confused.
 
 The far model (`lab-forecast/src/far_pv.rs`) runs the hourly PV model (`weather_pv_forecast_series`) on derived hourly samples:
 - SRF stamps a three-hour period at its end. Its irradiance equals the hourly value at the same stamp: the mean over the
@@ -138,15 +141,15 @@ with the home coordinator on 2026-12-27; code in `lab-forecast/src/pv_transform.
     sends that instead; it is mapped by `lab-forecast/src/srf_symbol.rs`, the repo's one copy of the
     weather publisher's table (the sign is dropped; an unlisted code is `unknown`).
   - If both are present, `sky_condition` wins.
-- **Reply.** `{"v": 2, "request_id", "model_version", "constants_id", "location_guard", "series":
+- **Reply.** `{"v": 2, "request_id", "model_version", "location_guard", "series":
   [{"valid_at", "kw", "snow_possible"}]}`.
   - `kw` is the site total over all arrays, the hour's mean AC power. It is computed by
     `solar::weather_pv_forecast_series`, the function the live forecast uses, with the snow state starting
     clear. An hour without GHI or temperature gets a null `kw`.
   - The sun is placed at the location of the last live weather message, and `location_guard` is that
     location's guard (as in the status).
-  - `model_version` is the live forecast's (`pv-weather-2`). `constants_id` is an 8-hex FNV-1a hash of
-    the arrays' constants: a refit changes it, and runs with different ids are not comparable.
+  - `model_version` is the live site total's, the fit the arrays run on (`pv-2026-12-27`): a refit
+    changes it, and runs with different names are not comparable.
 - **Errors.** `{"v": 2, "request_id", "error", "detail"}`, where `error` is one of:
   - `bad_request`: wrong `v`, an empty series, hours out of order, a fractional `symbol_id`, or a body
     that does not parse;

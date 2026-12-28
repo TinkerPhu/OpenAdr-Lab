@@ -12,6 +12,10 @@ use crate::pv_params::{
     PvModelConstants, PvSnowParams, HORIZON_BANDS,
 };
 
+/// The fit the default constants come from: an array without its own `fit` runs on it, and its series
+/// carry this name. A refit renames it (`pv-YYYY-MM-DD`, `-b`, `-c`… for a second fit on one day).
+pub const DEFAULT_FIT: &str = "pv-2026-12-27";
+
 // Defaults of the model constants: ven-1's fit at the lab site (experiments/pv_fit/model_a.py,
 // 2026-12-27, VEN/profiles/ven-1.yaml). For an array that was never fitted they are an assumption, not a
 // measurement; the Weather page marks every constant taken from here.
@@ -63,6 +67,40 @@ pub struct WeatherPvConfig {
     /// `None`: a flat horizon. Boxed: 72 bands make it larger than everything else in a profile entry.
     #[serde(default)]
     pub horizon: Option<Box<HorizonConfig>>,
+    /// The fit these constants come from, named by its date (`pv-2026-12-27`; a second fit on the same
+    /// day `pv-2026-12-27-b`). It is the `model_version` of the array's series, so a refit is told apart
+    /// by its name. Absent: the defaults' fit, [`DEFAULT_FIT`].
+    #[serde(default, deserialize_with = "fit_name")]
+    pub fit: Option<String>,
+}
+
+/// Reads `fit:`, refusing a name that is not `pv-YYYY-MM-DD` with an optional `-a`..`-z`.
+fn fit_name<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    let name = String::deserialize(d)?;
+    if is_fit_name(&name) {
+        Ok(Some(name))
+    } else {
+        Err(serde::de::Error::custom(format!(
+            "fit '{name}' is not named by its date: pv-YYYY-MM-DD, or pv-YYYY-MM-DD-b for a second fit that day"
+        )))
+    }
+}
+
+/// `pv-YYYY-MM-DD`, optionally followed by `-` and one lowercase letter.
+pub fn is_fit_name(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix("pv-").filter(|r| r.is_ascii()) else {
+        return false;
+    };
+    let (date, suffix) = rest.split_at(rest.len().min(10));
+    let date_ok = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok()
+        && date.len() == 10
+        && date.as_bytes()[4] == b'-'
+        && date.as_bytes()[7] == b'-';
+    let suffix_ok = suffix.is_empty()
+        || (suffix.len() == 2
+            && suffix.starts_with('-')
+            && suffix.as_bytes()[1].is_ascii_lowercase());
+    date_ok && suffix_ok
 }
 
 /// The `direct_share:` block, each sky condition optional.
@@ -164,9 +202,14 @@ pub struct PvModelCard {
 }
 
 impl WeatherPvConfig {
+    /// The name of the fit this array runs on: its `fit`, else the defaults' ([`DEFAULT_FIT`]).
+    pub fn fit_name(&self) -> &str {
+        self.fit.as_deref().unwrap_or(DEFAULT_FIT)
+    }
+
     pub fn model_card(&self) -> PvModelCard {
         PvModelCard {
-            model_version: crate::pv_model::MODEL_VERSION.to_string(),
+            model_version: self.fit_name().to_string(),
             params: self.to_params(),
             defaulted: self
                 .defaulted_fields()
@@ -259,6 +302,8 @@ pub struct PvArraySettings {
     /// The asset's own `rated_kw`, the scale the snow observation compares against.
     pub rated_kw: f64,
     pub params: PvForecastParams,
+    /// The fit the array runs on (`WeatherPvConfig::fit_name`): its series' `model_version`.
+    pub fit: String,
     /// Whether the profile switches the real PV measurement on for this array.
     pub measured: bool,
 }
@@ -280,6 +325,7 @@ pub fn pv_arrays_from_yaml(yaml: &str) -> Result<Vec<PvArraySettings>, String> {
             id: asset.id,
             rated_kw: asset.rated_kw,
             params: cfg.to_params(),
+            fit: cfg.fit_name().to_string(),
             measured: asset.measurement.enabled,
         });
     }
@@ -345,11 +391,40 @@ mod tests {
         assert_eq!(arrays[0].rated_kw, 14.4);
         assert!(arrays[0].measured);
         assert_eq!(arrays[0].params.rated_kwp, 14.4);
+        assert_eq!(arrays[0].fit, DEFAULT_FIT);
         assert_eq!(arrays[1].id, "roof-2");
         assert!(
             !arrays[1].measured,
             "measurement is off unless the profile switches it on"
         );
+    }
+
+    #[test]
+    fn fit_name_is_the_blocks_fit_or_the_defaults_fit() {
+        let block = "tilt_deg: 20.0\nazimuth_deg: 265.0\nrated_kwp: 14.1\n";
+        let fitted = WeatherPvConfig::from_yaml(&format!("{block}fit: pv-2027-03-01-b\n")).unwrap();
+        assert_eq!(fitted.fit_name(), "pv-2027-03-01-b");
+        assert_eq!(fitted.model_card().model_version, "pv-2027-03-01-b");
+        let defaults = WeatherPvConfig::from_yaml(block).unwrap();
+        assert_eq!(defaults.fit_name(), DEFAULT_FIT);
+        assert_eq!(defaults.model_card().model_version, DEFAULT_FIT);
+    }
+
+    #[test]
+    fn a_fit_not_named_by_its_date_is_refused() {
+        for bad in [
+            "pv-model-2",
+            "pv-2026-12-27b",
+            "2026-12-27",
+            "pv-2026-1-27",
+            "pv-2026-12-27-B",
+        ] {
+            let yaml = format!("tilt_deg: 20.0\nazimuth_deg: 265.0\nrated_kwp: 14.1\nfit: {bad}\n");
+            assert!(
+                WeatherPvConfig::from_yaml(&yaml).is_err(),
+                "{bad} was accepted"
+            );
+        }
     }
 
     #[test]

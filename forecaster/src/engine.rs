@@ -259,15 +259,25 @@ impl Engine {
     /// forecast's location (`not_ready` before the first).
     pub fn pv_transform(&self, request: &PvTransformRequest) -> PvTransformReply {
         let arrays: Vec<_> = self.settings.arrays.iter().map(|a| a.params).collect();
+        let model_version = pv_model::model_version(&self.fits());
         pv_transform(
             &PvTransformModel {
                 arrays: &arrays,
-                model_version: pv_model::MODEL_VERSION,
+                model_version: &model_version,
                 location: self.weather.as_ref().map(|w| w.location),
                 location_guard: self.location_guard().unwrap_or(LocationGuard::NoReference),
             },
             request,
         )
+    }
+
+    /// The fit names the arrays run on, in profile order (`PvArraySettings::fit`).
+    fn fits(&self) -> Vec<&str> {
+        self.settings
+            .arrays
+            .iter()
+            .map(|a| a.fit.as_str())
+            .collect()
     }
 
     /// The state the last `recompute` ended in (`ColdStart` before the first).
@@ -288,7 +298,7 @@ impl Engine {
         let meta = PayloadMeta {
             generated_at: now,
             valid_until: now + self.settings.freshness,
-            model_version: pv_model::MODEL_VERSION.to_string(),
+            model_version: pv_model::model_version(&self.fits()),
             producer_id: self.settings.producer_id.clone(),
             confidence: mean_slot_confidence(&forecast.samples),
         };
@@ -308,9 +318,14 @@ impl Engine {
                 .topics
                 .pv_array(&array.id)
                 .map_err(|e| e.to_string())?;
+            // Each array's series is named by its own fit; the total by all of them.
+            let array_meta = PayloadMeta {
+                model_version: pv_model::model_version(&[array.fit.as_str()]),
+                ..meta.clone()
+            };
             publications.push(build_publication(
                 topic,
-                ForecastPayload::pv_natural(meta.clone(), grid, values),
+                ForecastPayload::pv_natural(array_meta, grid, values),
             )?);
         }
         publications.push(build_publication(
@@ -339,7 +354,7 @@ impl Engine {
         let meta = PayloadMeta {
             generated_at: now,
             valid_until: now + self.settings.freshness,
-            model_version: far_pv::MODEL_VERSION.to_string(),
+            model_version: far_pv::model_version(&self.fits()),
             producer_id: self.settings.producer_id.clone(),
             confidence: far.confidence,
         };
@@ -552,7 +567,7 @@ mod tests {
         assert_eq!(far.step_s, far_pv::STEP_S);
         assert_eq!(far.start, at(2026, 6, 23, 2, 0));
         assert_eq!(far.values.len(), 16);
-        assert_eq!(far.model_version, far_pv::MODEL_VERSION);
+        assert_eq!(far.model_version, "pv-far-2026-12-27");
         assert_eq!(far.valid_until, now + Duration::minutes(90));
         assert!(far.values.iter().any(|v| *v > 0.0));
         assert_eq!(payload_of(&pubs, TOTAL_TOPIC).values.len(), 48);
@@ -648,8 +663,26 @@ mod tests {
         assert!((got.coverage_h - 48.0).abs() < 1e-9);
         assert_eq!(got.generated_at, now);
         assert_eq!(got.valid_until, now + Duration::minutes(90));
-        assert_eq!(got.model_version, lab_forecast::pv_model::MODEL_VERSION);
+        assert_eq!(got.model_version, lab_forecast::pv_profile::DEFAULT_FIT);
         assert_eq!(got.producer_id, "forecaster-a");
+    }
+
+    #[test]
+    fn recompute_names_each_series_by_the_fit_its_arrays_run_on() {
+        let now = at(2026, 6, 21, 12, 0);
+        let mut e = engine_with_summer(&[("pv", false), ("roof-2", false)], now);
+        e.settings.arrays[1].fit = "pv-2027-01-05".into();
+        let pubs = e.recompute(now);
+        let version = |topic: &str| payload_of(&pubs, topic).model_version;
+        assert_eq!(
+            version("openadr-lab/forecast/hometown/pv/pv/power_kw"),
+            "pv-2026-12-27"
+        );
+        assert_eq!(
+            version("openadr-lab/forecast/hometown/pv/roof-2/power_kw"),
+            "pv-2027-01-05"
+        );
+        assert_eq!(version(TOTAL_TOPIC), "pv-2026-12-27+pv-2027-01-05");
     }
 
     #[test]

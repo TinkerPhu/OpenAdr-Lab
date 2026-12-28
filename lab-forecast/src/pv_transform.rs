@@ -3,7 +3,7 @@
 //! coordinator). The forecaster answers with it; the fitter's `pv_model_eval` reads the same hour shape.
 //!
 //! Owns: the wire types, the request's validation, the conversion of one requested hour into a
-//! `WeatherForecastSample` (sky condition before SRF symbol), and the constants id. Reads: what is handed
+//! `WeatherForecastSample` (sky condition before SRF symbol). Reads: what is handed
 //! in. Must never: compute PV itself (that is `solar::weather_pv_forecast_series`), read a clock or open a
 //! socket.
 
@@ -102,8 +102,8 @@ pub enum PvTransformReply {
     Answer {
         v: u32,
         request_id: String,
+        /// The fit the arrays run on (`pv_model::model_version`); a refit has a new name.
         model_version: String,
-        constants_id: String,
         location_guard: LocationGuard,
         series: Vec<PvTransformSlot>,
     },
@@ -284,24 +284,9 @@ pub fn pv_transform(model: &PvTransformModel, request: &PvTransformRequest) -> P
         v: PV_TRANSFORM_VERSION,
         request_id: request.request_id.clone(),
         model_version: model.model_version.to_string(),
-        constants_id: constants_id(model.arrays),
         location_guard: model.location_guard,
         series,
     }
-}
-
-/// An 8-hex id of the arrays' constants (FNV-1a over their JSON): a new id means a refit, and runs with
-/// different ids are not comparable.
-pub fn constants_id(arrays: &[PvForecastParams]) -> String {
-    let mut hash: u32 = 0x811c_9dc5;
-    for params in arrays {
-        let json = serde_json::to_string(params).expect("PV params serialise");
-        for byte in json.bytes() {
-            hash ^= u32::from(byte);
-            hash = hash.wrapping_mul(0x0100_0193);
-        }
-    }
-    format!("{hash:08x}")
 }
 
 #[cfg(test)]

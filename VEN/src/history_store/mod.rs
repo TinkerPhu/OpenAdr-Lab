@@ -769,7 +769,7 @@ mod tests {
         store
             .append_forecast_samples(&[
                 ForecastAccuracySample {
-                    model_version: Some("pv-weather-2".into()),
+                    model_version: Some("pv-2026-12-27".into()),
                     ..forecast_sample("pv", ts(100))
                 },
                 forecast_sample("pv", ts(200)),
@@ -778,7 +778,7 @@ mod tests {
         let rows = store
             .query_forecast_accuracy(ts(0), ts(300), None, None)
             .unwrap();
-        assert_eq!(rows[0].model_version.as_deref(), Some("pv-weather-2"));
+        assert_eq!(rows[0].model_version.as_deref(), Some("pv-2026-12-27"));
         assert_eq!(rows[1].model_version, None);
     }
 

@@ -552,9 +552,9 @@ mod tests {
         assert_eq!(reply["request_id"], "r7");
         assert_eq!(
             reply["model_version"],
-            lab_forecast::pv_model::MODEL_VERSION
+            lab_forecast::pv_profile::DEFAULT_FIT
         );
-        assert_eq!(reply["constants_id"].as_str().unwrap().len(), 8);
+        assert!(reply.get("constants_id").is_none());
         assert_eq!(reply["location_guard"]["state"], "no_reference");
         assert!(reply["series"][0]["kw"].as_f64().unwrap() > 1.0);
         assert!(reply["series"][1]["kw"].is_null());

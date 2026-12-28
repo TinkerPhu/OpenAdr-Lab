@@ -29,12 +29,13 @@ assets:
     id: pv
     rated_kw: 14.4
     inverter_max_kw: 12.5
-    # Weather-sourced PV forecast, model pv-weather-2 (docs/architecture/weather_forecast.md,
-    # "The PV model"). rated_kwp: the installed array. Every other constant and the horizon
+    # Weather-sourced PV forecast (docs/architecture/weather_forecast.md, "The PV model"), fit
+    # pv-2026-12-27: the `fit` name is the model_version of this array's series. rated_kwp: the installed array. Every other constant and the horizon
     # were fitted to the measured output by experiments/pv_fit/model_a.py (2026-12-27, the 12
     # months to 2026-12-26; forward-chained hourly MAE 665 W). Refit: README there, "Refit and
     # go live". The horizon is the terrain band per 5 deg from north; no coordinates here.
     weather:
+      fit: pv-2026-12-27
       tilt_deg: 18.6706
       azimuth_deg: 265.73
       rated_kwp: 14.1

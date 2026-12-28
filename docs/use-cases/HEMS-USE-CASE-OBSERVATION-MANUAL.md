@@ -1157,15 +1157,15 @@ switch is §14 of `SYSTEM-USE-CASES.md`.
 
 ## Checking the PV model (Weather page)
 
-The PV forecast comes from one model, `pv-weather-2` (docs/architecture/weather_forecast.md, "The PV
+The PV forecast comes from one model, named by its fit, `pv-2026-12-27` (docs/architecture/weather_forecast.md, "The PV
 model"): the weather of each hour, the sun at the forecast's location, and the constants of the array's
 `weather:` block in the VEN profile, fitted to the measured output by `experiments/pv_fit`. Open the
 **Weather** page.
 
 **The model card**, one per PV array ("PV model · pv" for ven-1):
-- The chip names the model version. Every hourly PV series in `forecast_sources` names the same version
-  (`pv-weather-2`); a forecaster series with another version comes from a forecaster that was not
-  redeployed.
+- The chip names the fit the array runs on (`pv-2026-12-27`), the `fit` of its `weather:` block or the
+  defaults' fit. Every hourly PV series of that array in `forecast_sources` names the same fit; a
+  forecaster series with another name comes from a forecaster that was not redeployed after a refit.
 - The table lists every constant in force. A **default** chip marks a constant the profile leaves out:
   it holds the value fitted at the lab site, an assumption for any other roof. On ven-1 only the two snow constants
   are defaults; every other row is fitted or measured.

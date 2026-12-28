@@ -46,7 +46,7 @@ const mockDerivedSlots: WeatherPvForecastSlot[] = [
 
 /** A fitted card: two constants left to their defaults, a horizon of 72 bands. */
 const mockCard: PvModelCard = {
-  model_version: "pv-weather-2",
+  model_version: "pv-2026-12-27",
   defaulted: ["albedo", "direct_share.other"],
   params: {
     rated_kwp: 14.1,
@@ -243,7 +243,7 @@ describe("WeatherPage", () => {
         forecast_sources: {
           "pv/pv": {
             source: "forecaster",
-            model_version: "pv-weather-2",
+            model_version: "pv-2026-12-27",
             age_s: 720,
             valid_until: "2026-07-19T07:30:00Z",
             rejected_reason: null,
@@ -265,7 +265,7 @@ describe("WeatherPage", () => {
     renderWeather();
     expect(screen.getByTestId("forecast-source-kind-pv/pv")).toHaveTextContent("Forecaster");
     expect(screen.getByTestId("forecast-source-age-pv/pv")).toHaveTextContent("12 min");
-    expect(screen.getByTestId("forecast-source-pv/pv")).toHaveTextContent("pv-weather-2");
+    expect(screen.getByTestId("forecast-source-pv/pv")).toHaveTextContent("pv-2026-12-27");
     expect(screen.getByTestId("forecast-source-kind-base_load")).toHaveTextContent("In-process");
     expect(screen.queryByTestId("forecast-source-rejected-pv/pv")).toBeNull();
   });
@@ -315,7 +315,7 @@ describe("WeatherPage", () => {
       }),
     );
     renderWeather();
-    expect(screen.getByTestId("pv-model-version-pv")).toHaveTextContent("pv-weather-2");
+    expect(screen.getByTestId("pv-model-version-pv")).toHaveTextContent("pv-2026-12-27");
     expect(screen.getByTestId("pv-model-constant-pv-kt_mid")).toHaveTextContent("0.4975");
     expect(screen.getByTestId("pv-model-constant-pv-kt_mid")).not.toHaveTextContent("default");
     expect(screen.getByTestId("pv-model-constant-pv-albedo")).toHaveTextContent("default");
