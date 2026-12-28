@@ -526,6 +526,14 @@ above the plan change it causes. What already happened is on the Fleet page.
   marks each pinned VEN and the VEN's Weather page says "Pinned by the fleet until …". Every end of
   the run releases the pins (stopped, done, failed, undone); an interrupted run releases them on Undo
   or when the 6 h run out.
+- **A signal's effect:** after a tariff or limit is published from the workbench, its before/after
+  card shows, besides the fleet's plan before and after, one row per targeted VEN: whether it
+  replanned (or had no plan before), its net energy change, the energy each asset planned more and
+  less of (e.g. `ev +7.0 / −7.0 kWh` for a shifted charge) and what its new plan costs more at the
+  tariffs each plan was made with. Above the rows, the freedom the signal took: for limits the
+  reachable import they cut away (kWh), the VEN-hours it touched (hours × targeted VENs), and the
+  extra cost. "Before" is the plan each VEN had stored just before the signal, so a replan the VEN
+  would have made anyway counts too; freezing the forecasts keeps that small.
 - **Run log:** every kept run, newest first: when it started, its VENs, what it steered with, its
   state, rounds, the mean gap before and after, the last round's unserved energy, frozen or live, and
   a CSV with one row per round and hour (round 0 is the gap before the first round): published and
@@ -538,19 +546,20 @@ above the plan change it causes. What already happened is on the Fleet page.
   energy as far as the hours below the cap have room, a flattened target, a target from the plan with no gap, a capacity limit reaching the VEN declared, one
   advisor round published in place and measured after the replan, and Undo; a frozen run pinning its
   VEN until undone, and its CSV; a limits run holding the VEN to its share with its limit event, and
-  Undo deleting it
+  Undo deleting it; a published tariff's effect showing the targeted VEN replanned and the VEN-hours
+  it touched
 - Unit behaviour: `VTN/bff/src/steering_shape.rs` (flatten, cap and water-fill), `steering_advice.rs`, `steering_run_tests.rs` (a whole run in
   virtual time, pins and releases), `steering_run_log_tests.rs` (list and CSV), `steering_limits_tests.rs` (the split and the
   unserved energy), `steering_flexibility_tests.rs`, `fleet.rs` (the `flexibility` leaf), `fleet_command.rs`
   (`pin_vens`); the VEN's `entities/forecast_pin_tests.rs`, `services/forecast_pin.rs`,
   `controller/weather_port.rs`, `tasks/fleet_command.rs`, `services/fleet_flexibility.rs`,
-  `tasks/fleet_flexibility.rs`; `steering_event.rs`, `steering_gap.rs`, `plan_accuracy.rs`,
+  `tasks/fleet_flexibility.rs`; `signal_effect_tests.rs`; `steering_event.rs`, `steering_gap.rs`, `plan_accuracy.rs`,
   `replan_progress.rs`; the SQL against a throwaway Postgres in `steering_sql_tests.rs`
   (ignored unless `STEERING_TEST_DATABASE_URL` names a `steering_test` database); the UI in
   `VTN/ui/src/__tests__/TargetEditor.test.tsx`, `AdvisorPanel.test.tsx`, `advisorDraft.test.ts`,
   `advisorLimits.test.ts`,
   `planAccuracy.test.tsx`, `Steering.test.tsx`, `SteeringChart.test.tsx`, `AdvisorRunLog.test.tsx`,
-  `Fleet.test.tsx`; the VEN UI's `Weather.test.tsx`
+  `Fleet.test.tsx`, `SignalEffectTable.test.tsx`; the VEN UI's `Weather.test.tsx`
 
 ---
 

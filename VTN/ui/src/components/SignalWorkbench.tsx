@@ -18,6 +18,7 @@ import { FleetPowerChart } from "./FleetPowerChart";
 import { FleetSignalChart } from "./FleetSignalChart";
 import { OperatorToolbar } from "./OperatorToolbar";
 import { PlanComparison } from "./PlanComparison";
+import { SignalEffectTable } from "./SignalEffectTable";
 import { PublishDialog } from "./PublishDialog";
 import { RecurrenceControl } from "./RecurrenceControl";
 import { TariffGrid } from "./TariffGrid";
@@ -306,6 +307,9 @@ export function SignalWorkbench({
                 targets={lastPublished.targets ?? []}
                 nowMs={nowMs}
               />
+              {lastPublished.id && (
+                <SignalEffectTable eventId={lastPublished.id} since={lastPublished.createdDateTime} />
+              )}
             </Paper>
           )}
 

@@ -14,6 +14,7 @@ mod plan_accuracy;
 mod recorder;
 mod replan_progress;
 mod routes;
+mod signal_effect;
 mod signal_workbench;
 mod steering_advice;
 mod steering_event;
@@ -281,6 +282,7 @@ fn api_routes() -> Router<AppCtx> {
             "/api/steering/flexibility",
             get(routes::steering::get_flexibility),
         )
+        .route("/api/steering/effect", get(routes::steering::get_effect))
         .route(
             "/api/steering/runs",
             post(routes::steering_runs::post_run).get(routes::steering_runs::get_runs),

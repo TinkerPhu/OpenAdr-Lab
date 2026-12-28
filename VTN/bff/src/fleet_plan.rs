@@ -31,13 +31,19 @@ const MIN_STEP_SECONDS: i64 = 60;
 /// The grid when no plan says otherwise.
 const DEFAULT_STEP_SECONDS: i64 = 300;
 
-/// One slot of a published plan: the fields the fleet sum reads.
-#[derive(Clone, Debug, PartialEq)]
+/// One slot of a published plan: the fields the fleet sum reads, and the tariffs and per-asset kW
+/// a signal's effect reads (`signal_effect`). The last three are absent from plans of VENs that
+/// predate them; the sum never needs them.
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct PlanSlot {
     pub start: DateTime<Utc>,
     pub end: DateTime<Utc>,
     pub net_import_kw: f64,
     pub net_export_kw: f64,
+    pub import_tariff_eur_kwh: Option<f64>,
+    pub export_tariff_eur_kwh: Option<f64>,
+    /// Positive = consumption/charging, negative = discharge/generation (the VEN's convention).
+    pub planned_kw_by_asset: std::collections::BTreeMap<String, f64>,
 }
 
 fn parse_time(v: &Value) -> Option<DateTime<Utc>> {
@@ -61,6 +67,17 @@ pub fn parse_slots(payload: &Value) -> Option<Vec<PlanSlot>> {
                 end: parse_time(s.get("end")?)?,
                 net_import_kw: s.get("net_import_kw")?.as_f64()?,
                 net_export_kw: s.get("net_export_kw")?.as_f64()?,
+                import_tariff_eur_kwh: s.get("import_tariff_eur_kwh").and_then(Value::as_f64),
+                export_tariff_eur_kwh: s.get("export_tariff_eur_kwh").and_then(Value::as_f64),
+                planned_kw_by_asset: s
+                    .get("planned_kw_by_asset")
+                    .and_then(Value::as_object)
+                    .map(|m| {
+                        m.iter()
+                            .filter_map(|(k, v)| Some((k.clone(), v.as_f64()?)))
+                            .collect()
+                    })
+                    .unwrap_or_default(),
             })
         })
         .collect()
@@ -317,6 +334,7 @@ mod tests {
             end: t(to),
             net_import_kw: import_kw,
             net_export_kw: export_kw,
+            ..Default::default()
         }
     }
 

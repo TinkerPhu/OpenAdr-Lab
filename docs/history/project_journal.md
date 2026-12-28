@@ -17943,3 +17943,20 @@ no room below the cap); the earlier replan-race fix had not been the cause (KEY_
 
 **Why:** operator decisions of 2026-12-27 (levers as two strategies; split by flexibility; flexibility
 via fleet telemetry; unserved energy per round).
+
+## Fleet cockpit step 5: a signal's before and after (069-signal-effect)
+**Date:** 2026-12-28
+
+**What:** the cockpit interview (2026-12-28) put "learn how the fleet answers one signal" first, so
+the next step became a signal's effect instead of advisor control.
+- BFF `signal_effect.rs` + `GET /api/steering/effect?eventID=&since=`: per targeted VEN, the plan
+  stored just before `since` against the plan now, per hour both cover whole; per asset the kWh
+  planned more and less of; the extra cost with each plan priced at its own tariffs; the fleet sum
+  per hour; the freedom score (envelope cut for limits from the VENs' reported reach, VEN-hours
+  touched, extra cost).
+- `fleet_plan::PlanSlot` now also carries the slot's tariffs and `planned_kw_by_asset` (one parser).
+- The live-flexibility read became one function (`steering_run_store::fleet_flexibility`).
+- VTN UI `SignalEffectTable` in the workbench's before/after card.
+
+**Why:** operator decisions 2026-12-28: "before" = the plan just before; "why" = kW per asset (what
+held an asset back is a far goal needing analysis first); tariffs scored by VEN-hours touched.

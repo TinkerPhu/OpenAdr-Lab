@@ -164,6 +164,22 @@ pub struct BffPorts {
 
 /// `steering_flexibility::hours` over the fleet's stored plans and the flexibility each VEN keeps
 /// on the live state; `vens` empty is every known VEN. The cockpit route and the run both read it.
+/// The known VENs, and the flexibility each last published (the one read of the fleet's live
+/// flexibility; `fleet::VenLiveState::flexibility`).
+pub async fn fleet_flexibility(
+    ctx: &AppCtx,
+) -> (
+    Vec<String>,
+    std::collections::BTreeMap<String, crate::steering_flexibility::Flexibility>,
+) {
+    let fleet = ctx.fleet.read().await;
+    let flex = fleet
+        .iter()
+        .filter_map(|(v, s)| Some((v.clone(), s.flexibility.clone()?)))
+        .collect();
+    (fleet.keys().cloned().collect(), flex)
+}
+
 pub async fn steering_flexibility(
     ctx: &AppCtx,
     pool: &PgPool,
@@ -171,14 +187,7 @@ pub async fn steering_flexibility(
     grid: &[(DateTime<Utc>, DateTime<Utc>)],
 ) -> Result<Vec<HourFlexibility>> {
     let now = Utc::now();
-    let (known, flex) = {
-        let fleet = ctx.fleet.read().await;
-        let flex: std::collections::BTreeMap<_, _> = fleet
-            .iter()
-            .filter_map(|(v, s)| Some((v.clone(), s.flexibility.clone()?)))
-            .collect();
-        (fleet.keys().cloned().collect::<Vec<_>>(), flex)
-    };
+    let (known, flex) = fleet_flexibility(ctx).await;
     let vens = if vens.is_empty() {
         known
     } else {

@@ -178,6 +178,47 @@ def step_limit_in_signals(context, seconds, ven, kw):
     assert found[0]["unitsDeclaredBy"] == "EVENT", found
 
 
+@when('I publish a tariff of {price:g} EUR/kWh for "{ven}" over the next {hours:d} hours, as the workbench does')
+def step_publish_tariff(context, price, ven, hours):
+    first = _next_hour()
+    rows = [((first + timedelta(hours=h)).strftime(ISO), price) for h in range(hours)]
+    body = _event_body(context.saved_program_id, "steering-effect", [ven], "PRICE", "KWH", "EUR", rows)
+    r = bff_post("/api/events", json=body)
+    assert r.status_code == 200, r.text
+    context.effect_event = r.json()
+    context.add_cleanup(_delete_event, context, context.effect_event["id"])
+
+
+def _effect(context):
+    ev = context.effect_event
+    r = bff_get("/api/steering/effect", params={"eventID": ev["id"], "since": ev["createdDateTime"]})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+@then('within {seconds:d} seconds the signal\'s effect shows "{ven}" replanned against its plan from before')
+def step_effect_replanned(context, seconds, ven):
+    def mine():
+        return next((v for v in _effect(context)["vens"] if v["ven"] == ven), None)
+
+    found = poll_until(
+        mine,
+        lambda v: v is not None and v["replanned"] and v["beforePlanId"] and len(v["hours"]) > 0,
+        timeout=seconds,
+        interval=5,
+        description=f"{ven} replanned on the tariff",
+    )
+    assert [v["ven"] for v in _effect(context)["vens"]] == [ven], "only the targeted VEN is compared"
+    assert found["beforePlanId"] != found["afterPlanId"], found
+
+
+@then("the signal's effect counts {hours:d} VEN-hours touched and no envelope")
+def step_effect_freedom(context, hours):
+    freedom = _effect(context)["freedom"]
+    assert freedom["venHoursTouched"] == hours, freedom
+    assert freedom["envelopeCutKwh"] is None, freedom
+
+
 @given("I publish the advisor's starting tariff of {price:g} EUR/kWh over the target for \"{ven}\"")
 def step_publish_advisor_event(context, price, ven):
     rows = [(s["start"], price) for s in _target()["slots"]]

@@ -203,6 +203,7 @@ a limits workbench. The BFF owns every number on it:
 | `POST /api/steering/target/from-plan` | a new target equal to the plan of the steered VENs over the next hours | `steering_target::from_plan` |
 | `GET /api/steering/gap?vens=` | per target hour the plan's mean net power over the steered VENs, the gap and whether every steered VEN planned all of it; the mean over the complete hours | `steering_gap.rs` (`steered_plan`, `gap`, `planned_mean`) |
 | `GET /api/fleet/plan-accuracy?vens=` | per lead band (0/1/6/24 h) the summed plan's mean absolute error and bias against the measured power, over the hours every chosen VEN has both; under 24 hours no figure | `plan_accuracy.rs`, table `fleet_plan_accuracy` |
+| `GET /api/steering/effect?eventID=&since=` | what one signal did: per targeted VEN the plan stored just before `since` against the plan now, per hour both cover, the kWh each asset planned more and less of, the extra cost at each plan's own tariffs; the fleet sum per hour; the freedom score (envelope cut for limits, VEN-hours touched, extra cost) | `signal_effect.rs`, `routes/steering.rs::get_effect` |
 | `GET /api/steering/flexibility?vens=` | per hour of the 48 h grid each steered VEN's plan and its lowest and highest reachable power, from the VENs' `flexibility` leaves | `steering_flexibility.rs`, `steering_run_store::steering_flexibility` |
 | `/api/steering/runs` (`POST`, `GET current`, `POST current/accept`, `current/auto`, `current/stop`, `current/undo`) | the advisor run | `steering_run.rs`, `steering_run_store.rs`, table `steering_run` |
 

@@ -17,7 +17,7 @@ use crate::steering_advice::{HourPrices, SuggestedHour};
 
 const IMPORT: &str = "PRICE";
 const EXPORT: &str = "EXPORT_PRICE";
-const IMPORT_LIMIT: &str = "IMPORT_CAPACITY_LIMIT";
+pub const IMPORT_LIMIT: &str = "IMPORT_CAPACITY_LIMIT";
 
 /// The fields of an event the VTN takes back on `PUT /events/{id}` (`EventRequest`).
 const REQUEST_FIELDS: [&str; 10] = [

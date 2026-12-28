@@ -49,6 +49,13 @@ vi.mock("../components/PlanComparison", () => ({
   ),
 }));
 
+// The per-VEN effect reads its own route; here only what the card hands it matters.
+vi.mock("../components/SignalEffectTable", () => ({
+  SignalEffectTable: (props: { eventId: string; since: string }) => (
+    <div data-testid="signal-effect-stub" data-event={props.eventId} data-since={props.since} />
+  ),
+}));
+
 const loadMock = vi.fn();
 const createMock = vi.fn();
 const previewArgs: unknown[] = [];
@@ -184,6 +191,7 @@ describe("TariffPage", () => {
     const stub = await screen.findByTestId("plan-comparison-stub");
     expect(stub).toHaveAttribute("data-published-at", publishedAt);
     expect(stub).toHaveAttribute("data-targets", "ven-1");
+    expect(screen.getByTestId("signal-effect-stub")).toHaveAttribute("data-since", publishedAt);
     expect(screen.getByTestId("tariff-comparison-card")).toHaveTextContent("tou-edited");
   });
 

@@ -140,6 +140,17 @@ export function useFleetPlan(atIso?: string, enabled = true, change?: PlanChange
   });
 }
 
+/** What one published signal did, polled while the VENs replan (`GET /api/steering/effect`). */
+export function useSignalEffect(eventId: string, since: string) {
+  const { api } = useBffContext();
+  return useQuery({
+    queryKey: ["steering", "effect", eventId, since],
+    queryFn: () => api.signalEffect(eventId, since),
+    refetchInterval: 30_000,
+    retry: false,
+  });
+}
+
 /**
  * What the fleet delivered to its owners over a closed window. A window in the past does not
  * change, so it is not polled; the caller cuts windows on a grid so the key moves only then.

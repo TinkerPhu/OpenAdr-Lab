@@ -1,4 +1,4 @@
-import type { EventInput, FleetHistory, FleetLive, FleetPlan, FleetService, AdvisorRun, AdvisorRunSummary, AdvisorStart, FlexibilityHour, PlanAccuracy, PlanChange, SteeringGapResponse, SteeringTarget, TargetShape, TargetSlot, FleetReactions, FleetSignals, HealthStatus, PatternInterval, Program, ProgramInput, Report, SignalPreview, Ven, VenPlan, VtnEvent, WireSignalFacts } from "./types";
+import type { EventInput, FleetHistory, FleetLive, FleetPlan, FleetService, AdvisorRun, AdvisorRunSummary, AdvisorStart, FlexibilityHour, SignalEffect, PlanAccuracy, PlanChange, SteeringGapResponse, SteeringTarget, TargetShape, TargetSlot, FleetReactions, FleetSignals, HealthStatus, PatternInterval, Program, ProgramInput, Report, SignalPreview, Ven, VenPlan, VtnEvent, WireSignalFacts } from "./types";
 import { debugLog } from "@lab/ui/debugLog";
 
 let reqCounter = 0;
@@ -288,6 +288,13 @@ export class BffApi {
   }
 
   /** The kept advisor runs, newest first. */
+  async signalEffect(eventId: string, since: string): Promise<SignalEffect> {
+    const q = `?eventID=${encodeURIComponent(eventId)}&since=${encodeURIComponent(since)}`;
+    const r = await this.getReq(`/api/steering/effect${q}`);
+    if (!r.ok) throw new Error(`signal effect ${r.status}`);
+    return r.json();
+  }
+
   async steeringFlexibility(vens: string[]): Promise<{ hours: FlexibilityHour[] }> {
     const q = vens.length > 0 ? `?vens=${encodeURIComponent(vens.join(","))}` : "";
     const r = await this.getReq(`/api/steering/flexibility${q}`);

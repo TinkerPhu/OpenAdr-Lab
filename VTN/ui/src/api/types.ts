@@ -264,6 +264,34 @@ export type PlanChange = {
   vens: string[];
 };
 
+/** What one published signal did to a VEN's plan (BFF `signal_effect`). */
+export type VenSignalEffect = {
+  ven: string;
+  beforePlanId: string | null;
+  afterPlanId: string | null;
+  replanned: boolean;
+  hours: { start: string; end: string; beforeKw: number; afterKw: number }[];
+  /** Per asset, the energy it planned more of and less of over the compared hours. */
+  assets: { asset: string; addedKwh: number; removedKwh: number }[];
+  netChangeKwh: number;
+  extraCostEur: number | null;
+};
+
+/** The freedom score, in the operator's order (docs/plans/roadmap/fleet_cockpit.md). */
+export type SignalFreedom = {
+  /** For limits: the reachable import the limits take away; null for a tariff. */
+  envelopeCutKwh: number | null;
+  venHoursTouched: number;
+  extraCostEur: number | null;
+};
+
+export type SignalEffect = {
+  since: string;
+  vens: VenSignalEffect[];
+  fleet: { start: string; end: string; beforeKw: number; afterKw: number; vens: number }[];
+  freedom: SignalFreedom;
+};
+
 /** How far the targeted VENs are through replanning on a change (BFF `replan_progress`). */
 export type ReplanProgress = {
   replanned: number;

@@ -20,6 +20,7 @@ fn plan(ven: &str, import: &[f64]) -> StoredPlan {
                 end: t(i as i64 + 1),
                 net_import_kw: kw.max(0.0),
                 net_export_kw: (-kw).max(0.0),
+                ..Default::default()
             })
             .collect(),
         payload: serde_json::Value::Null,

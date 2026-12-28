@@ -47,6 +47,12 @@ Feature: Steering the fleet from one page (fleet steering)
     When I publish a 30 kW import limit for "ven-1" over the next hour, as the workbench does
     Then within 60 seconds the fleet signals show "ven-1" an import limit of 30 kW declared by the event
 
+  Scenario: A published tariff's effect shows how the targeted VEN replanned and the freedom it took
+    Given I create a rate-system program and save its ID
+    When I publish a tariff of 0.95 EUR/kWh for "ven-1" over the next 3 hours, as the workbench does
+    Then within 120 seconds the signal's effect shows "ven-1" replanned against its plan from before
+    And the signal's effect counts 3 VEN-hours touched and no envelope
+
   Scenario: One advisor round is published in place and measured after the VEN replanned
     Given I create a rate-system program and save its ID
     And the steering target is cleared

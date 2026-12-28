@@ -43,10 +43,9 @@
 - What-if planning (a VEN previews a plan without adopting it) comes later; publish-and-watch first.
 
 ## Order of work
-5. **A signal's before and after.** For any published signal: per VEN and in total, the plan just
-   before against the plan after, the kW and kWh each asset moved (from `planned_kw_by_asset`), and
-   the freedom score (envelope width for limits; VEN-hours touched for tariffs; extra cost).
-   Reuses the Fleet page's plan comparison (`GET /api/fleet/plan?at=`, `replan_progress`).
+5. **A signal's before and after: the rest.** Built: the effect of the signal just published from the
+   workbench (UC 16 "A signal's effect"). Open: pick any earlier event to see its effect, and draw the
+   per-VEN hours (the route already returns them) as a chart.
 6. **Proposer.** For the goal "fleet total below X", the cockpit proposes the gentlest tariff or
    envelope by the freedom score; the operator edits, publishes and compares.
 7. **Advisor control** (the automatic mode). Account for load moving into neighbouring hours (a response matrix or a

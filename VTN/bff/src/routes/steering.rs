@@ -171,6 +171,80 @@ pub async fn get_flexibility(
     Ok(Json(json!({ "hours": hours })))
 }
 
+#[derive(Debug, Deserialize)]
+pub struct EffectQuery {
+    #[serde(rename = "eventID")]
+    pub event_id: String,
+    /// When the signal changed (the event's `createdDateTime`, or its last edit); "before" is the
+    /// plan each VEN had stored just before this instant.
+    pub since: chrono::DateTime<Utc>,
+}
+
+/// `GET /api/steering/effect?eventID=&since=`: what one published signal did to the targeted VENs'
+/// plans, per VEN, asset and hour, the fleet sum, and its freedom score (`signal_effect::effect`).
+pub async fn get_effect(
+    State(ctx): State<AppCtx>,
+    Query(q): Query<EffectQuery>,
+) -> Result<Json<Value>, RouteError> {
+    use crate::signal_effect::{effect, Signal};
+    let pool = store(&ctx).await?;
+    let now = Utc::now();
+    let raw = ctx
+        .business
+        .get_json(&format!("/events/{}", q.event_id), None)
+        .await
+        .map_err(|e| failed("event read", e))?;
+    let event: lab_core::event_timing::OadrEvent = serde_json::from_value(raw).map_err(|e| {
+        (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "error": format!("the event cannot be read: {e}") })),
+        )
+    })?;
+    let reader = crate::fleet_signals::payload_reader(&ctx.business).await;
+    let pattern = crate::signal_workbench::pattern(&event, &reader).map_err(|e| {
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({ "error": e })),
+        )
+    })?;
+    let intervals: Vec<_> = pattern.iter().map(|i| (i.start, i.end)).collect();
+    let limits: Vec<_> = pattern
+        .iter()
+        .filter_map(|i| {
+            let kw = i
+                .payloads
+                .iter()
+                .find(|p| p.payload_type == crate::steering_event::IMPORT_LIMIT)?
+                .value?;
+            Some((i.start, i.end, kw))
+        })
+        .collect();
+    let targets: Vec<String> = event
+        .content
+        .targets
+        .iter()
+        .map(|t| t.to_string())
+        .collect();
+    let before =
+        crate::fleet_plan::latest_plans_at(&pool, q.since - chrono::Duration::milliseconds(1))
+            .await
+            .map_err(|e| failed("plan read", e))?;
+    let after = crate::fleet_plan::latest_plans_at(&pool, now)
+        .await
+        .map_err(|e| failed("plan read", e))?;
+    let (known, flex) = crate::steering_run_store::fleet_flexibility(&ctx).await;
+    let grid = steering_target::hour_grid(now, steering_target::MAX_SLOTS);
+    let signal = Signal {
+        since: q.since,
+        targets: &targets,
+        intervals: &intervals,
+        limits: &limits,
+    };
+    Ok(Json(json!(effect(
+        &signal, &before, &after, &known, &flex, &grid
+    ))))
+}
+
 /// `GET /api/fleet/plan-accuracy?vens=`: how far the summed plan of those VENs (absent: every
 /// VEN) has been from their measured power, per lead-time band (`plan_accuracy::accuracy`).
 pub async fn get_plan_accuracy(
