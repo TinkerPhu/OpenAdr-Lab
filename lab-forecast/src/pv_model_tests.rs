@@ -334,3 +334,33 @@ fn model_version_names_the_fits_behind_a_series() {
         "pv-2026-12-27+pv-2027-01-05"
     );
 }
+
+/// The model's output for fixed inputs on the default constants. The constants of a fit (a profile's
+/// `fit:` block, and `DEFAULT_FIT` for the defaults) are only valid for the equations they were fitted
+/// on, so a change to the equations must fail here: refit (experiments/pv_fit/README.md, "Refit and go
+/// live"), give the new constants a new fit name, update `DEFAULT_*`, `DEFAULT_FIT` and these values.
+#[test]
+fn the_default_fit_still_gives_the_output_it_was_fitted_with() {
+    let params = west_roof();
+    let hours = [
+        (utc(2026, 6, 21, 6, 0), 0.4, SkyCondition::PartlyCloudy),
+        (utc(2026, 6, 21, 11, 0), 0.9, SkyCondition::Clear),
+        (utc(2026, 6, 21, 15, 0), 0.7, SkyCondition::PartlyCloudy),
+        (utc(2026, 12, 21, 11, 0), 0.3, SkyCondition::Overcast),
+    ];
+    let got: Vec<f64> = hours
+        .iter()
+        .map(|&(t, kt, sky)| kw(&params, &sample(t, ghi_at_index(t, kt), Some(sky))))
+        .collect();
+    let pinned = [
+        0.895140570538867,
+        6.777961249959634,
+        4.595542559885776,
+        0.6133059397277943,
+    ];
+    assert!(
+        got.iter().zip(pinned).all(|(g, p)| (g - p).abs() < 1e-6),
+        "the PV model's equations changed (output {got:?}, pinned {pinned:?}): refit and rename the fit, \
+         see this test's doc"
+    );
+}

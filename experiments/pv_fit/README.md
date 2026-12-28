@@ -61,6 +61,13 @@ AC limit (none: the best hourly mean is 10.3 kW), and no chimney term (hourly da
 A refit is manual: fit, review, commit. Suggested after a supplier change, a change on the roof, or
 when the committed constants' monthly score drifts.
 
+A refit is required, not suggested, when the model's equations change (`lab-forecast/src/pv_model.rs`
+and what it calls). A fit's constants are valid only for the equations they were fitted on, and its
+name (`fit: pv-<date>`) says when they were fitted, not which equations they belong to.
+`pv_model_tests.rs::the_default_fit_still_gives_the_output_it_was_fitted_with` pins the model's output
+for the default constants, so an equations change fails it. Refit, give the new constants a new fit
+name, update `DEFAULT_*` and `DEFAULT_FIT` in `pv_profile.rs` and the pinned values together.
+
 1. **Extract** the new days: `extract.sh <config>` (one UTC day per query, 2 s apart; not between
    04:25 and 07:35 local, when the database is busy), and copy the CSVs to `results/pv_fit/raw/`.
 2. **Fit**: build the binary (above), then `python model_a.py | tee ../results/pv_fit/model_a.log`. It
