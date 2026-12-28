@@ -8,6 +8,28 @@
 > All in UC 16, `docs/use-cases/SYSTEM-USE-CASES.md`.
 > Each step below is removed once it is implemented.
 
+## Goals (operator, interview 2026-12-28)
+- **Purpose, in priority order:** (1) learn how the fleet answers signals: publish, watch how and why
+  the VENs replan; (2) hit a fleet target; (3) show it to others. The advisor is one tool, not the
+  point.
+- **An experiment, in priority order:** (1) one signal, the plans before and after side by side, per
+  VEN and in total; (2) the same situation under two strategies; (3) a signal pattern left in place for
+  days.
+- **What an experiment answers (all of them):** how much each VEN moves; why a VEN planned as it did;
+  cost and side effects; whether the fleet hit the target; and above all how to design tariffs and
+  envelopes that reach a goal (for example keep the maximum power below a threshold) while leaving
+  the VENs as much freedom as possible.
+- **Repeatability, in order:** the freeze switch for now; what-if planning next; replaying a recorded
+  day last.
+- **The headline goal:** keep the fleet total (the sum over the steered VENs) below a threshold.
+- **"Freedom" is scored, in order, as:** (1) the widest envelope (limits as high as possible, only in
+  the hours that need them); (2) the fewest hours and VENs touched; (3) the least extra cost to the
+  VENs against the plan they would make without the signal.
+- **Who designs the signal:** both modes. The cockpit proposes and the operator decides, and a fully
+  automatic mode searches on its own.
+- **Next step:** a signal's before and after on the cockpit (decided 2026-12-28, replacing step 5
+  as the next one).
+
 ## Scope
 - The cockpit is the Steering page. It looks ahead only (now .. +48 h): every chart on it draws one
   window, `COCKPIT_WINDOW` in `VTN/ui/src/components/fleetChartWindow.ts`.
