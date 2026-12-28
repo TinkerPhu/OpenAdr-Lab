@@ -29,6 +29,9 @@
   automatic mode searches on its own.
 - **Next step:** a signal's before and after on the cockpit (decided 2026-12-28, replacing step 5
   as the next one).
+- **Before/after details (operator, 2026-12-28, as recommended):** "before" is the plan each VEN
+  published last before it saw the signal; "why" is the kW and kWh each asset moved, per VEN and hour;
+  a tariff is scored by the VEN-hours it touches (hours × VENs), extra cost breaking ties.
 
 ## Scope
 - The cockpit is the Steering page. It looks ahead only (now .. +48 h): every chart on it draws one
@@ -40,11 +43,18 @@
 - What-if planning (a VEN previews a plan without adopting it) comes later; publish-and-watch first.
 
 ## Order of work
-5. **Advisor control.** Account for load moving into neighbouring hours (a response matrix or a
+5. **A signal's before and after.** For any published signal: per VEN and in total, the plan just
+   before against the plan after, the kW and kWh each asset moved (from `planned_kw_by_asset`), and
+   the freedom score (envelope width for limits; VEN-hours touched for tariffs; extra cost).
+   Reuses the Fleet page's plan comparison (`GET /api/fleet/plan?at=`, `replan_progress`).
+6. **Proposer.** For the goal "fleet total below X", the cockpit proposes the gentlest tariff or
+   envelope by the freedom score; the operator edits, publishes and compares.
+7. **Advisor control** (the automatic mode). Account for load moving into neighbouring hours (a response matrix or a
    rebound penalty), damping, a minimum effective step, averaging over rounds; stop on the measured gap
    as well as the planned one.
 
-Later: what-if planning; on the Fleet page, the past plan against measured power and the tariff history
+Later: what-if planning; what held an asset back (each VEN reporting the constraint that bound an
+asset, e.g. battery at its SoC floor, EV deadline), a far goal that needs an analysis first; on the Fleet page, the past plan against measured power and the tariff history
 (GB-66) that makes past tariffs and advisor runs readable.
 
 ## Per step
