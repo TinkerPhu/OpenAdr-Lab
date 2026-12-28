@@ -17910,4 +17910,14 @@ the same before and after, up to five tries.
 
 **Why:** a BDD check that compares a BFF result with a value the test read separately must read the
 value the BFF used, or prove it did not change in between.
+## A fit's name guarded against an equations change (fix/pv-model-pin-test)
+
+**What:** `pv_model_tests.rs::the_default_fit_still_gives_the_output_it_was_fitted_with` pins the
+model's output for four fixed hours on the default constants, and the PV-fit README says an
+equations change requires a refit and a new fit name.
+
+**Why:** the operator asked whether the model is code or configuration (2026-12-28). The equations
+are code; the fitted constants and their name (`fit: pv-<date>`) are configuration. The name dates
+the constants, not the equations, so without a guard a change to `pv_model.rs` would keep
+publishing `pv-2026-12-27` for output those constants were never fitted to.
 
