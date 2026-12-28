@@ -104,6 +104,11 @@ fn ven_effect_with_no_hour_both_plans_cover_knows_no_cost() {
     let e = ven_effect("ven-1", Some(&before), Some(&after), &grid()[..1]);
     assert!(e.hours.is_empty());
     assert_eq!(e.extra_cost_eur, None);
+    assert_eq!(
+        freedom(&[e], 4.0, None).extra_cost_eur,
+        None,
+        "nothing compared, no fleet cost"
+    );
 }
 
 #[test]

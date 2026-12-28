@@ -209,6 +209,16 @@ pub fn envelope_cut_kwh(
     (!cuts.is_empty()).then(|| cuts.iter().sum())
 }
 
+/// The extra cost over the VENs that compared any hour; unknown when none did or when one of them
+/// cannot be priced, never a zero that only means "nothing was compared".
+fn fleet_extra_cost(effects: &[VenEffect]) -> Option<f64> {
+    let compared: Vec<_> = effects.iter().filter(|e| !e.hours.is_empty()).collect();
+    if compared.is_empty() {
+        return None;
+    }
+    compared.iter().map(|e| e.extra_cost_eur).sum()
+}
+
 /// The score over every VEN's effect.
 pub fn freedom(
     effects: &[VenEffect],
@@ -218,11 +228,7 @@ pub fn freedom(
     Freedom {
         envelope_cut_kwh,
         ven_hours_touched,
-        extra_cost_eur: effects
-            .iter()
-            .filter(|e| e.before_plan_id.is_some() && e.after_plan_id.is_some())
-            .map(|e| e.extra_cost_eur)
-            .sum(),
+        extra_cost_eur: fleet_extra_cost(effects),
     }
 }
 
