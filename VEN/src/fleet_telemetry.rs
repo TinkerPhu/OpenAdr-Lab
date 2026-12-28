@@ -23,7 +23,8 @@ use tokio::sync::mpsc;
 use tracing::{info, warn};
 
 use crate::controller::telemetry_port::{
-    to_wire, FleetCommandMessage, PlanBody, TelemetryBody, TelemetryPort, TraceBody,
+    to_wire, FleetCommandMessage, FlexibilityBody, PlanBody, TelemetryBody, TelemetryPort,
+    TraceBody,
 };
 use crate::entities::objective_setting::ObjectiveSetting;
 
@@ -225,6 +226,25 @@ impl FleetMqttPublisher {
     fn remember(&self, update: impl FnOnce(&mut LatestLeaves)) {
         update(&mut self.latest.lock().unwrap_or_else(|e| e.into_inner()));
     }
+
+    /// A state leaf (plan, flexibility): QoS 1 and retained. Unlike a decision it is state, so a
+    /// subscriber joining later should find what the site is working to; but losing one change
+    /// silently would leave the fleet view stale until the next, so it is delivered at least once.
+    async fn publish_state<T: Serialize>(&self, name: &str, body: &T) {
+        let topic = self.leaf_topic(name);
+        let Ok(payload) = to_wire(body).inspect_err(|e| {
+            tracing::error!(leaf = name, error = %e, "body is not serialisable");
+        }) else {
+            return;
+        };
+        if let Err(e) = self
+            .client
+            .publish(&topic, QoS::AtLeastOnce, true, payload)
+            .await
+        {
+            tracing::debug!(topic, error = %e, "fleet state publish dropped");
+        }
+    }
 }
 
 /// The client's connection settings: keep-alive, credentials, the packet limit the `plan` leaf
@@ -375,22 +395,11 @@ impl TelemetryPort for FleetMqttPublisher {
     }
 
     async fn publish_plan(&self, body: PlanBody<'_>) {
-        let topic = self.leaf_topic(leaf::PLAN);
-        let Ok(payload) = to_wire(&body).inspect_err(|e| {
-            tracing::error!(error = %e, "plan is not serialisable");
-        }) else {
-            return;
-        };
-        // QoS 1 and retained: unlike a decision this is state, so a subscriber joining later should
-        // find the plan the site is working to; but losing one adoption silently would leave the
-        // fleet view on a stale plan until the next replan, so it is delivered at least once.
-        if let Err(e) = self
-            .client
-            .publish(&topic, QoS::AtLeastOnce, true, payload)
-            .await
-        {
-            tracing::debug!(topic, error = %e, "fleet plan publish dropped");
-        }
+        self.publish_state(leaf::PLAN, &body).await;
+    }
+
+    async fn publish_flexibility(&self, body: FlexibilityBody<'_>) {
+        self.publish_state(leaf::FLEXIBILITY, &body).await;
     }
 
     /// True at most once per configured interval.

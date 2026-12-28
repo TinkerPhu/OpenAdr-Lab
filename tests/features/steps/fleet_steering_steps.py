@@ -6,6 +6,7 @@ target through `/api/steering/target`, events through the BFF's `POST /api/event
 the advisor through `/api/steering/runs`. Each scenario leaves no target, run or event behind.
 """
 
+import math
 from datetime import datetime, timedelta, timezone
 
 from behave import given, then, when
@@ -198,14 +199,86 @@ def step_start_advisor(context, ven, kw):
     _start_advisor(context, ven, kw, freeze=False)
 
 
+def _flexibility(ven):
+    return bff_get("/api/steering/flexibility", params={"vens": ven}).json()["hours"]
+
+
+@given('within {seconds:d} seconds the BFF knows how far "{ven}" could go')
+def step_flexibility_known(context, seconds, ven):
+    poll_until(
+        lambda: _flexibility(ven),
+        lambda hours: any(v["lowestKw"] is not None and v["highestKw"] is not None for h in hours for v in h["vens"]),
+        timeout=seconds,
+        interval=5,
+        description=f"the flexibility of {ven}",
+    )
+
+
+@given('I publish the starting import limit of "{ven}" over the target, at the most it could import')
+def step_publish_starting_limit(context, ven):
+    """What the page publishes for a limits run (`advisorLimits.limitDrafts`)."""
+    reach = {h["start"]: v["highestKw"] for h in _flexibility(ven) for v in h["vens"] if v["ven"] == ven}
+    known = [kw for kw in reach.values() if kw is not None]
+    assert known, reach
+    rows = [
+        (s["start"], math.ceil(max(0.0, reach.get(s["start"]) or max(known)) * 10 - 1e-9) / 10)
+        for s in _target()["slots"]
+    ]
+    body = _event_body(context.saved_program_id, "steering-limit", [ven], "IMPORT_CAPACITY_LIMIT", "KW", None, rows)
+    r = bff_post("/api/events", json=body)
+    assert r.status_code == 200, r.text
+    context.limit_event_id = r.json()["id"]
+    context.add_cleanup(_delete_event, context, context.limit_event_id)
+
+
+@when('I start the advisor on those events for "{ven}" with a threshold of {kw:g} kW, steering with limits')
+def step_start_advisor_limits(context, ven, kw):
+    _start_advisor(context, ven, kw, freeze=False, strategy="limits")
+
+
+@then("within {seconds:d} seconds the advisor's round {n:d} is measured with its limits and their unserved energy")
+def step_limit_round_measured(context, seconds, n):
+    context.run = poll_until(
+        lambda: bff_get("/api/steering/runs/current").json().get("run"),
+        lambda r: r is not None and len(r["rounds"]) >= n and r["rounds"][n - 1]["gap"] is not None,
+        timeout=seconds,
+        interval=5,
+        description=f"advisor round {n} measured",
+    )
+    round_ = context.run["rounds"][n - 1]
+    assert round_["replan"]["settled"] and not round_["partial"], round_["replan"]
+    assert round_["limits"], round_
+    assert round_["changes"] == [], "a limits run leaves the prices alone: " + str(round_["changes"])
+    assert round_["unservedKwh"] is not None and round_["unservedKwh"] >= 0, round_
+
+
+@then("the limit event on the VTN carries that round's limits")
+def step_limit_event_carries(context):
+    event = vtn_get(f"/events/{context.limit_event_id}", context.vtn_token).json()
+    at = lambda s: datetime.fromisoformat(s.replace("Z", "+00:00"))  # noqa: E731
+    by_start = {at(iv["intervalPeriod"]["start"]): iv["payloads"][0]["values"][0] for iv in event["intervals"]}
+    ven = context.run["vens"][0]
+    for hour in context.run["rounds"][-1]["limits"]:
+        limit = next(lim["limitKw"] for lim in hour["limits"] if lim["ven"] == ven)
+        assert abs(by_start[at(hour["start"])] - limit) < 1e-9, (hour, by_start)
+    assert event["payloadDescriptors"] == [{"payloadType": "IMPORT_CAPACITY_LIMIT", "units": "KW"}], event
+
+
+@then("the limit event is gone from the VTN")
+def step_limit_event_gone(context):
+    r = vtn_get(f"/events/{context.limit_event_id}", context.vtn_token)
+    assert r.status_code == 404, r.text
+
+
 @when('I start the advisor on that event for "{ven}" with a threshold of {kw:g} kW, freezing its forecasts')
 def step_start_advisor_frozen(context, ven, kw):
     _start_advisor(context, ven, kw, freeze=True)
     assert context.run["frozen"], context.run
 
 
-def _start_advisor(context, ven, kw, freeze):
+def _start_advisor(context, ven, kw, freeze, strategy="prices"):
     context.add_cleanup(_undo_if_open)
+    limit_events = [{"ven": ven, "eventId": context.limit_event_id}] if strategy != "prices" else []
     r = bff_post(
         "/api/steering/runs",
         json={
@@ -213,6 +286,8 @@ def _start_advisor(context, ven, kw, freeze):
             "vens": [ven],
             "thresholdKw": kw,
             "freeze": freeze,
+            "strategy": strategy,
+            "limitEvents": limit_events,
             # The editor's PRICE entry (signalRegistry EDITOR_FACTS), as the page sends it.
             "settings": {
                 "k0EurPerKwhPerKw": 0.005,
@@ -227,9 +302,12 @@ def _start_advisor(context, ven, kw, freeze):
     assert r.status_code == 200, r.text
     context.run = r.json()
     assert context.run["state"] == "suggesting", context.run
-    assert any(h["to"]["importEurPerKwh"] > h["from"]["importEurPerKwh"] for h in context.run["suggestion"]), (
-        "a plan above the target should raise a price: " + str(context.run["suggestion"])
-    )
+    if strategy == "prices":
+        assert any(h["to"]["importEurPerKwh"] > h["from"]["importEurPerKwh"] for h in context.run["suggestion"]), (
+            "a plan above the target should raise a price: " + str(context.run["suggestion"])
+        )
+    else:
+        assert context.run["limitSuggestion"], "a plan above the target should get limits: " + str(context.run)
 
 
 @when("I accept the advisor's suggestion")
@@ -329,16 +407,23 @@ def step_target_capped(context, ven, hours, below):
     raise AssertionError("the plan of " + ven + " changed during every one of 5 tries")
 
 
-@then("no target hour is above the cap and the target holds the plan's energy within {kwh:g} kWh")
+@then("no target hour is above the cap and the target holds the plan's energy, less what has no room below the cap, within {kwh:g} kWh")
 def step_target_capped_check(context, kwh):
     slots = context.target["slots"]
     pairs = [(s, context.plan_by_start.get(s["start"])) for s in slots]
     pairs = [(s, p) for s, p in pairs if p is not None]
     assert pairs, "no target hour stands on a planned hour"
-    assert all(s["targetKw"] <= context.cap_kw + 0.05 for s, _ in pairs), (context.cap_kw, pairs)
+    cap = context.cap_kw
+    assert all(s["targetKw"] <= cap + 0.05 for s, _ in pairs), (cap, pairs)
+    # The cap moves the energy above it into the lowest hours, never above the cap: what the hours
+    # below the cap have no room for is dropped (with a cap below the plan's mean every hour ends
+    # at the cap). Rounding to 0.1 kW per hour is the tolerance.
+    plan = [p for _, p in pairs]
+    shaved = sum(max(0.0, p - cap) for p in plan)
+    room = sum(max(0.0, cap - p) for p in plan)
+    expected_kwh = sum(plan) - max(0.0, shaved - room)
     target_kwh = sum(s["targetKw"] for s, _ in pairs)
-    plan_kwh = sum(p for _, p in pairs)
-    assert abs(target_kwh - plan_kwh) <= kwh, (target_kwh, plan_kwh)
+    assert abs(target_kwh - expected_kwh) <= kwh, (target_kwh, expected_kwh, shaved, room)
 
 
 @when('I start the steering target flattened from the plan of "{ven}" for {hours:d} hours')

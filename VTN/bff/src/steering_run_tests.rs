@@ -30,6 +30,13 @@ struct Fake {
     saves: Mutex<Vec<Run>>,
     /// Every pin asked for: the VENs and the `until` (`None`: a release).
     pins: Mutex<Vec<PinCall>>,
+    /// ven-4's import-limit event, once a test gives it one.
+    limit: Mutex<Option<Value>>,
+    /// What ven-4 reports it could reach down to, and what it really can.
+    lowest_kw: f64,
+    floor_kw: f64,
+    deleted_ids: Mutex<Vec<String>>,
+    changed: Mutex<Vec<Vec<ChangedEvent>>>,
     /// How long after an update the VENs have all replanned; `None`: one never does.
     replans_after: Option<chrono::Duration>,
 }
@@ -57,8 +64,39 @@ impl Fake {
             deleted: Mutex::new(false),
             saves: Mutex::new(vec![]),
             pins: Mutex::new(vec![]),
+            limit: Mutex::new(None),
+            lowest_kw: 10.0,
+            floor_kw: 10.0,
+            deleted_ids: Mutex::new(vec![]),
+            changed: Mutex::new(vec![]),
             replans_after,
         }
+    }
+
+    /// ven-4 gets an import-limit event at 60 kW (above anything it plans) over the hour.
+    fn with_limit_event(self) -> Self {
+        *self.limit.lock().unwrap() = Some(json!({
+            "id": LIMIT_ID,
+            "createdDateTime": "2026-12-24T08:00:00Z",
+            "modificationDateTime": "2026-12-24T08:00:00Z",
+            "objectType": "EVENT",
+            "programID": "prog-1",
+            "eventName": "steering limit ven-4",
+            "targets": ["ven-4"],
+            "payloadDescriptors": [{"payloadType": "IMPORT_CAPACITY_LIMIT", "units": "KW"}],
+            "intervalPeriod": {"start": START},
+            "intervals": [{"id": 0, "intervalPeriod": {"start": START, "duration": "PT1H"},
+                           "payloads": [{"type": "IMPORT_CAPACITY_LIMIT", "values": [60.0]}]}]
+        }));
+        self
+    }
+
+    fn limit_kw(&self) -> Option<f64> {
+        self.limit.lock().unwrap().as_ref().map(|e| {
+            e["intervals"][0]["payloads"][0]["values"][0]
+                .as_f64()
+                .unwrap()
+        })
     }
 
     fn price(&self) -> f64 {
@@ -67,8 +105,11 @@ impl Fake {
             .unwrap()
     }
 
+    /// The price answer, held under the import limit as far as the site really can.
     fn planned_kw(&self) -> f64 {
-        52.0 - 250.0 * (self.price() - 0.30)
+        let by_price = 52.0 - 250.0 * (self.price() - 0.30);
+        self.limit_kw()
+            .map_or(by_price, |l| by_price.min(l.max(self.floor_kw)))
     }
 }
 
@@ -87,16 +128,28 @@ impl SteeringPorts for Fake {
     async fn sleep(&self, d: std::time::Duration) {
         tokio::time::sleep(d).await
     }
-    async fn read_event(&self, _id: &str) -> Result<Value> {
+    async fn read_event(&self, id: &str) -> Result<Value> {
+        if id == LIMIT_ID {
+            return Ok(self.limit.lock().unwrap().clone().expect("no limit event"));
+        }
         Ok(self.event.lock().unwrap().clone())
     }
-    async fn put_event(&self, _id: &str, body: Value) -> Result<()> {
+    async fn put_event(&self, id: &str, body: Value) -> Result<()> {
+        if id == LIMIT_ID {
+            let mut l = self.limit.lock().unwrap();
+            l.as_mut().expect("no limit event")["intervals"] = body["intervals"].clone();
+            return Ok(());
+        }
         let mut e = self.event.lock().unwrap();
         e["intervals"] = body["intervals"].clone();
         *self.puts.lock().unwrap() += 1;
         Ok(())
     }
-    async fn delete_event(&self, _id: &str) -> Result<()> {
+    async fn delete_event(&self, id: &str) -> Result<()> {
+        self.deleted_ids.lock().unwrap().push(id.to_string());
+        if id == LIMIT_ID {
+            return Ok(());
+        }
         *self.deleted.lock().unwrap() = true;
         Ok(())
     }
@@ -128,8 +181,9 @@ impl SteeringPorts for Fake {
         &self,
         _vens: &[String],
         since: DateTime<Utc>,
-        _id: &str,
+        events: &[ChangedEvent],
     ) -> Result<ReplanProgress> {
+        self.changed.lock().unwrap().push(events.to_vec());
         let settled = self
             .replans_after
             .is_some_and(|after| self.now() - since >= after);
@@ -153,6 +207,42 @@ impl SteeringPorts for Fake {
         self.pins.lock().unwrap().push((vens.to_vec(), until));
         Ok(())
     }
+    async fn flexibility(
+        &self,
+        vens: &[String],
+        target: &[TargetSlot],
+    ) -> Result<Vec<HourFlexibility>> {
+        Ok(target
+            .iter()
+            .map(|s| HourFlexibility {
+                start: s.start,
+                end: s.end,
+                vens: vens
+                    .iter()
+                    .map(|v| crate::steering_flexibility::VenHour {
+                        ven: v.clone(),
+                        planned_kw: Some(self.planned_kw()),
+                        lowest_kw: Some(self.lowest_kw),
+                        highest_kw: Some(60.0),
+                    })
+                    .collect(),
+            })
+            .collect())
+    }
+}
+
+const LIMIT_ID: &str = "ev-limit-ven-4";
+
+fn limits_request(strategy: Strategy) -> StartRequest {
+    StartRequest {
+        vens: vec!["ven-4".into()],
+        strategy,
+        limit_events: vec![LimitEvent {
+            ven: "ven-4".into(),
+            event_id: LIMIT_ID.into(),
+        }],
+        ..request(1.0)
+    }
 }
 
 fn request(threshold_kw: f64) -> StartRequest {
@@ -162,7 +252,80 @@ fn request(threshold_kw: f64) -> StartRequest {
         threshold_kw,
         settings: AdvisorSettings::default(),
         freeze: false,
+        strategy: Strategy::Prices,
+        limit_events: vec![],
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_limits_run_holds_the_ven_to_the_target_and_leaves_the_prices_alone() {
+    let fake = Fake::new(Some(chrono::Duration::seconds(30))).with_limit_event();
+    let run = start(&fake, limits_request(Strategy::Limits), target(30.0))
+        .await
+        .unwrap();
+    assert_eq!(run.limit_suggestion[0].limit_of("ven-4"), Some(30.0));
+    let run = run_rounds(&fake, run, 1, Arc::new(AtomicBool::new(false)))
+        .await
+        .unwrap();
+
+    assert_eq!(fake.limit_kw(), Some(30.0));
+    assert_eq!(fake.price(), 0.30, "the price event is not rewritten");
+    assert_eq!(*fake.puts.lock().unwrap(), 0);
+    assert_eq!(
+        fake.changed.lock().unwrap()[0],
+        vec![ChangedEvent {
+            event_id: LIMIT_ID.into(),
+            ven: Some("ven-4".into()),
+        }],
+        "the round waits for ven-4 to have seen its own limit event"
+    );
+    let round = &run.rounds[0];
+    assert_eq!(round.limits[0].limit_of("ven-4"), Some(30.0));
+    assert_eq!(round.unserved_kwh, Some(0.0));
+    assert!(round.gap.as_ref().unwrap().mean_abs_gap_kw.unwrap() < 1.0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_limit_the_site_cannot_keep_is_reported_as_unserved_energy() {
+    // ven-4 says it can go down to 10 kW but cannot go below 40 kW.
+    let fake = Fake {
+        floor_kw: 40.0,
+        ..Fake::new(Some(chrono::Duration::seconds(30))).with_limit_event()
+    };
+    let run = start(&fake, limits_request(Strategy::Limits), target(30.0))
+        .await
+        .unwrap();
+    let run = run_rounds(&fake, run, 1, Arc::new(AtomicBool::new(false)))
+        .await
+        .unwrap();
+    assert_eq!(run.rounds[0].unserved_kwh, Some(10.0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_run_with_limits_but_no_limit_events_is_refused_and_undo_deletes_every_event() {
+    let fake = Fake::new(Some(chrono::Duration::seconds(30))).with_limit_event();
+    let bare = StartRequest {
+        limit_events: vec![],
+        ..limits_request(Strategy::Both)
+    };
+    assert!(start(&fake, bare, target(30.0)).await.is_err());
+
+    let run = start(&fake, limits_request(Strategy::Both), target(30.0))
+        .await
+        .unwrap();
+    let run = run_rounds(&fake, run, 1, Arc::new(AtomicBool::new(false)))
+        .await
+        .unwrap();
+    assert_eq!(
+        run.rounds[0].changes.len(),
+        1,
+        "both levers: the price moves too"
+    );
+    undo(&fake, run).await.unwrap();
+    assert_eq!(
+        *fake.deleted_ids.lock().unwrap(),
+        vec!["ev-steer".to_string(), LIMIT_ID.to_string()]
+    );
 }
 
 #[tokio::test(start_paused = true)]

@@ -12,8 +12,10 @@ import { fleetChartTicks, FLEET_AXIS_WIDTH, FLEET_TICK_INTERVAL } from "./fleetC
 export const STEERING_AXIS_ID = "steering";
 export const PLANNED_KEY = "Planned (net)";
 export const TARGET_SERIES_KEY = "Target";
+export const LOWEST_KEY = "Lowest reachable";
 const PLANNED_COLOR = "#1976d2";
 const TARGET_COLOR = "#2e7d32";
+const LOWEST_COLOR = "#8d6e63";
 
 /** The error band around the plan for one hour: ± this many kW, or nothing known. */
 export type BandHalfWidth = (row: { start: string }) => number | null;
@@ -57,6 +59,7 @@ export function SteeringChart({
   nowMs,
   overlay,
   bandKw,
+  lowestKw,
   tickMinutes = 180,
 }: {
   rows: GapRow[];
@@ -68,6 +71,8 @@ export function SteeringChart({
   /** The target's drag layer (recharts `<Customized>`). */
   overlay?: ReactElement;
   bandKw?: BandHalfWidth;
+  /** The fleet's lowest reachable power per hour start (`fleet-cockpit-limits` D6): how far limits could bring the plan down. */
+  lowestKw?: Map<string, number>;
   tickMinutes?: number;
 }) {
   const data = useMemo<TimestampedRow[]>(() => {
@@ -80,6 +85,7 @@ export function SteeringChart({
         values: {
           [PLANNED_KEY]: r.plannedKw,
           [TARGET_SERIES_KEY]: r.targetKw,
+          [LOWEST_KEY]: lowestKw?.get(r.start) ?? null,
           lower: r.plannedKw !== null && half !== null ? r.plannedKw - half : null,
           upper: r.plannedKw !== null && half !== null ? r.plannedKw + half : null,
         },
@@ -88,7 +94,7 @@ export function SteeringChart({
     // A closing row, so the last hour is held across its whole length.
     const last = hours[hours.length - 1];
     return [...points, { ts: Date.parse(last.end), values: { ...points[points.length - 1].values } }];
-  }, [rows, planHours, bandKw]);
+  }, [rows, planHours, bandKw, lowestKw]);
 
   if (data.length === 0) {
     return (
@@ -133,7 +139,11 @@ export function SteeringChart({
       tMin={tMin}
       tMax={tMax}
       axes={[{ id: STEERING_AXIS_ID, unit: " kW", width: FLEET_AXIS_WIDTH, domain: minSpanDomain(values, 10) }]}
-      series={[line(PLANNED_KEY, PLANNED_COLOR), line(TARGET_SERIES_KEY, TARGET_COLOR, "6 3")]}
+      series={[
+        line(PLANNED_KEY, PLANNED_COLOR),
+        line(TARGET_SERIES_KEY, TARGET_COLOR, "6 3"),
+        ...(lowestKw && lowestKw.size > 0 ? [line(LOWEST_KEY, LOWEST_COLOR, "2 3")] : []),
+      ]}
       bands={bands}
       nowMs={nowMs}
       referenceAxisId={STEERING_AXIS_ID}

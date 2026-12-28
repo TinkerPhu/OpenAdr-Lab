@@ -1009,8 +1009,6 @@ mod tests {
             allocations: vec![],
             net_import_kw,
             net_export_kw,
-            import_flexibility_kw: 0.0,
-            export_flexibility_kw: 0.0,
             planned_kw_by_asset: std::collections::HashMap::new(),
             planned_state_by_asset: std::collections::HashMap::new(),
             forecast_by_asset: Default::default(),

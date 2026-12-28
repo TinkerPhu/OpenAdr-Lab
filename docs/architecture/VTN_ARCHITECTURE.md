@@ -203,6 +203,7 @@ a limits workbench. The BFF owns every number on it:
 | `POST /api/steering/target/from-plan` | a new target equal to the plan of the steered VENs over the next hours | `steering_target::from_plan` |
 | `GET /api/steering/gap?vens=` | per target hour the plan's mean net power over the steered VENs, the gap and whether every steered VEN planned all of it; the mean over the complete hours | `steering_gap.rs` (`steered_plan`, `gap`, `planned_mean`) |
 | `GET /api/fleet/plan-accuracy?vens=` | per lead band (0/1/6/24 h) the summed plan's mean absolute error and bias against the measured power, over the hours every chosen VEN has both; under 24 hours no figure | `plan_accuracy.rs`, table `fleet_plan_accuracy` |
+| `GET /api/steering/flexibility?vens=` | per hour of the 48 h grid each steered VEN's plan and its lowest and highest reachable power, from the VENs' `flexibility` leaves | `steering_flexibility.rs`, `steering_run_store::steering_flexibility` |
 | `/api/steering/runs` (`POST`, `GET current`, `POST current/accept`, `current/auto`, `current/stop`, `current/undo`) | the advisor run | `steering_run.rs`, `steering_run_store.rs`, table `steering_run` |
 
 `plan_accuracy::refresh` runs in the fleet store's retention loop after the rollup. Per VEN and finished
@@ -225,11 +226,19 @@ The advisor is a feedback loop on the real fleet:
 - **Measure.** It measures the gap and re-estimates each hour's gain (`update_gain`, damped inverse of the
   answer, clamped to k0/10..10·k0).
 - **Stop.** It stops by `stop_reason`.
+- **Limits.** A run's `strategy` is prices, limits or both. With limits the page also publishes one
+  `IMPORT_CAPACITY_LIMIT` event per steered VEN (`utils/advisorLimits.ts`, at the VEN's highest
+  reachable import), the BFF confirms each declares its unit (`hour_limits`), and every round
+  `steering_limits::split` shares each hour's excess over the target by room, which
+  `steering_flexibility::hours` reads from the stored plans and the VENs' `flexibility` leaves.
+  `rewrite_limits` writes them (both rewrites go through `rewrite_payloads`); the round waits until
+  each VEN saw every event changed for it (`replan_progress::seen_all`) and records
+  `steering_limits::unserved_kwh`.
 
 The run is a state machine over ports (`SteeringPorts`), so `steering_run_tests.rs` runs whole runs in
 virtual time against a fake fleet. `steering_run_store::BffPorts` is the production side. A run is one
 JSON row, saved after every step, and one task runs at a time (`SteeringRuntime`). At start-up a run left
-waiting is marked `interrupted` and is not resumed. Undo deletes the event.
+waiting is marked `interrupted` and is not resumed. Undo deletes the price event and every limit event.
 
 Tests:
 - unit tests in each module;

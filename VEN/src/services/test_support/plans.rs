@@ -39,8 +39,6 @@ pub fn flat_plan(step_s: u64, slots: usize, start: DateTime<Utc>) -> Plan {
             surplus_available_kw: 0.0,
             net_import_kw: 0.0,
             net_export_kw: 0.0,
-            import_flexibility_kw: 0.0,
-            export_flexibility_kw: 0.0,
             planned_kw_by_asset: Map::new(),
             planned_state_by_asset: Map::new(),
             forecast_by_asset: Default::default(),

@@ -72,14 +72,6 @@ net_import_kw: number,
  */
 net_export_kw: number, 
 /**
- * How much more could be imported in this slot (kW)
- */
-import_flexibility_kw: number, 
-/**
- * How much more could be exported in this slot (kW)
- */
-export_flexibility_kw: number, 
-/**
  * Power allocated to each asset in this slot (kW), keyed by asset_id.
  * Positive = consumption/charging, negative = discharge/generation.
  * Built from `allocations` for easy lookup without iteration.

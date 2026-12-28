@@ -47,6 +47,8 @@ pub struct VenLiveState {
     /// Whether the VEN's forecast inputs are pinned, as it reports on its `forecast_pin` leaf;
     /// `None` until it has reported (a VEN that predates pins never does).
     pub forecast_pin: Option<ForecastPinState>,
+    /// How far the VEN could move along its plan, from its `flexibility` leaf.
+    pub flexibility: Option<crate::steering_flexibility::Flexibility>,
 }
 
 impl VenLiveState {
@@ -59,6 +61,7 @@ impl VenLiveState {
             command: None,
             objective_changed_at: None,
             forecast_pin: None,
+            flexibility: None,
         }
     }
 
@@ -156,6 +159,10 @@ pub fn apply_message(
         leaf::FORECAST_PIN => match serde_json::from_slice(payload) {
             Ok(pin) => entry.forecast_pin = Some(pin),
             Err(e) => tracing::warn!(ven, error = %e, "unreadable forecast pin"),
+        },
+        leaf::FLEXIBILITY => match serde_json::from_slice(payload) {
+            Ok(flex) => entry.flexibility = Some(flex),
+            Err(e) => tracing::warn!(ven, error = %e, "unreadable flexibility"),
         },
         // Other leaves are not part of the live state. `trace` and `plan` go to the store from
         // the ingest loop; `signals` is published by no VEN yet. Ignored rather than warned
@@ -362,6 +369,18 @@ mod tests {
         let v = &state["ven-1"];
         assert_eq!(v.telemetry.as_ref().unwrap()["grid"]["net_power_kw"], -2.5);
         assert_eq!(v.received_at, now());
+    }
+
+    #[test]
+    fn apply_message_keeps_the_flexibility_a_ven_publishes() {
+        let mut state = BTreeMap::new();
+        let body = br#"{"venName":"ven-1","published_at":"2026-12-28T12:00:00Z","plan_id":"p1",
+            "slots":[{"ts":"2026-12-28T12:00:00Z","up_kw":-1.5,"down_kw":11.0}]}"#;
+        apply_message(&mut state, "ven-1", "flexibility", body, now());
+        let flex = state["ven-1"].flexibility.as_ref().unwrap();
+        assert_eq!(flex.plan_id, "p1");
+        assert_eq!(flex.slots[0].up_kw, -1.5);
+        assert_eq!(flex.slots[0].down_kw, 11.0);
     }
 
     /// A garbled message must not erase what we already knew: stale is more

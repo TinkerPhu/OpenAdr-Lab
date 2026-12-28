@@ -76,6 +76,9 @@ pub trait TelemetryPort: Send + Sync {
     /// export. State, not an event: the next adopted plan replaces it, so it is retained.
     async fn publish_plan(&self, _body: PlanBody<'_>) {}
 
+    /// The flexibility along the active plan, on the retained `flexibility` leaf.
+    async fn publish_flexibility(&self, _body: FlexibilityBody<'_>) {}
+
     /// Whether this VEN's publisher is connected, for `/health` and the VEN
     /// UI's diagnostics (`ui-transparency`: a feed with no visible surface is
     /// an incomplete implementation).
@@ -221,6 +224,18 @@ pub fn plan_body<'a>(ven_name: &'a str, plan: &'a crate::entities::plan::Plan) -
             .collect(),
         ven_name,
     }
+}
+
+/// What a flexibility message says: the per-slot headroom trajectory as `GET /flexibility/forecast`
+/// serves it (`up_kw` the net power under a sustained export commitment, so the lowest the site can
+/// reach; `down_kw` the highest; signed, import positive), and the plan it was simulated along.
+#[derive(Debug, Serialize)]
+pub struct FlexibilityBody<'a> {
+    #[serde(rename = "venName")]
+    pub ven_name: &'a str,
+    pub published_at: chrono::DateTime<chrono::Utc>,
+    pub plan_id: uuid::Uuid,
+    pub slots: &'a [crate::entities::plan::SiteHeadroomForecastSlot],
 }
 
 /// The JSON a body goes onto the wire as. A body that will not serialise is a bug in its own

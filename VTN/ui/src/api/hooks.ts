@@ -285,6 +285,17 @@ export function useMetrics() {
 }
 
 /** The steering target and its gap to the fleet plan over the steered VENs, refreshed as plans arrive. */
+/** Each steered VEN's plan and reach per hour: the limits lever's room. */
+export function useSteeringFlexibility(vens: string[]) {
+  const { api } = useBffContext();
+  return useQuery({
+    queryKey: ["steering", "flexibility", vens],
+    queryFn: () => api.steeringFlexibility(vens),
+    refetchInterval: 60_000,
+    retry: false,
+  });
+}
+
 export function useSteeringGap(vens: string[]) {
   const { api } = useBffContext();
   return useQuery({
@@ -377,9 +388,22 @@ export function useStartSteeringRun() {
   const { api } = useBffContext();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ event, start }: { event: EventInput; start: Omit<AdvisorStart, "eventId"> }) => {
+    mutationFn: async ({
+      event,
+      limitEvents,
+      start,
+    }: {
+      event: EventInput;
+      /** One import-limit event per steered VEN, when the strategy has limits. */
+      limitEvents: { ven: string; event: EventInput }[];
+      start: Omit<AdvisorStart, "eventId" | "limitEvents">;
+    }) => {
       const created = await api.createEvent(event);
-      return api.startSteeringRun({ ...start, eventId: created.id });
+      const limits = [];
+      for (const l of limitEvents) {
+        limits.push({ ven: l.ven, eventId: (await api.createEvent(l.event)).id });
+      }
+      return api.startSteeringRun({ ...start, eventId: created.id, limitEvents: limits });
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ["steering"] });

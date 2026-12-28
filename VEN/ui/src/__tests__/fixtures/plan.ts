@@ -24,8 +24,6 @@ export function makeSlot(overrides: Partial<PlanTimeSlot> = {}): PlanTimeSlot {
     allocations: [],
     net_import_kw: 0,
     net_export_kw: 0,
-    import_flexibility_kw: 0,
-    export_flexibility_kw: 0,
     planned_kw_by_asset: {},
     planned_state_by_asset: {},
     forecast_by_asset: {},

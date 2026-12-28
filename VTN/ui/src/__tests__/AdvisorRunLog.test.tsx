@@ -21,7 +21,9 @@ describe("AdvisorRunLog", () => {
         stopReason: "target_reached",
         vens: ["ven-4"],
         frozen: true,
+        strategy: "both",
         rounds: 3,
+        lastUnservedKwh: 2.5,
         baselineGapKw: 8,
         lastGapKw: 1.2,
       },
@@ -30,6 +32,8 @@ describe("AdvisorRunLog", () => {
     const row = screen.getByTestId("advisor-run-log-12");
     expect(row).toHaveTextContent("8.0 kW → 1.2 kW");
     expect(row).toHaveTextContent("frozen");
+    expect(row).toHaveTextContent("2.5 kWh");
+    expect(screen.getByTestId("advisor-run-log-12-strategy")).toHaveTextContent("Prices and import limits");
     expect(screen.getByTestId("advisor-run-csv-12")).toHaveAttribute("href", "/api/steering/runs/12/csv");
   });
 

@@ -30,11 +30,11 @@ Feature: Steering the fleet from one page (fleet steering)
     And I wait for the fleet plan to carry the plan the VEN is working to
     Then the steering gap for "ven-1" carries its plan hour by hour for 48 hours from the next full hour
 
-  Scenario: A capped target keeps the plan's energy below the cap
+  Scenario: A capped target keeps the plan's energy below the cap as far as there is room
     Given the steering target is cleared
     And I wait for the fleet plan to carry the plan the VEN is working to
     When I start the steering target from the plan of "ven-1" for 48 hours capped 1 kW below its peak
-    Then no target hour is above the cap and the target holds the plan's energy within 2.5 kWh
+    Then no target hour is above the cap and the target holds the plan's energy, less what has no room below the cap, within 2.5 kWh
 
   Scenario: A flattened target holds the plan's mean in every planned hour
     Given the steering target is cleared
@@ -74,3 +74,20 @@ Feature: Steering the fleet from one page (fleet steering)
     When I undo the advisor run
     Then within 60 seconds the Weather page of "VEN-1" says its forecasts are live
     And the advisor run log lists the run as frozen, and its CSV has the baseline row
+
+  Scenario: A limits run holds the VEN to its share of the target with an import limit, and its undo deletes the limit
+    Given I create a rate-system program and save its ID
+    And the steering target is cleared
+    And I wait for the fleet plan to carry the plan the VEN is working to
+    And within 120 seconds the BFF knows how far "ven-1" could go
+    And I start the steering target from the plan of "ven-1" for 3 hours
+    And I lower the steering target 5 kW below the plan
+    And I publish the advisor's starting tariff of 0.30 EUR/kWh over the target for "ven-1"
+    And I publish the starting import limit of "ven-1" over the target, at the most it could import
+    When I start the advisor on those events for "ven-1" with a threshold of 0.1 kW, steering with limits
+    And I accept the advisor's suggestion
+    Then within 300 seconds the advisor's round 1 is measured with its limits and their unserved energy
+    And the limit event on the VTN carries that round's limits
+    When I undo the advisor run
+    Then the advisor's event is gone from the VTN
+    And the limit event is gone from the VTN

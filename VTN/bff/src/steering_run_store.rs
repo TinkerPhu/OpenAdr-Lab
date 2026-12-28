@@ -15,9 +15,12 @@ use lab_core::wire_contract::PayloadReader;
 use serde_json::Value;
 use sqlx::PgPool;
 
-use crate::replan_progress::{replan_progress, seen_since, ReplanProgress, ReplanReference};
+use crate::replan_progress::{
+    replan_progress, seen_all, seen_since, ReplanProgress, ReplanReference,
+};
+use crate::steering_flexibility::HourFlexibility;
 use crate::steering_gap::{gap, steered_plan, Gap, TargetSlot};
-use crate::steering_run::{Run, RunState, SteeringPorts};
+use crate::steering_run::{ChangedEvent, Run, RunState, SteeringPorts};
 use crate::AppCtx;
 
 /// The one advisor task the BFF runs at a time, and how to stop it.
@@ -159,6 +162,34 @@ pub struct BffPorts {
     pub pool: PgPool,
 }
 
+/// `steering_flexibility::hours` over the fleet's stored plans and the flexibility each VEN keeps
+/// on the live state; `vens` empty is every known VEN. The cockpit route and the run both read it.
+pub async fn steering_flexibility(
+    ctx: &AppCtx,
+    pool: &PgPool,
+    vens: &[String],
+    grid: &[(DateTime<Utc>, DateTime<Utc>)],
+) -> Result<Vec<HourFlexibility>> {
+    let now = Utc::now();
+    let (known, flex) = {
+        let fleet = ctx.fleet.read().await;
+        let flex: std::collections::BTreeMap<_, _> = fleet
+            .iter()
+            .filter_map(|(v, s)| Some((v.clone(), s.flexibility.clone()?)))
+            .collect();
+        (fleet.keys().cloned().collect::<Vec<_>>(), flex)
+    };
+    let vens = if vens.is_empty() {
+        known
+    } else {
+        vens.to_vec()
+    };
+    let plans = crate::fleet_plan::latest_plans_at(pool, now).await?;
+    Ok(crate::steering_flexibility::hours(
+        &plans, &flex, &vens, grid, now,
+    ))
+}
+
 impl BffPorts {
     async fn known(&self) -> Vec<String> {
         self.ctx.fleet.read().await.keys().cloned().collect()
@@ -206,11 +237,16 @@ impl SteeringPorts for BffPorts {
         &self,
         vens: &[String],
         since: DateTime<Utc>,
-        event_id: &str,
+        events: &[ChangedEvent],
     ) -> Result<ReplanProgress> {
         let known = self.known().await;
         let (plan, _) = steered_plan(&self.pool, &known, vens, Utc::now()).await?;
-        let seen = seen_since(&self.pool, event_id, since).await?;
+        let mut per_event = Vec::with_capacity(events.len());
+        for e in events {
+            let seen = seen_since(&self.pool, &e.event_id, since).await?;
+            per_event.push((e.ven.as_deref(), seen));
+        }
+        let seen = seen_all(&per_event);
         Ok(replan_progress(
             vens,
             &known,
@@ -220,6 +256,14 @@ impl SteeringPorts for BffPorts {
     }
     async fn save(&self, run: &Run) -> Result<i64> {
         save(&self.pool, run).await
+    }
+    async fn flexibility(
+        &self,
+        vens: &[String],
+        target: &[TargetSlot],
+    ) -> Result<Vec<HourFlexibility>> {
+        let grid: Vec<_> = target.iter().map(|s| (s.start, s.end)).collect();
+        steering_flexibility(&self.ctx, &self.pool, vens, &grid).await
     }
     async fn pin(&self, vens: &[String], until: Option<DateTime<Utc>>) -> Result<()> {
         let publisher = self

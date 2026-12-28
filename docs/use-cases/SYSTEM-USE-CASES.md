@@ -507,31 +507,48 @@ above the plan change it causes. What already happened is on the Fleet page.
   Every round is shown (hours changed, replans, mean gap) and kept by the BFF: a reload shows the
   run as it stands, a closed browser does not stop it, and a run waiting when the BFF restarts is
   shown interrupted, its event still on the VTN for Undo.
+- **Steer with** prices (as above), import limits, or both. With limits, Start also publishes one
+  import-limit event per steered VEN over the target, each hour at the most the VEN reports it could
+  import, so publishing it changes nothing. Each round then gives every hour whose plan is above the
+  target (by more than the threshold) limits that add up to the target: the excess is shared by each
+  VEN's room (its planned import minus the lowest it can reach, never below zero import), no VEN is
+  limited below what it can reach, and what no VEN has room for is shown as "No room for". Limits only
+  tighten within a run. After the round the run shows the unserved energy: the planned import above
+  each VEN's limit, in kWh. With limits only the tariff event is published but never changed. Undo
+  deletes the tariff event and every limit event. The VENs' reach comes from their fleet telemetry
+  (each VEN publishes its headroom along its plan on a new plan and every 5 minutes), and the target
+  chart draws it as the fleet's "Lowest reachable" line under the plan. A VEN that has not reported
+  its reach cannot be limited, and Start says so.
 - **Freeze forecasts during the run** (ticked by default): Start pins the steered VENs' forecast
   inputs, the weather forecast and the lab-forecaster's series they hold at that moment, for at most
-  6 h, so between rounds the plans change only because of the prices; simulated usage is already
+  6 h, so between rounds the plans change only because of the prices and limits; simulated usage is already
   the same for the same day. The run's chip says how many of its VENs report "pinned", the Fleet page
   marks each pinned VEN and the VEN's Weather page says "Pinned by the fleet until …". Every end of
   the run releases the pins (stopped, done, failed, undone); an interrupted run releases them on Undo
   or when the 6 h run out.
-- **Run log:** every kept run, newest first: when it started, its VENs, its state, rounds, the mean
-  gap before and after, frozen or live, and a CSV with one row per round and hour (round 0 is the
-  gap before the first round): published and measured time, target, plan, gap and the prices an hour
-  changed from and to.
+- **Run log:** every kept run, newest first: when it started, its VENs, what it steered with, its
+  state, rounds, the mean gap before and after, the last round's unserved energy, frozen or live, and
+  a CSV with one row per round and hour (round 0 is the gap before the first round): published and
+  measured time, strategy, target, plan, gap, the prices an hour changed from and to, the fleet limit
+  and what had no room, and the round's unserved energy.
 
 **What to test:**
 - `tests/features/fleet_steering.feature`: a group objective, the versioned target and a refused
   stale save, the plan of the next 48 hours before any target, a capped target that keeps the plan's
-  energy, a flattened target, a target from the plan with no gap, a capacity limit reaching the VEN declared, one
+  energy as far as the hours below the cap have room, a flattened target, a target from the plan with no gap, a capacity limit reaching the VEN declared, one
   advisor round published in place and measured after the replan, and Undo; a frozen run pinning its
-  VEN until undone, and its CSV
+  VEN until undone, and its CSV; a limits run holding the VEN to its share with its limit event, and
+  Undo deleting it
 - Unit behaviour: `VTN/bff/src/steering_shape.rs` (flatten, cap and water-fill), `steering_advice.rs`, `steering_run_tests.rs` (a whole run in
-  virtual time, pins and releases), `steering_run_log_tests.rs` (list and CSV), `fleet_command.rs`
+  virtual time, pins and releases), `steering_run_log_tests.rs` (list and CSV), `steering_limits_tests.rs` (the split and the
+  unserved energy), `steering_flexibility_tests.rs`, `fleet.rs` (the `flexibility` leaf), `fleet_command.rs`
   (`pin_vens`); the VEN's `entities/forecast_pin_tests.rs`, `services/forecast_pin.rs`,
-  `controller/weather_port.rs`, `tasks/fleet_command.rs`; `steering_event.rs`, `steering_gap.rs`, `plan_accuracy.rs`,
+  `controller/weather_port.rs`, `tasks/fleet_command.rs`, `services/fleet_flexibility.rs`,
+  `tasks/fleet_flexibility.rs`; `steering_event.rs`, `steering_gap.rs`, `plan_accuracy.rs`,
   `replan_progress.rs`; the SQL against a throwaway Postgres in `steering_sql_tests.rs`
   (ignored unless `STEERING_TEST_DATABASE_URL` names a `steering_test` database); the UI in
   `VTN/ui/src/__tests__/TargetEditor.test.tsx`, `AdvisorPanel.test.tsx`, `advisorDraft.test.ts`,
+  `advisorLimits.test.ts`,
   `planAccuracy.test.tsx`, `Steering.test.tsx`, `SteeringChart.test.tsx`, `AdvisorRunLog.test.tsx`,
   `Fleet.test.tsx`; the VEN UI's `Weather.test.tsx`
 

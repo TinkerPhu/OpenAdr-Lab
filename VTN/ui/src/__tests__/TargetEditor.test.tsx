@@ -25,14 +25,29 @@ vi.mock("../api/hooks", () => ({
   },
   useSaveSteeringTarget: () => ({ mutate: save, isPending: false, error: null }),
   useSteeringTargetFromPlan: () => ({ mutate: fromPlan, error: null }),
+  useSteeringFlexibility: () => ({
+    data: { hours: [{ start: H(10), end: H(11), vens: [{ ven: "ven-4", plannedKw: 9, lowestKw: 2.5, highestKw: 11 }] }] },
+  }),
 }));
 const chartRows: GapRow[][] = [];
 const chartPlan: unknown[][] = [];
+const chartLowest: (Map<string, number> | undefined)[] = [];
 vi.mock("../components/SteeringChart", () => ({
   STEERING_AXIS_ID: "steering",
-  SteeringChart: ({ rows, planHours, window }: { rows: GapRow[]; planHours?: unknown[]; window?: unknown }) => {
+  SteeringChart: ({
+    rows,
+    planHours,
+    window,
+    lowestKw,
+  }: {
+    rows: GapRow[];
+    planHours?: unknown[];
+    window?: unknown;
+    lowestKw?: Map<string, number>;
+  }) => {
     chartRows.push(rows);
     chartPlan.push([planHours, window]);
+    chartLowest.push(lowestKw);
     return <div data-testid="steering-chart-stub" />;
   },
 }));
@@ -122,6 +137,7 @@ describe("TargetEditor", () => {
     render(<TargetEditor vens={[]} nowMs={Date.parse(H(9))} window={window} />);
     expect(screen.getByTestId("steering-chart-stub")).toBeInTheDocument();
     expect(chartPlan[chartPlan.length - 1]).toEqual([response.planHours, window]);
+    expect([...(chartLowest[chartLowest.length - 1] ?? [])]).toEqual([[H(10), 2.5]]);
   });
 
   it("clears the target by saving an empty curve", () => {

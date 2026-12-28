@@ -16,7 +16,13 @@ import {
 import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
 import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
 import { Customized } from "recharts";
-import { useSaveSteeringTarget, useSteeringGap, useSteeringTargetFromPlan } from "../api/hooks";
+import {
+  useSaveSteeringTarget,
+  useSteeringFlexibility,
+  useSteeringGap,
+  useSteeringTargetFromPlan,
+} from "../api/hooks";
+import { fleetLowestKw } from "../utils/advisorLimits";
 import type { GapRow, TargetShape } from "../api/types";
 import type { EditableSeries } from "../utils/signalDraft";
 import { stepValue } from "../utils/chartEdit";
@@ -60,6 +66,8 @@ export function TargetEditor({
   tickMinutes?: number;
 }) {
   const gap = useSteeringGap(vens);
+  const flexibility = useSteeringFlexibility(vens);
+  const lowestKw = useMemo(() => fleetLowestKw(flexibility.data?.hours), [flexibility.data]);
   const save = useSaveSteeringTarget();
   const fromPlan = useSteeringTargetFromPlan();
   const [stepKw, setStepKw] = useState<number>(5);
@@ -205,6 +213,7 @@ export function TargetEditor({
         tickMinutes={tickMinutes}
         nowMs={nowMs}
         bandKw={bandKw}
+        lowestKw={lowestKw}
         overlay={
           series.intervals.length > 0 ? (
             <Customized

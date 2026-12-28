@@ -538,8 +538,6 @@ mod tests {
             },
             net_import_kw: power_kw,
             net_export_kw: 0.0,
-            import_flexibility_kw: 0.0,
-            export_flexibility_kw: 0.0,
             planned_kw_by_asset: std::collections::HashMap::from([(
                 asset_id.to_string(),
                 power_kw,
@@ -1042,8 +1040,6 @@ mod tests {
             allocations: vec![], // intentionally empty — PV should not appear here
             net_import_kw: (0.5_f64 - pv_forecast_kw).max(0.0),
             net_export_kw: (pv_forecast_kw - 0.5_f64).max(0.0),
-            import_flexibility_kw: 0.0,
-            export_flexibility_kw: 0.0,
             planned_kw_by_asset: std::collections::HashMap::new(),
             planned_state_by_asset: std::collections::HashMap::new(),
             forecast_by_asset: pv_forecast_power("pv", pv_forecast_kw, pv_forecast_kw),

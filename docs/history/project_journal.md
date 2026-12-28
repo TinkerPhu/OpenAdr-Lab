@@ -17921,3 +17921,25 @@ are code; the fitted constants and their name (`fit: pv-<date>`) are configurati
 the constants, not the equations, so without a guard a change to `pv_model.rs` would keep
 publishing `pv-2026-12-27` for output those constants were never fitted to.
 
+## Fleet cockpit step 4: the limits lever (068-fleet-cockpit-limits)
+
+**What:** the advisor steers with prices, import limits or both.
+- Each VEN publishes its headroom along its plan on a new retained `flexibility` leaf
+  (`tasks/fleet_flexibility.rs`, due on a new plan or every 5 minutes); the BFF keeps it per VEN.
+- `steering_flexibility::hours` puts each VEN's plan and reach on the steering hour grid;
+  `steering_limits::split` shares an hour's excess over the target by room, never below what a VEN
+  can reach and never loosening within a run; `unserved_kwh` measures the planned import above the
+  limits after each round.
+- The page publishes one `IMPORT_CAPACITY_LIMIT` event per VEN at its highest reachable import (the
+  page builds every event, the BFF only rewrites values: `rewrite_payloads` now serves prices and
+  limits). A round waits until each VEN saw every event changed for it (`replan_progress::seen_all`).
+  Undo deletes the limit events too.
+- Surfaces: the strategy switch, the limits table ("No room for"), the unserved energy per round, a
+  "Lowest reachable" line on the target chart, strategy and unserved energy in the run log and CSV.
+- Removed the never-filled `PlanTimeSlot.import_flexibility_kw` / `export_flexibility_kw`.
+
+**Also:** the capped-target BDD check now expects the documented rule (the plan's energy less what has
+no room below the cap); the earlier replan-race fix had not been the cause (KEY_LEARNINGS).
+
+**Why:** operator decisions of 2026-12-27 (levers as two strategies; split by flexibility; flexibility
+via fleet telemetry; unserved energy per round).

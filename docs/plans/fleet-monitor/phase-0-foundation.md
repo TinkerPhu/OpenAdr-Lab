@@ -249,6 +249,7 @@ already serves the same data (DTO passthrough — no new vocabulary).
 | `command/objective` | yes | 1 | written by the BFF, read by the VEN | `{"objective", "requested_at"}` (`lab_core::fleet_channel::ObjectiveCommand`); empty = released |
 | `command/forecast_pin` | yes | 1 | written by the BFF when a frozen advisor run starts and ends, read by the VEN | `{"until", "requested_at"}` (`ForecastPinCommand`); empty = released. The VEN refuses an `until` more than `MAX_FORECAST_PIN_H` (6 h) ahead and ignores a pin set before it started (`services::forecast_pin::decide_forecast_pin`) |
 | `forecast_pin` | yes | 1 | at start-up, on every change, re-sent on every connect | `{"pinned", "since", "until", "weather_issued_at"}` (`ForecastPinState`); the Fleet page's "forecasts pinned" badge |
+| `flexibility` | yes | 1 | on a new plan (checked every 30 s) and at least every `FLEXIBILITY_REPUBLISH_MIN` (5) minutes | `{"venName", "published_at", "plan_id", "slots"}`, the slots as `GET /flexibility/forecast` serves them (`ts`, `up_kw` the lowest reachable net power, `down_kw` the highest; `telemetry_port::FlexibilityBody`, published by `tasks/fleet_flexibility.rs`); kept by the BFF per VEN and read by the advisor's limits lever (`GET /api/steering/flexibility`) |
 
 Topic shape, leaf names, the command body and the broker settings live once in
 `lab_core::fleet_channel`, used by both ends. `objective` goes out with `try_publish` from a

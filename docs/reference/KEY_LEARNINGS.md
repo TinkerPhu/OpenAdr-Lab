@@ -3997,3 +3997,13 @@ A 72-element array needs a custom serializer (serde stops at 32) and a TS overri
 "HorizonBand[]")]` emitted the right type text but no import and no `HorizonBand.ts`, so the
 generated UI type referred to a type that did not exist; the Rust-side "generated types are current"
 test passes either way, only `tsc` notices. `#[ts(as = "Vec<HorizonBand>")]` exports and imports it.
+
+## A flaky test's fix must prove the hypothesis, not only pass once (fleet cockpit, 2026-12-28)
+
+"A capped target keeps the plan's energy below the cap" failed once in CI and passed on its retry.
+I guessed a replan race between the step's plan read and the BFF's, made the step retry until the plan
+read the same before and after, and the next CI run failed the same way with the plan held still. The
+real cause was the test's own premise: a cap below the plan's mean cannot keep the energy (the use case
+already said so), and ven-1's plan sometimes sits near its peak for most hours. Before fixing a flaky
+check, print the numbers it compares and the quantities they come from (here the energy above the cap
+and the room below it), so the failure itself confirms or refutes the cause.

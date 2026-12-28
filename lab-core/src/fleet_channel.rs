@@ -30,7 +30,15 @@ pub mod leaf {
     pub const COMMAND_FORECAST_PIN: &str = "command/forecast_pin";
     /// The pin in force, a [`ForecastPinState`] (retained).
     pub const FORECAST_PIN: &str = "forecast_pin";
+    /// How far the site could move along its plan: the VEN's `GET /flexibility/forecast` slots with
+    /// `venName`, `published_at` and `plan_id` (retained; on a new plan and at least every
+    /// [`super::FLEXIBILITY_REPUBLISH_MIN`] minutes).
+    pub const FLEXIBILITY: &str = "flexibility";
 }
+
+/// A VEN republishes its flexibility at least this often, even on an unchanged plan: the trajectory
+/// is re-simulated from the real state every tick, so it drifts while the plan stands.
+pub const FLEXIBILITY_REPUBLISH_MIN: i64 = 5;
 
 /// The longest a forecast pin may last [h]: the BFF asks for no more, the VEN refuses more, so a
 /// BFF that dies mid-run cannot leave a VEN frozen for long.

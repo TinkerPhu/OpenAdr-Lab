@@ -5,7 +5,10 @@ import { buildSignalRegistry } from "../utils/signalRegistry";
 import type { AdvisorRun, SteeringGap } from "../api/types";
 
 const H = (h: number) => `2026-12-24T${String(h).padStart(2, "0")}:00:00.000Z`;
-const REGISTRY = buildSignalRegistry([{ payloadType: "PRICE", units: "KWH", currency: "EUR" }]);
+const REGISTRY = buildSignalRegistry([
+  { payloadType: "PRICE", units: "KWH", currency: "EUR" },
+  { payloadType: "IMPORT_CAPACITY_LIMIT", units: "KW", currency: null },
+]);
 const GAP: SteeringGap = { rows: [], meanAbsGapKw: 8, completeRows: 1, steeredVens: 3 };
 
 let runData: { run: AdvisorRun | null; busy: boolean } = { run: null, busy: false };
@@ -15,6 +18,11 @@ vi.mock("../api/hooks", () => ({
   useSteeringRun: () => ({ data: runData, isError: false }),
   useSteeringRunAction: () => ({ mutate: post, error: null }),
   useStartSteeringRun: () => ({ mutate: start, isPending: false, error: null }),
+  useSteeringFlexibility: () => ({
+    data: {
+      hours: [{ start: H(17), end: H(18), vens: [{ ven: "ven-4", plannedKw: 9, lowestKw: 2, highestKw: 11.04 }] }],
+    },
+  }),
   useSteeringGap: () => ({
     data: { target: { version: 1, updatedAt: H(9), slots: [{ start: H(17), end: H(18), targetKw: 44 }] } },
   }),
@@ -79,6 +87,10 @@ function run(over: Partial<AdvisorRun>): AdvisorRun {
     suggestion: [hour(0.3, 0.34)],
     rounds: [],
     frozen: false,
+    strategy: "prices",
+    limitEvents: [],
+    limits: [],
+    limitSuggestion: [],
     ...over,
   };
 }
@@ -110,6 +122,61 @@ describe("AdvisorPanel", () => {
     expect(start.mock.calls[0][0].start.freeze).toBe(false);
   });
 
+  it("starts a limits run with one limit event per VEN at the most it could import", () => {
+    render(<AdvisorPanel vens={["ven-4"]} nowMs={Date.parse(H(9))} />);
+    fireEvent.change(screen.getByTestId("advisor-strategy"), { target: { value: "limits" } });
+    expect(screen.getByTestId("advisor-starts-from")).toHaveTextContent("import-limit event");
+    fireEvent.click(screen.getByTestId("advisor-start"));
+    const { limitEvents, start: req } = start.mock.calls[0][0];
+    expect(req.strategy).toBe("limits");
+    expect(limitEvents).toHaveLength(1);
+    expect(limitEvents[0].ven).toBe("ven-4");
+    expect(limitEvents[0].event.targets).toEqual(["ven-4"]);
+    expect(limitEvents[0].event.payloadDescriptors).toEqual([{ payloadType: "IMPORT_CAPACITY_LIMIT", units: "KW" }]);
+    expect(limitEvents[0].event.intervals[0].payloads[0]).toEqual({ type: "IMPORT_CAPACITY_LIMIT", values: [11.1] });
+  });
+
+  it("a prices run publishes no limit events", () => {
+    render(<AdvisorPanel vens={["ven-4"]} nowMs={Date.parse(H(9))} />);
+    fireEvent.click(screen.getByTestId("advisor-start"));
+    expect(start.mock.calls[0][0].limitEvents).toEqual([]);
+    expect(start.mock.calls[0][0].start.strategy).toBe("prices");
+  });
+
+  it("a limits run shows the limits it will publish and each round's unserved energy", () => {
+    const limits = [
+      { start: H(17), end: H(18), fleetLimitKw: 30, limits: [{ ven: "ven-4", limitKw: 30 }], shortfallKw: 2 },
+    ];
+    runData = {
+      run: run({
+        strategy: "limits",
+        limitEvents: [{ ven: "ven-4", eventId: "ev-limit" }],
+        limitSuggestion: limits,
+        rounds: [
+          {
+            n: 1,
+            publishedAt: H(10),
+            changes: [],
+            replan: { replanned: 1, total: 1, settled: true, pending: [], label: "1 of 1 VENs replanned" },
+            partial: false,
+            measuredAt: H(10),
+            gap: { ...GAP, meanAbsGapKw: 1.5 },
+            limits,
+            unservedKwh: 1.5,
+          },
+        ],
+      }),
+      busy: false,
+    };
+    render(<AdvisorPanel vens={["ven-4"]} nowMs={Date.parse(H(10))} />);
+    expect(screen.getByTestId("advisor-run-strategy")).toHaveTextContent("Import limits");
+    expect(screen.getByTestId("advisor-limit-suggestion")).toHaveTextContent("ven-4 30.0 kW");
+    expect(screen.getByTestId("advisor-limit-suggestion")).toHaveTextContent("2.0 kW");
+    expect(screen.queryByTestId("advisor-suggestion")).toBeNull();
+    expect(screen.getByTestId("advisor-round-1-unserved")).toHaveTextContent("1.5 kWh");
+    expect(screen.getByTestId("advisor-undo")).toHaveTextContent("delete its events");
+  });
+
   it("says how many of a frozen run's VENs report their forecasts pinned", () => {
     runData = { run: run({ frozen: true }), busy: false };
     render(<AdvisorPanel vens={["ven-4"]} nowMs={Date.parse(H(9))} />);
@@ -139,6 +206,8 @@ describe("AdvisorPanel", () => {
             partial: false,
             measuredAt: null,
             gap: null,
+            limits: [],
+            unservedKwh: null,
           },
         ],
       }),
@@ -167,6 +236,8 @@ describe("AdvisorPanel", () => {
             partial: true,
             measuredAt: H(10),
             gap: { ...GAP, meanAbsGapKw: 1.5 },
+            limits: [],
+            unservedKwh: null,
           },
         ],
       }),

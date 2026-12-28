@@ -457,6 +457,32 @@ export type SuggestedHour = {
 export type RunState = "suggesting" | "waiting" | "done" | "stopped" | "undone" | "interrupted";
 export type StopReason = "target_reached" | "no_improvement" | "rounds_used" | "nothing_to_steer";
 
+/** The levers an advisor run moves (`steering_run::Strategy`). */
+export type AdvisorStrategy = "prices" | "limits" | "both";
+
+/** The import limits of one hour (`steering_limits::HourLimits`). */
+export type HourLimits = {
+  start: string;
+  end: string;
+  fleetLimitKw: number;
+  limits: { ven: string; limitKw: number }[];
+  /** The excess no VEN had room for. */
+  shortfallKw: number;
+};
+
+/** One VEN's import-limit event in a run. */
+export type LimitEvent = { ven: string; eventId: string };
+
+/** One VEN in one hour: its plan and how far it could go (`steering_flexibility::VenHour`). */
+export type VenFlexibilityHour = {
+  ven: string;
+  plannedKw: number | null;
+  lowestKw: number | null;
+  highestKw: number | null;
+};
+
+export type FlexibilityHour = { start: string; end: string; vens: VenFlexibilityHour[] };
+
 export type AdvisorRound = {
   n: number;
   publishedAt: string;
@@ -465,6 +491,10 @@ export type AdvisorRound = {
   partial: boolean;
   measuredAt: string | null;
   gap: SteeringGap | null;
+  /** The import limits this round published. */
+  limits: HourLimits[];
+  /** What the limits asked for that the adopted plans do not deliver, once measured. */
+  unservedKwh: number | null;
 };
 
 /** An advisor run as the BFF keeps it (`steering_run::Run`). */
@@ -487,6 +517,11 @@ export type AdvisorRun = {
   rounds: AdvisorRound[];
   /** The steered VENs' forecast inputs are pinned while the run is open. */
   frozen: boolean;
+  strategy: AdvisorStrategy;
+  limitEvents: LimitEvent[];
+  /** The limits in force, and the ones the next round publishes. */
+  limits: HourLimits[];
+  limitSuggestion: HourLimits[];
 };
 
 export type AdvisorStart = {
@@ -496,6 +531,8 @@ export type AdvisorStart = {
   settings: AdvisorSettings;
   /** Pin the steered VENs' forecast inputs for the run. */
   freeze: boolean;
+  strategy: AdvisorStrategy;
+  limitEvents: LimitEvent[];
 };
 
 /** One kept advisor run, as `GET /api/steering/runs` lists it. */
@@ -506,7 +543,9 @@ export type AdvisorRunSummary = {
   stopReason: StopReason | null;
   vens: string[];
   frozen: boolean;
+  strategy: AdvisorStrategy;
   rounds: number;
+  lastUnservedKwh: number | null;
   baselineGapKw: number | null;
   lastGapKw: number | null;
 };

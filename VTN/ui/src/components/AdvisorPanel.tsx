@@ -21,12 +21,15 @@ import {
   usePrograms,
   useSignalRegistry,
   useStartSteeringRun,
+  useSteeringFlexibility,
   useSteeringGap,
   useSteeringRun,
   useSteeringRunAction,
 } from "../api/hooks";
-import type { AdvisorRun, FleetVenLive, StopReason, SuggestedHour, VtnEvent } from "../api/types";
+import type { AdvisorRun, AdvisorStrategy, FleetVenLive, StopReason, SuggestedHour, VtnEvent } from "../api/types";
 import { advisorDraft } from "../utils/advisorDraft";
+import { IMPORT_LIMIT, limitDrafts, STRATEGY_LABELS } from "../utils/advisorLimits";
+import { LimitsTable } from "./AdvisorLimits";
 import { replacedPriorities, toEventInput } from "../utils/signalDraft";
 import { TARIFF_KIND } from "../utils/signalKinds";
 
@@ -102,6 +105,7 @@ function RoundsTable({ run }: { run: AdvisorRun }) {
               <TableCell>Hours changed</TableCell>
               <TableCell>Replans</TableCell>
               <TableCell>Mean gap</TableCell>
+              {run.strategy !== "prices" && <TableCell>Unserved</TableCell>}
             </TableRow>
           </TableHead>
           <TableBody>
@@ -115,6 +119,11 @@ function RoundsTable({ run }: { run: AdvisorRun }) {
                   {r.partial && <Chip size="small" color="warning" label="partial" sx={{ ml: 1 }} />}
                 </TableCell>
                 <TableCell>{r.gap ? kw(r.gap.meanAbsGapKw) : "—"}</TableCell>
+                {run.strategy !== "prices" && (
+                  <TableCell data-testid={`advisor-round-${r.n}-unserved`}>
+                    {r.unservedKwh === null ? "—" : `${r.unservedKwh.toFixed(1)} kWh`}
+                  </TableCell>
+                )}
               </TableRow>
             ))}
           </TableBody>
@@ -125,7 +134,8 @@ function RoundsTable({ run }: { run: AdvisorRun }) {
 }
 
 /**
- * The steering advisor: start a run that tunes the tariff of the steered VENs toward the target,
+ * The steering advisor: start a run that tunes the tariff of the steered VENs, their import limits
+ * (one limit event per VEN, split by each VEN's room), or both, toward the target,
  * accept its suggestions one at a time or let a few rounds run, and stop or undo it at any time.
  * The run is the BFF's (`steering_run`): this panel starts it, shows it and sends commands; every
  * number shown is the BFF's.
@@ -144,7 +154,10 @@ export function AdvisorPanel({ vens, nowMs }: { vens: string[]; nowMs: number })
   const [k0, setK0] = useState(0.005);
   const [maxStep, setMaxStep] = useState(0.1);
   const [freeze, setFreeze] = useState(true);
+  const [strategy, setStrategy] = useState<AdvisorStrategy>("prices");
   const fleet = useFleetPower();
+  const flexibility = useSteeringFlexibility(vens);
+  const withLimits = strategy !== "prices";
 
   const run = runQuery.data?.run ?? null;
   const busy = runQuery.data?.busy ?? false;
@@ -163,16 +176,35 @@ export function AdvisorPanel({ vens, nowMs }: { vens: string[]; nowMs: number })
       fallbackProgramID: programs.data?.[0]?.id ?? "",
     });
   }, [registry.data, gap.data, vens, signals.data, allEvents, nowMs, programs.data]);
+  const limits = useMemo(
+    () =>
+      limitDrafts({
+        target: gap.data?.target.slots ?? [],
+        vens,
+        hours: flexibility.data?.hours,
+        programID: draft.ok ? draft.draft.programID : (programs.data?.[0]?.id ?? ""),
+        nowMs,
+      }),
+    [gap.data, vens, flexibility.data, draft, programs.data, nowMs],
+  );
+  const canStart = draft.ok && (!withLimits || limits.ok);
 
   function start() {
-    if (!draft.ok || !registry.data) return;
-    const price = registry.data[TARIFF_KIND.types[0]];
+    if (!draft.ok || !registry.data || (withLimits && !limits.ok)) return;
+    const reg = registry.data;
+    const price = reg[TARIFF_KIND.types[0]];
+    const limitPriorities = replacedPriorities(allEvents, [IMPORT_LIMIT]);
     startRun.mutate({
-      event: toEventInput(draft.draft, registry.data, replacedPriorities(allEvents, draft.draft.types)),
+      event: toEventInput(draft.draft, reg, replacedPriorities(allEvents, draft.draft.types)),
+      limitEvents:
+        withLimits && limits.ok
+          ? limits.drafts.map((d) => ({ ven: d.ven, event: toEventInput(d.draft, reg, limitPriorities) }))
+          : [],
       start: {
         vens,
         thresholdKw,
         freeze,
+        strategy,
         settings: {
           k0EurPerKwhPerKw: k0,
           maxStepEurPerKwh: maxStep,
@@ -206,6 +238,22 @@ export function AdvisorPanel({ vens, nowMs }: { vens: string[]; nowMs: number })
       {!open && (
         <Stack spacing={1}>
           <Stack direction="row" spacing={1} alignItems="center">
+            <TextField
+              select
+              size="small"
+              label="Steer with"
+              value={strategy}
+              onChange={(e) => setStrategy(e.target.value as AdvisorStrategy)}
+              SelectProps={{ native: true }}
+              inputProps={{ "data-testid": "advisor-strategy" }}
+              sx={{ width: 220 }}
+            >
+              {(Object.keys(STRATEGY_LABELS) as AdvisorStrategy[]).map((k) => (
+                <option key={k} value={k}>
+                  {STRATEGY_LABELS[k]}
+                </option>
+              ))}
+            </TextField>
             <TextField
               size="small"
               type="number"
@@ -246,7 +294,7 @@ export function AdvisorPanel({ vens, nowMs }: { vens: string[]; nowMs: number })
             />
             <Button
               variant="contained"
-              disabled={!draft.ok || startRun.isPending}
+              disabled={!canStart || startRun.isPending}
               onClick={start}
               data-testid="advisor-start"
             >
@@ -258,11 +306,19 @@ export function AdvisorPanel({ vens, nowMs }: { vens: string[]; nowMs: number })
               {draft.reason}
             </Typography>
           )}
+          {draft.ok && withLimits && !limits.ok && (
+            <Typography variant="body2" color="text.secondary" data-testid="advisor-cannot-limit">
+              {limits.reason}
+            </Typography>
+          )}
           {draft.ok && (
             <Typography variant="body2" color="text.secondary" data-testid="advisor-starts-from">
               Starts from {draft.fromTariff}, as one event of its own for{" "}
               {vens.length === 0 ? "every VEN" : vens.join(", ")}.
               {draft.mixed && " The steered VENs are on more than one tariff; all start from this one."}
+              {withLimits &&
+                limits.ok &&
+                ` Each VEN also gets an import-limit event, starting at the most it could import (${limits.drafts.length} events).`}
             </Typography>
           )}
         </Stack>
@@ -272,6 +328,7 @@ export function AdvisorPanel({ vens, nowMs }: { vens: string[]; nowMs: number })
         <Stack spacing={1} data-testid="advisor-run">
           <Stack direction="row" spacing={1} alignItems="center">
             <Chip label={`Run ${run.id}: ${run.state}`} data-testid="advisor-state" />
+            <Chip size="small" label={STRATEGY_LABELS[run.strategy]} data-testid="advisor-run-strategy" />
             {run.frozen && (
               <Chip
                 size="small"
@@ -294,7 +351,8 @@ export function AdvisorPanel({ vens, nowMs }: { vens: string[]; nowMs: number })
 
           {run.state === "suggesting" && !busy && (
             <>
-              <SuggestionTable hours={run.suggestion} />
+              {run.strategy !== "limits" && <SuggestionTable hours={run.suggestion} />}
+              {run.strategy !== "prices" && <LimitsTable hours={run.limitSuggestion} testId="advisor-limit-suggestion" />}
               <Stack direction="row" spacing={1} alignItems="center">
                 <Button variant="contained" onClick={() => post("/current/accept")} data-testid="advisor-accept">
                   Accept and publish
@@ -329,7 +387,7 @@ export function AdvisorPanel({ vens, nowMs }: { vens: string[]; nowMs: number })
             )}
             {run.state !== "undone" && (
               <Button color="warning" onClick={() => post("/current/undo")} data-testid="advisor-undo">
-                Undo (delete its event)
+                {run.limitEvents.length > 0 ? "Undo (delete its events)" : "Undo (delete its event)"}
               </Button>
             )}
           </Stack>

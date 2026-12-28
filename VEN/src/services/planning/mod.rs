@@ -621,8 +621,6 @@ mod tests {
                 "allocations": [],
                 "net_import_kw": 0.4,
                 "net_export_kw": 0.0,
-                "import_flexibility_kw": 0.0,
-                "export_flexibility_kw": 0.0,
                 "planned_kw_by_asset": {},
                 "planned_state_by_asset": {}
             }],
@@ -851,8 +849,6 @@ mod tests {
                     "allocations": [],
                     "net_import_kw": kw + 0.5,
                     "net_export_kw": 0.0,
-                    "import_flexibility_kw": 0.0,
-                    "export_flexibility_kw": 0.0,
                     "planned_kw_by_asset": {"heater": kw},
                     "planned_state_by_asset": {}
                 })
@@ -1032,8 +1028,6 @@ mod tests {
                     "allocations": [],
                     "net_import_kw": kw + 0.5,
                     "net_export_kw": 0.0,
-                    "import_flexibility_kw": 0.0,
-                    "export_flexibility_kw": 0.0,
                     "planned_kw_by_asset": {"heater": kw},
                     "planned_state_by_asset": {}
                 })

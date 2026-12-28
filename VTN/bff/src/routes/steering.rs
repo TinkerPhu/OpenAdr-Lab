@@ -151,6 +151,26 @@ pub async fn get_gap(
     ))
 }
 
+/// `GET /api/steering/flexibility?vens=`: each steered VEN's plan and reach per hour on the 48 h
+/// steering grid (`steering_flexibility::hours`): the limits lever's room, and the starting values
+/// of the limit events the page publishes (`fleet-cockpit-limits` D4).
+pub async fn get_flexibility(
+    State(ctx): State<AppCtx>,
+    Query(q): Query<GapQuery>,
+) -> Result<Json<Value>, RouteError> {
+    let pool = store(&ctx).await?;
+    let grid = steering_target::hour_grid(Utc::now(), steering_target::MAX_SLOTS);
+    let hours = crate::steering_run_store::steering_flexibility(
+        &ctx,
+        &pool,
+        &ven_list(q.vens.as_deref()),
+        &grid,
+    )
+    .await
+    .map_err(|e| failed("flexibility", e))?;
+    Ok(Json(json!({ "hours": hours })))
+}
+
 /// `GET /api/fleet/plan-accuracy?vens=`: how far the summed plan of those VENs (absent: every
 /// VEN) has been from their measured power, per lead-time band (`plan_accuracy::accuracy`).
 pub async fn get_plan_accuracy(

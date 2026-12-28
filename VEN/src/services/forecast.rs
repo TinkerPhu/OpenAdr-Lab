@@ -449,8 +449,6 @@ mod tests {
             allocations: vec![],
             net_import_kw: 0.0,
             net_export_kw: 0.0,
-            import_flexibility_kw: 0.0,
-            export_flexibility_kw: 0.0,
             planned_kw_by_asset: kw_by_asset
                 .iter()
                 .map(|(k, v)| (k.to_string(), *v))

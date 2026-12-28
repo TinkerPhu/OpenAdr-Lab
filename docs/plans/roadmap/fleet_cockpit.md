@@ -3,7 +3,8 @@
 > **Decided by:** the operator, 2026-12-27 (interview; "as recommended" unless noted).
 > **Done:** step 1, the 0..+48 h cockpit axis on the Steering page; step 2, the "Flatten" and
 > "Cap" targets (`VTN/bff/src/steering_shape.rs`); step 3, the freeze switch (a forecast pin,
-> `VEN/src/entities/forecast_pin.rs`) and the run log with CSV (`VTN/bff/src/steering_run_log.rs`).
+> `VEN/src/entities/forecast_pin.rs`) and the run log with CSV (`VTN/bff/src/steering_run_log.rs`);
+> step 4, the limits lever (`VTN/bff/src/steering_limits.rs`, the VENs' `flexibility` leaf).
 > All in UC 16, `docs/use-cases/SYSTEM-USE-CASES.md`.
 > Each step below is removed once it is implemented.
 
@@ -17,12 +18,6 @@
 - What-if planning (a VEN previews a plan without adopting it) comes later; publish-and-watch first.
 
 ## Order of work
-4. **Limits lever.**
-   - Each VEN publishes its flexibility (the headroom and capacity curves behind its `GET /flexibility`)
-     on its lab-broker fleet telemetry topic (`VEN/src/fleet_telemetry.rs`), so the VTN side can read it.
-   - The advisor gets a strategy switch (prices / limits / both). A fleet cap is split into per-VEN
-     import limits by flexibility (planned load minus what the VEN can shift); unserved energy is
-     reported per round; the run log and its CSV gain the strategy, the limits and the unserved energy.
 5. **Advisor control.** Account for load moving into neighbouring hours (a response matrix or a
    rebound penalty), damping, a minimum effective step, averaging over rounds; stop on the measured gap
    as well as the planned one.
@@ -33,4 +28,4 @@ Later: what-if planning; on the Fleet page, the past plan against measured power
 ## Per step
 - One branch per step, test-first, a BDD scenario in `tests/features/fleet_steering.feature` and UC 16
   updated in the same branch.
-- Each step names the functions it reuses; step 4 gets a light OpenSpec change first.
+- Each step names the functions it reuses.

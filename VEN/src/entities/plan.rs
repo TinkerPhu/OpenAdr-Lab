@@ -121,12 +121,6 @@ pub struct PlanTimeSlot {
     /// Net planned export after all allocations + PV (kW)
     pub net_export_kw: f64,
 
-    // --- Flexibility (derived after planning) ---
-    /// How much more could be imported in this slot (kW)
-    pub import_flexibility_kw: f64,
-    /// How much more could be exported in this slot (kW)
-    pub export_flexibility_kw: f64,
-
     // --- Normalized plan output ---
     /// Power allocated to each asset in this slot (kW), keyed by asset_id.
     /// Positive = consumption/charging, negative = discharge/generation.
