@@ -127,6 +127,31 @@ describe("FleetTariffGroupsChart", () => {
     );
   });
 
+  // What the VENs plan with where nothing is announced, from their plans: dotted, named apart.
+  it("draws the tariff the VENs assume, dotted, when nothing is announced ahead", () => {
+    const assumed: FleetSignals = {
+      ...fleetOf([3]),
+      vens: fleetOf([3]).vens.map((v) => ({
+        ...v,
+        bands: v.bands.map((b) => ({ ...b, eventID: "", eventName: "assumed by the VEN" })),
+      })),
+    };
+    render(
+      <FleetTariffGroupsChart
+        assumed={assumed}
+        windowMinutes={0}
+        aheadMinutes={90}
+        tickMinutes={10}
+        nowMs={NOW}
+      />,
+    );
+    expect(screen.queryByTestId("fleet-tariff-empty")).toBeNull();
+    expect(screen.getByTestId("fleet-tariff-assumed-group")).toHaveTextContent("assumed by the VEN · 3 VENs");
+    const series = chartOf("fleet-tariff-import-chart").series as (Series & { strokeDasharray?: string })[];
+    expect(series.map((s) => [s.key, s.strokeDasharray])).toEqual([["assumed by the VEN · 3 VENs", "1 4"]]);
+    expect(screen.getByTestId("fleet-tariff-source")).toHaveTextContent("dotted: what 3 VEN(s) plan with");
+  });
+
   it("explains an unpriced window instead of drawing an empty chart", () => {
     renderChart({ ...fleetOf([1]), vens: [{ venName: "ven-1", bands: [] }] });
     expect(screen.getByTestId("fleet-tariff-empty")).toBeVisible();

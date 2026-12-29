@@ -105,6 +105,26 @@ export function useFleetSignals(minutes: number, aheadMinutes = 0) {
   });
 }
 
+/**
+ * The tariff the VENs plan with over the next `aheadMinutes`, from their plans: what they assume
+ * where the VTN announced nothing. Nothing is asked for while `aheadMinutes` is 0.
+ */
+export function useAssumedTariffs(aheadMinutes: number) {
+  const { api } = useBffContext();
+  return useQuery({
+    queryKey: ["fleet", "assumed-tariffs", aheadMinutes],
+    queryFn: () =>
+      api.assumedTariffs(
+        new Date().toISOString(),
+        new Date(Date.now() + aheadMinutes * 60_000).toISOString(),
+      ),
+    enabled: aheadMinutes > 0,
+    refetchInterval: 30_000,
+    // A 503 means the plan store is not connected; the chart then shows the announced tariff only.
+    retry: false,
+  });
+}
+
 /** An event's declared intervals, timed but not repeated: what the workbench loads into a draft. */
 export function useEventPattern() {
   const { api } = useBffContext();

@@ -140,6 +140,39 @@ describe("TargetEditor", () => {
     expect([...(chartLowest[chartLowest.length - 1] ?? [])]).toEqual([[H(10), 2.5]]);
   });
 
+  // Operator decision 2026-12-29: with no target stored, the editor opens on the plan as a draft.
+  it("opens on the plan as an unsaved target while none is stored, and saves it only on Save", () => {
+    given([]);
+    response.draftTarget = [
+      { start: H(17), end: H(18), targetKw: 50 },
+      { start: H(18), end: H(19), targetKw: 0 },
+    ];
+    render(<TargetEditor vens={[]} nowMs={Date.parse(H(9))} />);
+    expect(screen.getByTestId("target-value-0")).toHaveTextContent("50.0 kW");
+    // The plan of the hour beside the draft, from planHours; no gap until it is measured.
+    expect(screen.getByText("50.0 kW", { selector: "td" })).toBeInTheDocument();
+    expect(screen.getByTestId("gap-value-0")).toHaveTextContent("—");
+    expect(screen.getByTestId("target-mean-gap")).toHaveTextContent("No target is saved");
+    expect(screen.getByTestId("target-discard")).toBeDisabled();
+    expect(save).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("target-down-0"));
+    expect(screen.getByTestId("target-value-0")).toHaveTextContent("45.0 kW");
+    expect(screen.getByTestId("target-mean-gap")).toHaveTextContent("Unsaved changes");
+    fireEvent.click(screen.getByTestId("target-discard"));
+    expect(screen.getByTestId("target-value-0")).toHaveTextContent("50.0 kW");
+
+    fireEvent.click(screen.getByTestId("target-save"));
+    expect(save.mock.calls[0][0]).toEqual({ expectedVersion: 3, slots: response.draftTarget });
+  });
+
+  it("says there is nothing to drag when no target is stored and no plan gives a draft", () => {
+    given([]);
+    render(<TargetEditor vens={[]} nowMs={Date.parse(H(9))} />);
+    expect(screen.getByTestId("target-nothing-to-drag")).toBeInTheDocument();
+    expect(screen.getByTestId("target-save")).toBeDisabled();
+  });
+
   it("clears the target by saving an empty curve", () => {
     render(<TargetEditor vens={[]} nowMs={Date.parse(H(9))} />);
     fireEvent.click(screen.getByTestId("target-clear"));

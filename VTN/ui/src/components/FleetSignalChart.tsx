@@ -7,7 +7,13 @@ import type { FleetSignals, SignalBand } from "../api/types";
 import { tariffGroups, tariffRows } from "../utils/fleetTariff";
 import { TARIFF_KIND, type SignalKind } from "../utils/signalKinds";
 import { fleetChartWindow } from "./fleetChartWindow";
-import { SignalLinesChart, TARIFF_AXIS_ID, TARIFF_CHART_HEIGHT } from "./SignalLinesChart";
+import {
+  ASSUMED_LINE_STYLE,
+  noSignalMessage,
+  SignalLinesChart,
+  TARIFF_AXIS_ID,
+  TARIFF_CHART_HEIGHT,
+} from "./SignalLinesChart";
 
 export { TARIFF_AXIS_ID };
 
@@ -24,7 +30,9 @@ const LIMIT_LINE_STYLE = {
  * tariff, uses `FleetTariffGroupsChart`.
  *
  * The workbench edits one series, so this draws one live import/export pair (dashed) and the
- * draft (solid); when VENs are on other ones it says so and points at the Fleet page.
+ * draft (solid); when VENs are on other ones it says so and points at the Fleet page. For a kind
+ * with assumed keys (the tariff), `assumed` adds what the largest group of VENs plans with, dotted:
+ * where nothing is announced, that is the price a VEN filled in itself.
  */
 export function FleetSignalChart({
   signals,
@@ -35,6 +43,7 @@ export function FleetSignalChart({
   draftBands = [],
   overlay,
   kind = TARIFF_KIND,
+  assumed,
 }: {
   signals?: FleetSignals;
   windowMinutes: number;
@@ -49,19 +58,23 @@ export function FleetSignalChart({
   overlay?: ReactElement;
   /** Which signals: the tariff (default) or the site limits. */
   kind?: SignalKind;
+  /** What the VENs plan with, from their plans (`useAssumedTariffs`); read only for a tariff. */
+  assumed?: FleetSignals;
 }) {
   const { tMin, tMax } = fleetChartWindow(nowMs, windowMinutes, aheadMinutes);
 
-  const { rows, live, otherGroups, knownVens } = useMemo(() => {
+  const { rows, live, assumedGroup, otherGroups, knownVens } = useMemo(() => {
     const { groups, knownVens } = tariffGroups(signals, nowMs, kind);
     const live = groups[0];
+    const assumedGroup = kind.assumedKeys ? tariffGroups(assumed, nowMs, kind).groups[0] : undefined;
     return {
-      rows: tariffRows(live?.bands ?? [], tMin, tMax, draftBands, kind),
+      rows: tariffRows(live?.bands ?? [], tMin, tMax, draftBands, kind, assumedGroup?.bands ?? []),
       live,
+      assumedGroup,
       otherGroups: groups.length - 1,
       knownVens,
     };
-  }, [signals, nowMs, tMin, tMax, draftBands, kind]);
+  }, [signals, assumed, nowMs, tMin, tMax, draftBands, kind]);
 
   const style = kind.holds === "until-next" ? TARIFF_LINE_STYLE : LIMIT_LINE_STYLE;
   const line = (key: string, color: string, solid: boolean): TimeSeriesSeriesSpec => ({
@@ -83,12 +96,23 @@ export function FleetSignalChart({
     ...(draftBands.length > 0
       ? [line(kind.draftKeys[0], kind.colors[0], true), line(kind.draftKeys[1], kind.colors[1], true)]
       : []),
+    ...(kind.assumedKeys && assumedGroup
+      ? kind.assumedKeys.map(
+          (key, i): TimeSeriesSeriesSpec => ({
+            key,
+            axisId: kind.axis.id,
+            dataKey: (row) => row.values?.[key] ?? null,
+            color: kind.colors[i],
+            ...ASSUMED_LINE_STYLE,
+          }),
+        )
+      : []),
   ];
 
   if (rows.length === 0) {
     return (
       <EmptyState
-        message={`No ${kind.id} was announced to the fleet in the last ${windowMinutes} minutes.`}
+        message={noSignalMessage(kind.id, windowMinutes, aheadMinutes)}
         testId={`fleet-${kind.id}-empty`}
         height={TARIFF_CHART_HEIGHT}
       />
@@ -115,7 +139,8 @@ export function FleetSignalChart({
         testId={`fleet-${kind.id}-chart`}
       />
       <Typography variant="caption" color="text.secondary" data-testid={`fleet-${kind.id}-source`}>
-        VTN events as of now · {live?.label ?? `no ${kind.id}`} · {knownVens} VENs known
+        VTN events as of now · {live?.label ?? `no ${kind.id} announced`} · {knownVens} VENs known
+        {assumedGroup && <> · dotted: what {assumedGroup.vens.length} VEN(s) plan with, from their plans</>}
       </Typography>
     </>
   );

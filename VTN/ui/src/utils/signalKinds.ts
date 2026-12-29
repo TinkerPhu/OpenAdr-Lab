@@ -64,6 +64,12 @@ export interface SignalKind {
   /** Legend labels of the live pair, then of the draft pair. */
   liveKeys: readonly [string, string];
   draftKeys: readonly [string, string];
+  /**
+   * Legend labels of what the VENs assume where nothing is announced, read from their plans
+   * (`/api/fleet/assumed-tariffs`). Only a tariff has one: a VEN plans every slot at some price,
+   * but a slot without a limit has no limit.
+   */
+  assumedKeys?: readonly [string, string];
   colors: readonly [string, string];
   axis: SignalAxis;
   /**
@@ -80,6 +86,7 @@ export const TARIFF_KIND: SignalKind = {
   types: ["PRICE", "EXPORT_PRICE"],
   liveKeys: ["Import tariff", "Export tariff"],
   draftKeys: ["Import tariff (draft)", "Export tariff (draft)"],
+  assumedKeys: ["Import tariff (assumed)", "Export tariff (assumed)"],
   colors: [COLOR_IMPORT_TARIFF, COLOR_EXPORT_TARIFF],
   axis: TARIFF_AXIS,
   holds: "until-next",

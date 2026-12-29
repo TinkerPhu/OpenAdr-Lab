@@ -17960,3 +17960,26 @@ the next step became a signal's effect instead of advisor control.
 
 **Why:** operator decisions 2026-12-28: "before" = the plan just before; "why" = kW per asset (what
 held an asset back is a far goal needing analysis first); tariffs scored by VEN-hours touched.
+
+## Cockpit: the tariff the VENs plan with, and a target to drag at once (fix/cockpit-assumed-tariff-and-draft-target)
+**Date:** 2026-12-29
+
+**What:** four answers to the operator's review of the Fleet and Steering pages.
+- The VTN announced no tariff for the next 48 h (only September demo events), so the cockpit said
+  "No tariff is announced" while every VEN planned at a price it filled in itself. New
+  `GET /api/fleet/assumed-tariffs` (`assumed_tariff.rs`) reads those prices from each VEN's latest
+  plan as price bands; the Fleet page's Planned tariffs, the cockpit and the workbench draw them
+  dotted beside the announced tariff, through the same grouping and row builder.
+- The Steering target editor opens, while nothing is stored, on the plan as an unsaved target
+  (`draftTarget` on `GET /api/steering/gap`, computed by `steering_target::from_plan`, the function
+  "Start from the plan" saves through). Operator, 2026-12-29: a default target, not a stored one.
+- A workbench draft loaded from an old repeating event starts in the current occurrence
+  (`signalDraft::shiftToNow`); the September daily event had run the 2000-interval expansion out
+  before the window, hence the truncation warning.
+- One empty-chart wording for every signal chart (`noSignalMessage`): the cockpit said "in the last
+  0 minutes".
+- `routes/fleet.rs::latest_plans_now` now serves both plan routes (one store-or-error path).
+
+**Issues:** Python's default file encoding on this laptop is cp1252: an em dash written by an edit
+script broke `cargo` ("stream did not contain valid UTF-8"). Edit scripts now pass `encoding="utf-8"`
+or run with `python -X utf8`.

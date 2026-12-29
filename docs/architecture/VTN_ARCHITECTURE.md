@@ -157,9 +157,19 @@ same question one second before the first VEN of the newest objective switch cha
 leaf changes; `utils/fleetObjective.ts` `latestObjectiveSwitch` groups changes less than ten minutes
 apart into one switch, because a fleet switch moves its VENs one at a time; `utils/fleetPlan.ts`
 `instantBefore` is the rule both pages use) and renders it with the same `PlanComparison`. The plan
-chart (`FleetPlanChart`) opens on accumulated energy per direction (`cumulativeEnergyKwh`, over the
-window both plans cover, so both curves start level), with power one click away; kW and a step
-become kWh in one place (`planDelta.ts`). With `since` (plus `eventID` and `vens`), the same route answers
+chart (`FleetPlanChart`) opens on planned power (kW), with accumulated energy per direction one click
+away (`cumulativeEnergyKwh`, over the window both plans cover, so both curves start level); kW and a
+step become kWh in one place (`planDelta.ts`).
+
+**Assumed tariff.** Every plan slot carries the import and export price the VEN planned it with; where
+the VTN announced nothing, that is the price the VEN filled in itself (its `StaleRatePolicy`).
+`GET /api/fleet/assumed-tariffs?from&to` (`assumed_tariff::plan_tariff_bands`) turns each VEN's latest
+plan into price bands shaped like `/api/fleet/signals` (event name "assumed by the VEN"; runs of equal
+back-to-back slots merged, clipped to the window), so the UI groups and draws them with the same
+`tariffGroups` and row builder: dotted beside the announced tariff on the Fleet page's Planned tariffs
+(`FleetTariffGroupsChart`, `assumed`) and on the cockpit and workbench tariff charts (`FleetSignalChart`,
+the largest group, `SignalKind.assumedKeys`, tariff only). The BFF reads the VEN's answer and estimates
+no tariff of its own. With `since` (plus `eventID` and `vens`), the same route answers
 `replanProgress`, decided by `replan_progress.rs`, which the advisor also waits on: a VEN counts once the
 plan it works to was adopted after its reference instant, which is the first `OpenAdrArrived` trace of the
 event since the change (a version edited in place is traced again), or the change instant when there is
@@ -201,7 +211,7 @@ a limits workbench. The BFF owns every number on it:
 |---|---|---|
 | `GET/PUT /api/steering/target` | the one target curve (hourly `targetKw`, net, positive = import), versioned; a stale `expectedVersion` is 409 with the current target; clearing saves an empty curve | `steering_target.rs`, table `steering_target` |
 | `POST /api/steering/target/from-plan` | a new target equal to the plan of the steered VENs over the next hours | `steering_target::from_plan` |
-| `GET /api/steering/gap?vens=` | per target hour the plan's mean net power over the steered VENs, the gap and whether every steered VEN planned all of it; the mean over the complete hours | `steering_gap.rs` (`steered_plan`, `gap`, `planned_mean`) |
+| `GET /api/steering/gap?vens=` | per target hour the plan's mean net power over the steered VENs, the gap and whether every steered VEN planned all of it; the mean over the complete hours; while no target is stored, `draftTarget`: the slots "Start from the plan" would save, which the editor opens on unsaved | `steering_gap.rs` (`steered_plan`, `gap`, `planned_mean`), `steering_target::from_plan` |
 | `GET /api/fleet/plan-accuracy?vens=` | per lead band (0/1/6/24 h) the summed plan's mean absolute error and bias against the measured power, over the hours every chosen VEN has both; under 24 hours no figure | `plan_accuracy.rs`, table `fleet_plan_accuracy` |
 | `GET /api/steering/effect?eventID=&since=` | what one signal did: per targeted VEN the plan stored just before `since` against the plan now, per hour both cover, the kWh each asset planned more and less of, the extra cost at each plan's own tariffs; the fleet sum per hour; the freedom score (envelope cut for limits, VEN-hours touched, extra cost) | `signal_effect.rs`, `routes/steering.rs::get_effect` |
 | `GET /api/steering/flexibility?vens=` | per hour of the 48 h grid each steered VEN's plan and its lowest and highest reachable power, from the VENs' `flexibility` leaves | `steering_flexibility.rs`, `steering_run_store::steering_flexibility` |

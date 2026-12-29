@@ -440,22 +440,7 @@ pub async fn get_ven_plan(
     State(ctx): State<AppCtx>,
     axum::extract::Path(ven): axum::extract::Path<String>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let pool = ctx.fleet_store.read().await.clone();
-    let Some(pool) = pool else {
-        return Err((
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({"error": "the plan store is not connected"})),
-        ));
-    };
-    let plans = crate::fleet_plan::latest_plans_at(&pool, Utc::now())
-        .await
-        .map_err(|e| {
-            tracing::warn!(error = %e, "plan store query failed");
-            (
-                StatusCode::BAD_GATEWAY,
-                Json(json!({"error": "plan store query failed"})),
-            )
-        })?;
+    let plans = latest_plans_now(&ctx).await?;
     match plans.into_iter().find(|p| p.ven_name == ven) {
         Some(plan) => Ok(Json(plan.payload)),
         None => Err((
@@ -463,6 +448,56 @@ pub async fn get_ven_plan(
             Json(json!({"error": format!("VEN `{ven}` has published no plan")})),
         )),
     }
+}
+
+/// Each VEN's latest plan, or the error a route answers when the plan store cannot give it.
+async fn latest_plans_now(
+    ctx: &AppCtx,
+) -> Result<Vec<crate::fleet_plan::StoredPlan>, (StatusCode, Json<serde_json::Value>)> {
+    let pool = ctx.fleet_store.read().await.clone();
+    let Some(pool) = pool else {
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error": "the plan store is not connected"})),
+        ));
+    };
+    crate::fleet_plan::latest_plans_at(&pool, Utc::now())
+        .await
+        .map_err(|e| {
+            tracing::warn!(error = %e, "plan store query failed");
+            (
+                StatusCode::BAD_GATEWAY,
+                Json(json!({"error": "plan store query failed"})),
+            )
+        })
+}
+
+/// `GET /api/fleet/assumed-tariffs?from&to` — the tariff each VEN plans with, from the plan it
+/// last adopted (`assumed_tariff`), in the shape of `/api/fleet/signals`. Where the VTN announced
+/// nothing, this is the price the VEN filled in itself; where it announced a tariff, the two agree.
+pub async fn fleet_assumed_tariffs(
+    State(ctx): State<AppCtx>,
+    Query(q): Query<SignalsQuery>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let to = q.to.unwrap_or_else(Utc::now);
+    if to <= q.from {
+        return Err(bad_request("`to` must be after `from`"));
+    }
+    let mut plans = latest_plans_now(&ctx).await?;
+    plans.sort_by(|a, b| a.ven_name.cmp(&b.ven_name));
+    let vens: Vec<_> = plans
+        .iter()
+        .map(|p| {
+            let bands = crate::assumed_tariff::plan_tariff_bands(p, q.from, to);
+            json!({ "venName": p.ven_name, "bands": bands })
+        })
+        .collect();
+    Ok(Json(json!({
+        "from": q.from,
+        "to": to,
+        "vens": vens,
+        "rejectedEvents": 0,
+    })))
 }
 
 #[cfg(test)]

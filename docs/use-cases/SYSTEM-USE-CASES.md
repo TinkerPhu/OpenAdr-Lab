@@ -306,8 +306,12 @@ disagreement. The card draws the VTN's events as they stand now, so hours
 before a tariff change are drawn with the new tariff (GB-66). The same curves
 for the **next 48 hours** sit above the Fleet plan chart as **Planned tariffs**,
 and both charts span now to 48 hours ahead (the VENs' default plan horizon), so a
-price step sits over the plan change it caused. Pinned by
-`tests/features/fleet_tariff_groups.feature`.
+price step sits over the plan change it caused. Beside them, dotted, is the tariff
+the VENs **plan with**, read from their plans and grouped the same way
+(`assumed by the VEN · 20 VENs`): where nothing is announced, a VEN still plans
+every hour at a price it filled in itself, and this is that price. Pinned by
+`tests/features/fleet_tariff_groups.feature` and, for the assumed tariff,
+`tests/features/fleet_steering.feature`.
 
 **What to test:**
 - `tests/features/fleet_telemetry.feature`
@@ -473,7 +477,10 @@ above the plan change it causes. What already happened is on the Fleet page.
   ticked group (Apply to n selected / Release n selected) under the fleet's rule: all or nothing, a
   VEN that does not accept the objective refuses the command and is named, one that has not
   declared its objectives is skipped and named.
-- **Target curve:** "Start from the plan" makes a target of the next 48 hours that equals the plan of
+- **Target curve:** while no target is saved, the editor opens on the plan of the steered VENs as an
+  unsaved target, so there is a line to drag at once; it is stored only by Save, and Discard returns
+  it to the current plan (a saved default would go stale as the fleet replans, and would read as a
+  decision nobody made). "Start from the plan" makes a target of the next 48 hours that equals the plan of
   the steered VENs, hour by hour. "Flatten" makes every planned hour the plan's mean. "Cap" with a
   value in kW keeps every hour at or below it and moves the energy the plan has above the cap into
   the lowest hours, raised evenly and never above the cap, so the target asks for the same energy
@@ -493,7 +500,11 @@ above the plan change it causes. What already happened is on the Fleet page.
 - **Signals:** a tariff workbench and a limits workbench (import and export capacity limit in kW,
   drawn on their own axis and ending with their interval). Both look the same 48 h ahead and no
   hours back; "New tariff" and "New limit" start 48 empty hourly rows from the next hour; publishing
-  works as on the Tariff page (which keeps its 6 h back, 18 h ahead and 24 new rows).
+  works as on the Tariff page (which keeps its 6 h back, 18 h ahead and 24 new rows). An event
+  loaded whose pattern began in the past (a daily tariff from September) is moved forward by whole
+  periods to the occurrence current now, and a note says where it began: receivers expand a
+  repetition from its first interval for at most 2000 intervals, so an old start would spend them on
+  the past. The tariff chart draws, dotted, what the largest group of VENs plans with.
 - **Advisor:** Start advisor publishes one event of its own: the steered VENs' tariff held hour by
   hour over the target, targeted at them, winning over the price events in force. Each round
   raises both prices of an hour whose plan is above the target and lowers them where it is below

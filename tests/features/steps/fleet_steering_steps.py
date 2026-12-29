@@ -410,6 +410,39 @@ def step_gap_plan_hours(context, ven, hours):
     assert plan_hours[0]["plannedKw"] is not None and plan_hours[0]["complete"], plan_hours[0]
 
 
+@then('the steering gap for "{ven}" offers its plan as an unsaved {hours:d}-hour target')
+def step_gap_draft_target(context, ven, hours):
+    body = bff_get("/api/steering/gap", params={"vens": ven}).json()
+    draft = body["draftTarget"]
+    assert len(draft) == hours, draft
+    # The draft stands on the plan's grid and holds the plan, rounded as "Start from the plan" rounds.
+    assert [d["start"] for d in draft] == [h["start"] for h in body["planHours"]], (draft, body["planHours"])
+    first = body["planHours"][0]["plannedKw"]
+    assert abs(draft[0]["targetKw"] - first) <= 0.05 + 1e-9, (draft[0], first)
+    # Offered, never stored.
+    assert body["target"]["slots"] == [] and _target()["slots"] == [], body["target"]
+
+
+@then('the fleet\'s assumed tariffs give "{ven}" an import price from now on')
+def step_assumed_tariff(context, ven):
+    now = datetime.now(timezone.utc)
+    r = bff_get(
+        "/api/fleet/assumed-tariffs",
+        params={"from": now.strftime(ISO), "to": (now + timedelta(hours=48)).strftime(ISO)},
+    )
+    assert r.status_code == 200, r.text
+    mine = next((v for v in r.json()["vens"] if v["venName"] == ven), None)
+    assert mine is not None, r.json()
+    def at(iso):
+        return datetime.fromisoformat(iso.replace("Z", "+00:00"))
+
+    # The plan's first slot may have begun a little before `now`; its band is clipped to `from`.
+    soon = now + timedelta(minutes=10)
+    covering = [b for b in mine["bands"] if b["payloadType"] == "PRICE" and at(b["from"]) <= soon < at(b["to"])]
+    assert covering, mine
+    assert all(b["eventName"] == "assumed by the VEN" and isinstance(b["value"], (int, float)) for b in covering), covering
+
+
 def _from_plan(context, ven, hours, shape):
     r = bff_post(
         "/api/steering/target/from-plan",

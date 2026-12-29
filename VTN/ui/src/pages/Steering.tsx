@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Alert, Paper, Stack, Typography } from "@mui/material";
-import { useFleetPower, useFleetSignals, usePlanAccuracy } from "../api/hooks";
+import { useAssumedTariffs, useFleetPower, useFleetSignals, usePlanAccuracy } from "../api/hooks";
 import { PlanAccuracyNote } from "../components/PlanAccuracyNote";
 import { errorHalfWidth } from "../utils/planAccuracy";
 import { AdvisorPanel } from "../components/AdvisorPanel";
@@ -43,11 +43,13 @@ export function SteeringPage() {
   const vens = live.data?.vens ?? [];
   const accuracy = usePlanAccuracy(selected);
   const signals = useFleetSignals(COCKPIT_WINDOW.backMinutes, COCKPIT_WINDOW.aheadMinutes);
+  const assumedTariffs = useAssumedTariffs(COCKPIT_WINDOW.aheadMinutes);
   const window = fleetChartWindow(nowMs, COCKPIT_WINDOW.backMinutes, COCKPIT_WINDOW.aheadMinutes);
   const signalChart = (kind: typeof TARIFF_KIND) => (
     <FleetSignalChart
       kind={kind}
       signals={signals.data}
+      assumed={assumedTariffs.data}
       windowMinutes={COCKPIT_WINDOW.backMinutes}
       aheadMinutes={COCKPIT_WINDOW.aheadMinutes}
       tickMinutes={COCKPIT_WINDOW.tickMinutes}

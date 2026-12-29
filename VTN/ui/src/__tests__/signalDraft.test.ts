@@ -6,6 +6,7 @@ import {
   newDraft,
   pasteRows,
   setValue,
+  shiftToNow,
   supersedePriority,
   toEventInput,
   validateDraft,
@@ -13,6 +14,7 @@ import {
   type SignalDraft,
 } from "../utils/signalDraft";
 import { buildSignalRegistry, UnknownSignalType } from "../utils/signalRegistry";
+import type { Recurrence } from "../utils/recurrence";
 
 const REGISTRY = buildSignalRegistry([
   { payloadType: "PRICE", units: "KWH", currency: "EUR" },
@@ -245,6 +247,45 @@ describe("supersedePriority", () => {
 
   it("floors at 0, where the newer createdDateTime breaks the tie", () => {
     expect(supersedePriority([0])).toBe(0);
+  });
+});
+
+describe("shiftToNow", () => {
+  const HOUR_MS = 3_600_000;
+  const rows = (startIso: string, hours: number) =>
+    Array.from({ length: hours }, (_, i) => ({
+      start: new Date(Date.parse(startIso) + i * HOUR_MS).toISOString(),
+      end: new Date(Date.parse(startIso) + (i + 1) * HOUR_MS).toISOString(),
+      values: { PRICE: 0.1 + i / 100 },
+    }));
+  const series = (startIso: string, hours: number, recurrence: Recurrence) => ({
+    types: ["PRICE"],
+    intervals: rows(startIso, hours),
+    recurrence,
+  });
+
+  it("moves a daily pattern from September to the current day, same time of day and values", () => {
+    const old = series("2026-09-23T00:00:00.000Z", 24, { kind: "forever" });
+    const now = Date.parse("2026-12-29T16:30:00Z");
+    const moved = shiftToNow(old, now);
+    expect(moved.intervals[0].start).toBe("2026-12-29T00:00:00.000Z");
+    expect(moved.intervals[23].end).toBe("2026-12-30T00:00:00.000Z");
+    expect(moved.intervals.map((r) => r.values)).toEqual(old.intervals.map((r) => r.values));
+  });
+
+  it("moves a one-off pattern by whole days until it ends after now", () => {
+    const old = series("2026-12-20T18:00:00.000Z", 2, { kind: "once" });
+    expect(shiftToNow(old, Date.parse("2026-12-29T16:30:00Z")).intervals[0].start).toBe(
+      "2026-12-29T18:00:00.000Z",
+    );
+    expect(shiftToNow(old, Date.parse("2026-12-29T21:00:00Z")).intervals[0].start).toBe(
+      "2026-12-30T18:00:00.000Z",
+    );
+  });
+
+  it("returns a draft that starts at or after now unchanged", () => {
+    const fresh = series("2026-12-30T00:00:00.000Z", 3, { kind: "forever" });
+    expect(shiftToNow(fresh, Date.parse("2026-12-29T16:30:00Z"))).toBe(fresh);
   });
 });
 

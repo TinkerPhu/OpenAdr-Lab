@@ -30,6 +30,12 @@ Feature: Steering the fleet from one page (fleet steering)
     And I wait for the fleet plan to carry the plan the VEN is working to
     Then the steering gap for "ven-1" carries its plan hour by hour for 48 hours from the next full hour
 
+  Scenario: With no target stored the cockpit offers the plan as an unsaved target, beside the tariff the VEN plans with
+    Given the steering target is cleared
+    And I wait for the fleet plan to carry the plan the VEN is working to
+    Then the steering gap for "ven-1" offers its plan as an unsaved 48-hour target
+    And the fleet's assumed tariffs give "ven-1" an import price from now on
+
   Scenario: A capped target keeps the plan's energy below the cap as far as there is room
     Given the steering target is cleared
     And I wait for the fleet plan to carry the plan the VEN is working to

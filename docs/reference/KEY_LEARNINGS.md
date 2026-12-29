@@ -4007,3 +4007,16 @@ real cause was the test's own premise: a cap below the plan's mean cannot keep t
 already said so), and ven-1's plan sometimes sits near its peak for most hours. Before fixing a flaky
 check, print the numbers it compares and the quantities they come from (here the energy above the cap
 and the room below it), so the failure itself confirms or refutes the cause.
+
+## An empty chart that is "correct" can still answer the wrong question (fleet cockpit, 2026-12-29)
+
+The cockpit said "No tariff is announced to the fleet for the next 48 hours", which was true: the VTN
+held only September events. But the operator's question was "what prices is the fleet planning
+with?", and every VEN was answering it in each plan slot (its stale-rate fill-in). When a surface
+shows only what was sent, check whether the receiver's own interpretation is published somewhere
+(here the plan slots) and draw it beside, labelled as assumed. The same review found a workbench
+draft seeded from a September daily event: a repetition expands from its first interval, so an old
+start uses up the receivers' 2000-interval cap before the window the operator is looking at.
+
+On this laptop Python's default file encoding is cp1252. An edit script that writes non-ASCII text
+must pass `encoding="utf-8"` (or run as `python -X utf8`), or rustc refuses the file.

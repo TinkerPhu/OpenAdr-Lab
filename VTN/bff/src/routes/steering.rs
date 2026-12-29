@@ -130,7 +130,8 @@ pub struct GapQuery {
 
 /// `GET /api/steering/gap?vens=`: the target against the fleet plan over the steered VENs, hour by
 /// hour (`steering_gap::gap`), with the plan itself and the plan on the 48 h steering grid
-/// (`planHours`, drawn by the cockpit with or without a target).
+/// (`planHours`, drawn by the cockpit with or without a target). While no target is stored,
+/// `draftTarget` is the plan as an unsaved target, for the editor to open on.
 pub async fn get_gap(
     State(ctx): State<AppCtx>,
     Query(q): Query<GapQuery>,
@@ -146,9 +147,17 @@ pub async fn get_gap(
         .map_err(|e| failed("fleet plan query", e))?;
     let gap = gap(&plan, &target.slots, steered);
     let plan_hours = plan_hours(&plan, now, steering_target::MAX_SLOTS, steered);
-    Ok(Json(
-        json!({ "target": target, "gap": gap, "plan": plan, "planHours": plan_hours }),
-    ))
+    // What the editor opens on while no target is stored: the plan as a target, the same slots
+    // "Start from the plan" would save. It is never stored by this route.
+    let draft_target = if target.slots.is_empty() {
+        steering_target::from_plan(&plan, now, steering_target::MAX_SLOTS, TargetShape::Plan)
+    } else {
+        Vec::new()
+    };
+    Ok(Json(json!({
+        "target": target, "gap": gap, "plan": plan, "planHours": plan_hours,
+        "draftTarget": draft_target,
+    })))
 }
 
 /// `GET /api/steering/flexibility?vens=`: each steered VEN's plan and reach per hour on the 48 h

@@ -106,6 +106,17 @@ export class BffApi {
   }
 
   /**
+   * The tariff each VEN plans with over `[fromIso, toIso)`, from the plan it last adopted, as
+   * price bands shaped like `fleetSignals` (event name "assumed by the VEN").
+   */
+  async assumedTariffs(fromIso: string, toIso: string): Promise<FleetSignals> {
+    const q = new URLSearchParams({ from: fromIso, to: toIso });
+    const r = await this.getReq(`/api/fleet/assumed-tariffs?${q.toString()}`);
+    if (!r.ok) throw new Error(`assumed tariffs ${r.status}`);
+    return r.json();
+  }
+
+  /**
    * What the fleet planned to import and export as of `atIso` (now when omitted). With `change`,
    * the answer also says how far the targeted VENs are through replanning on it.
    */

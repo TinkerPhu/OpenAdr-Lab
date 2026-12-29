@@ -165,6 +165,42 @@ export function newDraft(
   };
 }
 
+const DAY_MS = 24 * 3_600_000;
+
+/**
+ * A draft whose pattern began before `nowMs`, moved forward by whole periods so it starts in the
+ * occurrence that is current: a daily tariff loaded from a September event starts today at the
+ * same time of day. The period is the pattern's own length when it repeats; a pattern that runs
+ * once moves by whole days until it ends after `nowMs`. A draft that starts at or after `nowMs`
+ * is returned as it is (the same object).
+ *
+ * Why: receivers expand a repetition from its first interval and stop after
+ * `MAX_LOOPED_INTERVALS` (the preview's `truncated`), so an old start spends the expansion on
+ * the past and the window the operator looks at gets none of it.
+ */
+export function shiftToNow<S extends EditableSeries>(draft: S, nowMs: number): S {
+  const first = draft.intervals[0];
+  const last = draft.intervals[draft.intervals.length - 1];
+  if (!first || ms(first.start) >= nowMs) return draft;
+  const start = ms(first.start);
+  const end = ms(last.end);
+  const once = draft.recurrence.kind === "once";
+  const period = once ? DAY_MS : end - start;
+  if (period <= 0) return draft;
+  const periods = once
+    ? end > nowMs
+      ? 0
+      : Math.floor((nowMs - end) / period) + 1
+    : Math.floor((nowMs - start) / period);
+  if (periods <= 0) return draft;
+  const by = periods * period;
+  const moved = (iso: string) => new Date(ms(iso) + by).toISOString();
+  return {
+    ...draft,
+    intervals: draft.intervals.map((r) => ({ ...r, start: moved(r.start), end: moved(r.end) })),
+  };
+}
+
 function withRow<S extends EditableSeries>(
   draft: S,
   row: number,

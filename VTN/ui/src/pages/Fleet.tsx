@@ -6,7 +6,7 @@ import {
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import {
-  useFleetHistory, useFleetPlan, useFleetPower, useFleetSignals,
+  useAssumedTariffs, useFleetHistory, useFleetPlan, useFleetPower, useFleetSignals,
   useSetVenObjective, useVenPlan,
 } from "../api/hooks";
 import type { FleetVenLive } from "../api/types";
@@ -143,6 +143,7 @@ export function FleetPage() {
   const history = useFleetHistory(chosen.minutes, chosen.stepSeconds);
   const signals = useFleetSignals(chosen.minutes);
   const plannedSignals = useFleetSignals(0, PLAN_AHEAD_MINUTES);
+  const assumedTariffs = useAssumedTariffs(PLAN_AHEAD_MINUTES);
   const plan = useFleetPlan();
   // The newest objective switch, compared the way a published tariff is: the plan as it stood just
   // before the first VEN changed against the plan now, with how many VENs have replanned.
@@ -253,6 +254,7 @@ export function FleetPage() {
             </Typography>
             <FleetTariffGroupsChart
               signals={plannedSignals.data}
+              assumed={assumedTariffs.data}
               windowMinutes={0}
               aheadMinutes={PLAN_AHEAD_MINUTES}
               tickMinutes={PLAN_TICK_MINUTES}

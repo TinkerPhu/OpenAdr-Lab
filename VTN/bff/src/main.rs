@@ -1,3 +1,4 @@
+mod assumed_tariff;
 mod cache;
 mod config;
 mod db;
@@ -250,6 +251,10 @@ fn api_routes() -> Router<AppCtx> {
         .route("/api/fleet/reactions", get(routes::fleet::fleet_reactions))
         .route("/api/fleet/signals", get(routes::fleet::fleet_signals))
         .route("/api/fleet/plan", get(routes::fleet::fleet_plan))
+        .route(
+            "/api/fleet/assumed-tariffs",
+            get(routes::fleet::fleet_assumed_tariffs),
+        )
         .route("/api/fleet/service", get(routes::fleet::fleet_service))
         // The signal workbench: wire facts per payload type, and drafts resolved by
         // the receivers' own interval rule.

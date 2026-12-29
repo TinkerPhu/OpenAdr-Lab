@@ -432,6 +432,8 @@ export type SteeringGapResponse = {
   gap: SteeringGap;
   plan: FleetPlan;
   planHours: PlanHour[];
+  /** While no target is stored: the plan as an unsaved target, what the editor opens on. */
+  draftTarget?: TargetSlot[];
 };
 
 /** How far the summed plan was from the measured power for plans made this far ahead. */

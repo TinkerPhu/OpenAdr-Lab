@@ -49,6 +49,11 @@ const hhmm = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-di
  *
  * Edits stay on the page until saved; the gap is the BFF's (`steering_gap`), measured on the saved
  * target, so while there are unsaved edits the gap column says so instead of guessing.
+ *
+ * While no target is stored, the editor opens on the plan as an unsaved target (the BFF's
+ * `draftTarget`, the slots "Start from the plan" would save), so there is a line to drag at once.
+ * It is stored only by Save: a target nobody chose would read as a decision, and would go stale
+ * as the fleet replans (operator, 2026-12-29).
  */
 export function TargetEditor({
   vens,
@@ -76,25 +81,34 @@ export function TargetEditor({
 
   const stored = gap.data?.target;
   const entry = targetEntry(stepKw);
+  // The plan as an unsaved target, while nothing is stored.
+  const fromPlanDraft = useMemo(() => {
+    const slots = gap.data?.draftTarget ?? [];
+    return gap.data?.target.slots.length === 0 && slots.length > 0 ? targetSeries(slots) : null;
+  }, [gap.data]);
+  // What is on screen but not stored: the operator's edits, else the draft from the plan.
+  const unsaved = edited ?? fromPlanDraft;
   const series = useMemo(
-    () => edited ?? targetSeries(stored?.slots ?? []),
-    [edited, stored],
+    () => unsaved ?? targetSeries(stored?.slots ?? []),
+    [unsaved, stored],
   );
   const rows: GapRow[] = useMemo(() => {
-    const measured = gap.data?.gap.rows ?? [];
-    if (!edited) return measured;
-    return series.intervals.map((r, i) => ({
-      ...(measured[i] ?? {
-        plannedKw: null,
-        contributingVens: 0,
-        complete: false,
-      }),
-      start: r.start,
-      end: r.end,
-      targetKw: r.values[TARGET_KEY] ?? 0,
-      gapKw: null,
-    })) as GapRow[];
-  }, [gap.data, edited, series]);
+    if (!unsaved) return gap.data?.gap.rows ?? [];
+    // Unsaved: the plan of each hour beside the target, and no gap until it is measured.
+    const planned = new Map((gap.data?.planHours ?? []).map((h) => [h.start, h]));
+    return series.intervals.map((r) => {
+      const hour = planned.get(r.start);
+      return {
+        start: r.start,
+        end: r.end,
+        plannedKw: hour?.plannedKw ?? null,
+        contributingVens: hour?.contributingVens ?? 0,
+        complete: hour?.complete ?? false,
+        targetKw: r.values[TARGET_KEY] ?? 0,
+        gapKw: null,
+      };
+    }) as GapRow[];
+  }, [gap.data, unsaved, series]);
 
   if (gap.isError) {
     return (
@@ -107,7 +121,7 @@ export function TargetEditor({
     return <Typography variant="body2">Reading the target…</Typography>;
   }
 
-  const dirty = edited !== null;
+  const dirty = unsaved !== null;
   const cap = Number(capKw);
   const capValid = capKw.trim() !== "" && Number.isFinite(cap);
   const startFromPlan = (shape: TargetShape) => {
@@ -184,7 +198,13 @@ export function TargetEditor({
         >
           Save target
         </Button>
-        <Button size="small" disabled={!dirty} onClick={() => setEdited(null)} data-testid="target-discard">
+        <Button
+          size="small"
+          disabled={edited === null}
+          onClick={() => setEdited(null)}
+          data-testid="target-discard"
+          title={fromPlanDraft ? "Back to the current plan" : "Back to the saved target"}
+        >
           Discard
         </Button>
         <Button
@@ -229,12 +249,20 @@ export function TargetEditor({
       />
 
       <Typography variant="body2" data-testid="target-mean-gap">
-        {dirty
+        {edited
           ? "Unsaved changes: save the target to measure the gap."
+          : fromPlanDraft
+            ? "No target is saved: this is the plan as a draft. Shape it, then save the target to measure the gap."
           : gap.data.gap.meanAbsGapKw === null
             ? `No complete hour yet over ${gap.data.gap.steeredVens} VENs.`
             : `Mean gap ${gap.data.gap.meanAbsGapKw.toFixed(1)} kW over ${gap.data.gap.completeRows} complete hours, ${gap.data.gap.steeredVens} VENs.`}
       </Typography>
+
+      {series.intervals.length === 0 && (
+        <Typography variant="body2" color="text.secondary" data-testid="target-nothing-to-drag">
+          Nothing to drag yet: no target is saved and no VEN has published a plan for the next 48 h.
+        </Typography>
+      )}
 
       {rows.length > 0 && (
         <Table size="small" data-testid="target-gap-table">

@@ -86,6 +86,7 @@ vi.mock("../api/hooks", () => ({
         : undefined,
     };
   },
+  useAssumedTariffs: () => ({ data: undefined }),
   useFleetSignals: () => ({ data: { from: "", to: "", vens: [], rejectedEvents: 0 } }),
   useFleetHistory: () => ({ data: undefined }),
   useFleetPower: () => ({ data: undefined }),

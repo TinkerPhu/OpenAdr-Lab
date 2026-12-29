@@ -6,6 +6,7 @@ import {
   usePrograms,
   useFleetHistory,
   useFleetPower,
+  useAssumedTariffs,
   useFleetSignals,
   useSignalPreview,
   useSignalRegistry,
@@ -28,6 +29,7 @@ import {
   draftFromPattern,
   eventPayloadTypes,
   newDraft,
+  shiftToNow,
   replacedPriorities,
   toEventInput,
   validateDraft,
@@ -93,6 +95,8 @@ export function SignalWorkbench({
 
   const [loaded, setLoaded] = useState<{ event: VtnEvent; pattern: PatternInterval[] } | null>(null);
   const [draft, setDraft] = useState<SignalDraft | null>(null);
+  /** Where a loaded event's pattern began, when the draft was moved forward to start now. */
+  const [movedFrom, setMovedFrom] = useState<string | null>(null);
   const [publishOpen, setPublishOpen] = useState(false);
   const [publishedAt, setPublishedAt] = useState<number | null>(null);
 
@@ -137,6 +141,7 @@ export function SignalWorkbench({
   );
 
   const signals = useFleetSignals(backMinutes, aheadMinutes);
+  const assumedTariffs = useAssumedTariffs(kind.assumedKeys ? aheadMinutes : 0);
   const history = useFleetHistory(backMinutes, POWER_STEP_SECONDS);
   const live = useFleetPower();
 
@@ -148,7 +153,10 @@ export function SignalWorkbench({
     loadPattern.mutate(event, {
       onSuccess: (pattern) => {
         setLoaded({ event, pattern });
-        setDraft(draftFromPattern(event, pattern, registry));
+        const asStored = draftFromPattern(event, pattern, registry);
+        const current = shiftToNow(asStored, nowMs);
+        setDraft(current);
+        setMovedFrom(current === asStored ? null : asStored.intervals[0].start);
         setPublishedAt(null);
       },
     });
@@ -161,6 +169,7 @@ export function SignalWorkbench({
     if (types.length === 0) return;
     const programID = programsQuery.data?.[0]?.id ?? "";
     setLoaded(null);
+    setMovedFrom(null);
     setDraft(newDraft(types, nextHourIso(nowMs), newDraftHours, registry, programID));
     setPublishedAt(null);
   }
@@ -248,6 +257,13 @@ export function SignalWorkbench({
                 solid = draft, dashed = live
               </Typography>
             </Stack>
+            {movedFrom && patternStart && (
+              <Alert severity="info" data-testid={`${idPrefix}-moved-to-now`}>
+                The event&apos;s pattern began {new Date(movedFrom).toLocaleString()}; the draft
+                starts in the current occurrence, {patternStart.toLocaleString()}, so the repetition
+                covers this window. The stored event is unchanged.
+              </Alert>
+            )}
             {preview.data?.truncated && (
               <Alert severity="warning" data-testid={`${idPrefix}-preview-truncated`}>
                 Receivers expand at most {preview.data.maxLoopedIntervals} intervals, so the
@@ -257,6 +273,7 @@ export function SignalWorkbench({
             <FleetSignalChart
               kind={kind}
               signals={signals.data}
+              assumed={assumedTariffs.data}
               windowMinutes={backMinutes}
               aheadMinutes={aheadMinutes}
               tickMinutes={tickMinutes}

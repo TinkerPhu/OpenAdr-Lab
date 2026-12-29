@@ -174,6 +174,40 @@ describe("FleetSignalChart", () => {
     expect(chartProps).toHaveLength(1);
   });
 
+  // The cockpit with no tariff announced ahead: what the largest group of VENs plans with, dotted.
+  it("draws what the VENs assume, dotted, where no tariff is announced, and only for a tariff", () => {
+    const assumed = fleet(2, LAB_BANDS.map((b) => ({ ...b, eventID: "", eventName: "assumed by the VEN" })));
+    render(
+      <FleetSignalChart
+        signals={signals([{ venName: "ven-1", bands: [] }])}
+        assumed={assumed}
+        windowMinutes={120}
+        tickMinutes={10}
+        nowMs={NOW}
+      />,
+    );
+    expect(screen.queryByTestId("fleet-tariff-empty")).not.toBeInTheDocument();
+    const series = chartProps[0].series as Series[];
+    expect(series.filter((s) => s.strokeDasharray === "1 4").map((s) => s.key)).toEqual([
+      "Import tariff (assumed)",
+      "Export tariff (assumed)",
+    ]);
+    expect(screen.getByTestId("fleet-tariff-source")).toHaveTextContent("dotted: what 2 VEN(s) plan with");
+
+    chartProps.length = 0;
+    render(
+      <FleetSignalChart
+        kind={LIMIT_KIND}
+        signals={signals([{ venName: "ven-1", bands: [] }])}
+        assumed={assumed}
+        windowMinutes={120}
+        tickMinutes={10}
+        nowMs={NOW}
+      />,
+    );
+    expect(screen.getByTestId("fleet-limit-empty")).toBeInTheDocument();
+  });
+
   it("hands an overlay to the chart as an extra element, and none when not given one", () => {
     render(
       <FleetSignalChart signals={fleet(20)} windowMinutes={120} tickMinutes={10} nowMs={NOW} />,

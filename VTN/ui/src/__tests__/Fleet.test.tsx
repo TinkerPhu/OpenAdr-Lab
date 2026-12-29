@@ -134,6 +134,7 @@ vi.mock("../api/hooks", () => ({
   // The page also hosts the reactions card; it has its own test file, so here
   // it only has to be idle rather than absent.
   useFleetReactions: vi.fn(() => ({ data: undefined, isError: false })),
+  useAssumedTariffs: () => ({ data: undefined }),
   useFleetSignals: vi.fn(() => ({ data: undefined, isError: false })),
   // The service-level card has its own test file (ServiceDelivered.test.tsx); here it is idle.
   useFleetService: vi.fn(() => ({ data: undefined, isError: false })),

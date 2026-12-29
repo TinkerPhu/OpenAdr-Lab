@@ -219,13 +219,17 @@ export function bandLineRows(lines: TariffLine[], tMin: number, tMax: number): T
     }));
 }
 
-/** The workbench's rows: one live import/export pair of a kind and an unpublished draft beside it. */
+/**
+ * The workbench's rows: one live import/export pair of a kind, an unpublished draft beside it, and,
+ * for a kind that has them, what the VENs assume (`assumedBands`, from their plans).
+ */
 export function tariffRows(
   bands: SignalBand[],
   tMin: number,
   tMax: number,
   draftBands: SignalBand[] = [],
   kind: SignalKind = TARIFF_KIND,
+  assumedBands: SignalBand[] = [],
 ): TimestampedRow[] {
   const of = (bs: SignalBand[], payloadType: string) => bs.filter((b) => b.payloadType === payloadType);
   const [importType, exportType] = kind.types;
@@ -234,6 +238,12 @@ export function tariffRows(
     { key: kind.liveKeys[1], bands: of(bands, exportType) },
     { key: kind.draftKeys[0], bands: of(draftBands, importType) },
     { key: kind.draftKeys[1], bands: of(draftBands, exportType) },
+    ...(kind.assumedKeys
+      ? [
+          { key: kind.assumedKeys[0], bands: of(assumedBands, importType) },
+          { key: kind.assumedKeys[1], bands: of(assumedBands, exportType) },
+        ]
+      : []),
   ];
   return kind.holds === "until-next"
     ? tariffLineRows(lines, tMin, tMax)

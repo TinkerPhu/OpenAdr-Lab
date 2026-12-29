@@ -11,6 +11,7 @@ const vens = ["ven-4", "ven-5", "ven-6"].map((venName) => ({
 vi.mock("../api/hooks", () => ({
   useFleetPower: () => ({ data: { vens, fleet: {} }, isError: false }),
   usePlanAccuracy: () => ({ data: undefined }),
+  useAssumedTariffs: () => ({ data: undefined }),
   useFleetSignals: (back: number, ahead: number) => {
     seen.signalsQuery.push([back, ahead]);
     return { data: undefined };

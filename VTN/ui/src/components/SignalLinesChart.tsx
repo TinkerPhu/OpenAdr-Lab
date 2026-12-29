@@ -15,6 +15,29 @@ import { TARIFF_AXIS, TARIFF_AXIS_ID, type SignalAxis } from "../utils/signalKin
 
 export { TARIFF_AXIS_ID };
 
+/**
+ * What the VENs assume where nothing is announced (from their plans): dotted, so it reads apart
+ * from the dashed announced tariff and the solid draft, in the colour of the line it stands beside.
+ */
+export const ASSUMED_LINE_STYLE = {
+  strokeDasharray: "1 4",
+  strokeWidth: 2,
+  connectNulls: true,
+  formatter: (v: number) => `${v} €/kWh`,
+};
+
+/**
+ * What an empty signal chart says, by the window it draws: the past, the time ahead, or both.
+ * `what` is the signal's word ("tariff", "limit").
+ */
+export function noSignalMessage(what: string, windowMinutes: number, aheadMinutes: number): string {
+  const ahead = `for the next ${aheadMinutes / 60} hours`;
+  const past = `in the last ${windowMinutes} minutes`;
+  if (aheadMinutes > 0 && windowMinutes > 0) return `No ${what} was announced to the fleet ${past} or ${ahead}.`;
+  if (aheadMinutes > 0) return `No ${what} is announced to the fleet ${ahead}.`;
+  return `No ${what} was announced to the fleet ${past}.`;
+}
+
 /** Twice the standard cell height, as asked for — deliberately the literal 2x
  *  rather than the existing CELL_CHART_HEIGHT_TALL, which is 2.5x. */
 export const TARIFF_CHART_HEIGHT = CELL_CHART_HEIGHT * 2;
