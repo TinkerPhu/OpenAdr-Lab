@@ -61,9 +61,9 @@ Feature: The fleet commands its VENs' objectives (fleet objective control)
     When the fleet switches every VEN to "opportunistic"
     And I open the Fleet page
     Then within 240 seconds the Fleet page reports every VEN replanned since the switch
-    And the Fleet plan chart opens on accumulated energy
-    When I choose the power view of the Fleet plan chart
-    Then the Fleet plan chart shows power
+    And the Fleet plan chart shows "Power"
+    When I choose the "Accumulated energy" view of the Fleet plan chart
+    Then the Fleet plan chart shows "Accumulated energy"
 
   @resilience
   Scenario: A restarted VEN applies the fleet's retained command again

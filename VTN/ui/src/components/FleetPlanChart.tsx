@@ -94,7 +94,7 @@ export function FleetPlanChart({
   /** Tick spacing; the plan runs ahead for a day, so hours, not minutes. */
   tickMinutes?: number;
 }) {
-  const [quantity, setQuantity] = useState<PlanQuantity>("energy");
+  const [quantity, setQuantity] = useState<PlanQuantity>("power");
   const { rows, tMin, tMax, values } = useMemo(() => {
     const rows = planRows(plan, reference?.points.length ? reference : undefined, quantity);
     const all = [plan, reference].filter((p): p is FleetPlan => !!p && p.points.length > 0);

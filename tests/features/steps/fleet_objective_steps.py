@@ -299,18 +299,12 @@ def step_fleet_page_replanned(context, seconds):
     )
 
 
-@then("the Fleet plan chart opens on accumulated energy")
-def step_fleet_chart_accumulated(context):
+@when('I choose the "{view}" view of the Fleet plan chart')
+def step_fleet_chart_choose(context, view):
+    context.ui.page.click(f'{tid("fleet-plan-quantity")} button:has-text("{view}")')
+
+
+@then('the Fleet plan chart shows "{view}"')
+def step_fleet_chart_shows(context, view):
     pressed = context.ui.page.locator(f'{tid("fleet-plan-quantity")} button[aria-pressed="true"]')
-    assert pressed.text_content() == "Accumulated energy", pressed.text_content()
-
-
-@when("I choose the power view of the Fleet plan chart")
-def step_fleet_chart_choose_power(context):
-    context.ui.page.click(f'{tid("fleet-plan-quantity")} button:has-text("Power")')
-
-
-@then("the Fleet plan chart shows power")
-def step_fleet_chart_power(context):
-    pressed = context.ui.page.locator(f'{tid("fleet-plan-quantity")} button[aria-pressed="true"]')
-    assert pressed.text_content() == "Power", pressed.text_content()
+    assert pressed.text_content() == view, pressed.text_content()

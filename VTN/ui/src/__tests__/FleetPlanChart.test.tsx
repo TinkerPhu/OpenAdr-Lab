@@ -87,15 +87,13 @@ describe("FleetPlanChart", () => {
     expect((props.axes as { unit: string }[])[0].unit).toBe(" kW");
   });
 
-  it("opens on the accumulated plan in kWh, because that is the view that shows a result first", () => {
+  // Operator decision 2026-12-29: the plan opens on power, the quantity the tariffs above it act on.
+  it("opens on the planned power in kW", () => {
     render(<FleetPlanChart plan={plan()} nowMs={T0} />);
     const series = chartProps[0].series as { key: string; type?: string }[];
     expect(series.map((s) => s.key)).toEqual([PLANNED_IMPORT_KEY, PLANNED_EXPORT_KEY]);
-    expect(series.every((s) => s.type === "linear")).toBe(true);
-    expect((chartProps[0].axes as { unit: string }[])[0].unit).toBe(" kWh");
-    const data = chartProps[0].data as { values: Record<string, number> }[];
-    const last = data[data.length - 1].values;
-    expect(last[PLANNED_IMPORT_KEY]).toBeCloseTo(4 / 12);
+    expect(series.every((s) => s.type === "stepAfter")).toBe(true);
+    expect((chartProps[0].axes as { unit: string }[])[0].unit).toBe(" kW");
   });
 
   // The Fleet page draws the planned tariffs above this chart; both must span the same time.

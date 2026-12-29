@@ -382,9 +382,9 @@ a view of what the fleet expects to draw either way, and a way back.
   before the first VEN of the newest switch changed (the BFF notes when each VEN's objective
   changed) with the plan now, the way the Tariff page compares a published tariff: "n of m VENs
   replanned", the planned import and export energy and peak before against now, and a chart that
-  opens on the accumulated planned energy (kWh) with the faint "before" curve beside it, power one
-  click away. Accumulated energy is the quickest reading: each VEN's plan shows its effect the
-  moment that VEN has replanned. The experiment is the same fleet under one objective and then the
+  opens on the planned power (kW), the quantity the tariffs above it act on, with the faint "before"
+  curve beside it, accumulated energy (kWh) one click away. Accumulated energy is the quickest
+  reading of a total: each VEN's plan shows its effect the moment that VEN has replanned. The experiment is the same fleet under one objective and then the
   other, one after the other. Every
   VEN also reports a `USAGE_FORECAST` to the VTN, ad hoc: at once when its plan's objective
   changes, else every 15 minutes (`WIRE_PROFILE.md` v3).
