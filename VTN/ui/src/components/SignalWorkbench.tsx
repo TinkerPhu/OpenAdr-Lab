@@ -26,16 +26,16 @@ import { TariffGrid } from "./TariffGrid";
 import { crossesUtcOffsetChange } from "../utils/recurrence";
 import { useDebouncedValue } from "../utils/useDebouncedValue";
 import {
-  draftFromPattern,
+  copyOfEvent,
   eventPayloadTypes,
   newDraft,
-  shiftToNow,
   replacedPriorities,
   toEventInput,
   validateDraft,
   type SignalDraft,
 } from "../utils/signalDraft";
 import { TARIFF_KIND, type SignalKind } from "../utils/signalKinds";
+import type { Audience } from "../utils/useSteeringScope";
 
 /** The Tariff page's window: 6 h of history and the day ahead the tariff is about to shape. */
 const TARIFF_PAGE_WINDOW: ChartWindow = { backMinutes: 360, aheadMinutes: 1080, tickMinutes: 180 };
@@ -68,12 +68,17 @@ const nextHourIso = (nowMs: number) => new Date(Math.ceil((nowMs + 1) / 3_600_00
  * come from the kind (`signalKinds`), units from the registry (`useSignalRegistry`), timing and
  * repetition from the BFF's preview, validation and the event body from `signalDraft`. The Tariff
  * page renders it for the tariff, the Steering page for the tariff and for the limits.
+ *
+ * Whom it publishes to is the page's scope (`audience`): a new draft and a copied event both go
+ * to the scope's targets, and the publish dialog says so, and says when a copy's original went
+ * elsewhere.
  */
 export function SignalWorkbench({
   kind = TARIFF_KIND,
   idPrefix = kind.id,
   window = TARIFF_PAGE_WINDOW,
   newDraftHours = 24,
+  audience,
 }: {
   kind?: SignalKind;
   /** Prefix of every test id, so two workbenches on one page are told apart. */
@@ -85,6 +90,8 @@ export function SignalWorkbench({
   window?: ChartWindow;
   /** Rows of a new draft, hour by hour from the next hour: the next day unless told otherwise. */
   newDraftHours?: number;
+  /** Whom a published event reaches (`useSteeringScope`); absent: the draft's own targets. */
+  audience?: Audience;
 }) {
   const { backMinutes, aheadMinutes, tickMinutes } = window;
   const registryQuery = useSignalRegistry();
@@ -94,7 +101,17 @@ export function SignalWorkbench({
   const nowMs = useMinuteClock();
 
   const [loaded, setLoaded] = useState<{ event: VtnEvent; pattern: PatternInterval[] } | null>(null);
-  const [draft, setDraft] = useState<SignalDraft | null>(null);
+  const [edited, setDraft] = useState<SignalDraft | null>(null);
+  // What goes out (preview and publish) carries the page's scope as its targets. Keyed on the
+  // targets' content: the page builds a new array on every render.
+  const targetsKey = audience ? audience.targets.join("\n") : null;
+  const draft = useMemo(
+    () =>
+      edited && targetsKey !== null
+        ? { ...edited, targets: targetsKey === "" ? [] : targetsKey.split("\n") }
+        : edited,
+    [edited, targetsKey],
+  );
   /** Where a loaded event's pattern began, when the draft was moved forward to start now. */
   const [movedFrom, setMovedFrom] = useState<string | null>(null);
   const [publishOpen, setPublishOpen] = useState(false);
@@ -153,10 +170,9 @@ export function SignalWorkbench({
     loadPattern.mutate(event, {
       onSuccess: (pattern) => {
         setLoaded({ event, pattern });
-        const asStored = draftFromPattern(event, pattern, registry);
-        const current = shiftToNow(asStored, nowMs);
-        setDraft(current);
-        setMovedFrom(current === asStored ? null : asStored.intervals[0].start);
+        const copy = copyOfEvent(event, pattern, registry, nowMs);
+        setDraft(copy.draft);
+        setMovedFrom(copy.movedFrom);
         setPublishedAt(null);
       },
     });
@@ -215,7 +231,7 @@ export function SignalWorkbench({
             select
             SelectProps={{ native: true }}
             size="small"
-            label="Start from event"
+            label="Copy an event"
             value={loaded?.event.id ?? ""}
             onChange={(e) => selectEvent(e.target.value)}
             inputProps={{ "data-testid": `${idPrefix}-event-select` }}
@@ -373,7 +389,7 @@ export function SignalWorkbench({
                 </Button>
                 <Button
                   onClick={() =>
-                    loaded ? setDraft(draftFromPattern(loaded.event, loaded.pattern, registry)) : startNew()
+                    loaded ? setDraft(copyOfEvent(loaded.event, loaded.pattern, registry, nowMs).draft) : startNew()
                   }
                   data-testid={`${idPrefix}-discard-btn`}
                 >
@@ -388,6 +404,8 @@ export function SignalWorkbench({
             draft={draft}
             registry={registry}
             replacedPriorities={replaced}
+            audienceLabel={audience?.label}
+            copiedFrom={loaded?.event}
             onClose={() => setPublishOpen(false)}
             onPublished={() => setPublishedAt(Date.now())}
           />

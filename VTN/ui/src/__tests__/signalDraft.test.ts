@@ -7,6 +7,7 @@ import {
   pasteRows,
   setValue,
   shiftToNow,
+  copyOfEvent,
   supersedePriority,
   toEventInput,
   validateDraft,
@@ -247,6 +248,20 @@ describe("supersedePriority", () => {
 
   it("floors at 0, where the newer createdDateTime breaks the tie", () => {
     expect(supersedePriority([0])).toBe(0);
+  });
+});
+
+describe("copyOfEvent", () => {
+  it("names the copy, keeps the series, and says where a moved pattern began", () => {
+    const stored = draftFromPattern(SEED_EVENT, SEED_PATTERN, REGISTRY);
+    const later = Date.parse(stored.intervals[stored.intervals.length - 1].end) + 3_600_000;
+    const { draft, movedFrom } = copyOfEvent(SEED_EVENT, SEED_PATTERN, REGISTRY, later);
+    expect(draft.eventName).toBe(`Copy of ${stored.eventName}`);
+    expect(draft.intervals.map((r) => r.values)).toEqual(stored.intervals.map((r) => r.values));
+    expect(movedFrom).toBe(stored.intervals[0].start);
+    const copyOfCopy = copyOfEvent({ ...SEED_EVENT, eventName: draft.eventName }, SEED_PATTERN, REGISTRY, 0);
+    expect(copyOfCopy.draft.eventName).toBe(draft.eventName);
+    expect(copyOfCopy.movedFrom).toBeNull();
   });
 });
 

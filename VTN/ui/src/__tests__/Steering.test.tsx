@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
 import { SteeringPage } from "../pages/Steering";
 
 const vens = ["ven-4", "ven-5", "ven-6"].map((venName) => ({
@@ -12,6 +13,13 @@ vi.mock("../api/hooks", () => ({
   useFleetPower: () => ({ data: { vens, fleet: {} }, isError: false }),
   usePlanAccuracy: () => ({ data: undefined }),
   useAssumedTariffs: () => ({ data: undefined }),
+  useVens: () => ({
+    data: [
+      { id: "a", venName: "ven-4", targets: ["ven-4", "feeder-east"], createdDateTime: null },
+      { id: "b", venName: "ven-5", targets: ["ven-5"], createdDateTime: null },
+      { id: "c", venName: "ven-6", targets: ["ven-6", "feeder-east"], createdDateTime: null },
+    ],
+  }),
   useFleetSignals: (back: number, ahead: number) => {
     seen.signalsQuery.push([back, ahead]);
     return { data: undefined };
@@ -49,8 +57,8 @@ vi.mock("../components/AdvisorPanel", () => ({
   },
 }));
 vi.mock("../components/SignalWorkbench", () => ({
-  SignalWorkbench: (p: { kind: { id: string }; idPrefix: string; window?: unknown }) => {
-    seen.workbench.push([p.kind.id, p.idPrefix, p.window]);
+  SignalWorkbench: (p: { kind: { id: string }; idPrefix: string; window?: unknown; audience?: { targets: string[] } }) => {
+    seen.workbench.push([p.kind.id, p.idPrefix, p.window, p.audience?.targets]);
     return <div data-testid={`${p.idPrefix}-stub`} />;
   },
 }));
@@ -60,22 +68,46 @@ vi.mock("../components/FleetSignalChart", () => ({
     return <div data-testid={`cockpit-${p.kind.id}-stub`} />;
   },
 }));
+/** The page as the app mounts it, under the router that holds its `?scope=`. */
+function renderSteering(url = "/steering") {
+  return render(
+    <MemoryRouter initialEntries={[url]}>
+      <SteeringPage />
+    </MemoryRouter>,
+  );
+}
 const kindAndId = () => seen.workbench.map((w) => (w as unknown[]).slice(0, 2));
 
 describe("SteeringPage", () => {
   it("hands the ticked VENs to the objective control and the target", () => {
-    render(<SteeringPage />);
-    expect(screen.getByTestId("ven-picker-summary")).toHaveTextContent("All 3 VENs");
+    renderSteering();
+    expect(screen.getByTestId("ven-picker-summary")).toHaveTextContent("Whole fleet: all 3 VENs");
     fireEvent.click(screen.getByTestId("ven-pick-ven-5"));
     expect(screen.getByTestId("ven-picker-summary")).toHaveTextContent("1 of 3 VENs");
     expect(last("objective")).toEqual(["ven-5"]);
     expect(last("target")).toEqual(["ven-5"]);
-    fireEvent.click(screen.getByTestId("ven-picker-all"));
+    expect(last("workbench")).toEqual(["limit", "steer-limit", expect.anything(), ["ven-5"]]);
+    fireEvent.click(screen.getByTestId("ven-picker-fleet"));
     expect(last("target")).toEqual([]);
+    expect(last("workbench")).toEqual(["limit", "steer-limit", expect.anything(), []]);
+  });
+
+  it("steers a tag: its VENs to the objective and target, the tag itself to the workbenches", () => {
+    renderSteering();
+    fireEvent.click(screen.getByTestId("ven-picker-tag-feeder-east"));
+    expect(screen.getByTestId("ven-picker-summary")).toHaveTextContent("Tag feeder-east: 2 VENs");
+    expect(last("objective")).toEqual(["ven-4", "ven-6"]);
+    expect(last("target")).toEqual(["ven-4", "ven-6"]);
+    expect(last("workbench")).toEqual(["limit", "steer-limit", expect.anything(), ["feeder-east"]]);
+  });
+
+  it("opens on the scope the URL names, so a reload keeps it", () => {
+    renderSteering("/steering?scope=tag:feeder-east");
+    expect(screen.getByTestId("ven-picker-summary")).toHaveTextContent("Tag feeder-east: 2 VENs");
   });
 
   it("puts a tariff and a limits workbench on the page, told apart by their ids", () => {
-    render(<SteeringPage />);
+    renderSteering();
     expect(kindAndId()).toContainEqual(["tariff", "steer-tariff"]);
     expect(kindAndId()).toContainEqual(["limit", "steer-limit"]);
   });
@@ -84,7 +116,7 @@ describe("SteeringPage", () => {
     seen.signalChart.length = 0;
     seen.window.length = 0;
     seen.workbench.length = 0;
-    render(<SteeringPage />);
+    renderSteering();
     expect(seen.signalsQuery).toContainEqual([0, 48 * 60]);
     expect(seen.signalChart).toContainEqual(["tariff", 0, 48 * 60, 360]);
     expect(seen.signalChart).toContainEqual(["limit", 0, 48 * 60, 360]);

@@ -4020,3 +4020,16 @@ start uses up the receivers' 2000-interval cap before the window the operator is
 
 On this laptop Python's default file encoding is cp1252. An edit script that writes non-ASCII text
 must pass `encoding="utf-8"` (or run as `python -X utf8`), or rustc refuses the file.
+
+## Before adding a lab-side store, look for the protocol field that already is one (070-steering-groups, 2026-12-29)
+
+VEN groups looked like they needed a table and a membership API. OpenADR 3.1 already has them: the
+business logic grants a VEN object targets, and the VTN matches events against them. A tag is
+therefore one more target, with no store of the lab's own, and a VEN tagged later is reached without
+republishing. The cost was elsewhere: every place that had read "target" as "VEN name" was wrong once
+tags existed:
+- three BFF readers;
+- the UI helper;
+- and the seed script, which reset every VEN's targets on each run.
+
+Grep the concept's readers, not only its writers, before giving an existing field a wider meaning.

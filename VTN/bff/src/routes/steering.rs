@@ -228,12 +228,6 @@ pub async fn get_effect(
             Some((i.start, i.end, kw))
         })
         .collect();
-    let targets: Vec<String> = event
-        .content
-        .targets
-        .iter()
-        .map(|t| t.to_string())
-        .collect();
     let before =
         crate::fleet_plan::latest_plans_at(&pool, q.since - chrono::Duration::milliseconds(1))
             .await
@@ -242,10 +236,15 @@ pub async fn get_effect(
         .await
         .map_err(|e| failed("plan read", e))?;
     let (known, flex) = crate::steering_run_store::fleet_flexibility(&ctx).await;
+    let reached = crate::ven_targets::reached_vens(
+        &crate::fleet_signals::event_targets(&event),
+        &known,
+        &crate::ven_targets::read(&ctx).await,
+    );
     let grid = steering_target::hour_grid(now, steering_target::MAX_SLOTS);
     let signal = Signal {
         since: q.since,
-        targets: &targets,
+        vens: &reached,
         intervals: &intervals,
         limits: &limits,
     };

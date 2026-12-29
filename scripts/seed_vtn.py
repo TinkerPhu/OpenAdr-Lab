@@ -688,7 +688,10 @@ def _reconcile_ven(base, token, spec):
     ven = matches[0]
     ven_id = ven["id"]
 
-    wanted_targets = [spec["ven_name"]]
+    # The VEN's own name first; any further target is a tag the operator gave it on the Vens
+    # page (VTN/bff/src/ven_targets.rs). Reseeding keeps the tags rather than erasing them.
+    wanted_targets = [spec["ven_name"]] + [t for t in (ven.get("targets") or [])
+                                           if t != spec["ven_name"]]
     attributes = [a for a in (ven.get("attributes") or [])
                   if a.get("type") not in ("DASHBOARD_URL", "PERSONA")]
     if spec.get("persona"):

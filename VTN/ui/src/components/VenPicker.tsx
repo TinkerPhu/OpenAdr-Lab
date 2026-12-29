@@ -1,43 +1,77 @@
-import { Button, Checkbox, FormControlLabel, Stack, Typography } from "@mui/material";
+import { Checkbox, Chip, FormControlLabel, Stack, Typography } from "@mui/material";
 import { byVenName } from "../utils/venOrder";
+import {
+  WHOLE_FLEET,
+  fleetTags,
+  scopeLabel,
+  scopeVens,
+  tagsOf,
+  toggleVen,
+  type SteeringScope,
+  type TaggedVen,
+} from "../utils/steeringScope";
 
 /**
- * Tick the VENs a steering action is for. No tick means every VEN, the OpenADR reading of an empty
- * target list, so the label says which of the two it is.
+ * Choose whom a steering action is for (`SteeringScope`): the whole fleet, the VENs of one tag, or
+ * VENs ticked one by one. The whole fleet is the default and is shown chosen, so an empty row of
+ * boxes reads as "every VEN" rather than "none". Tags are set on the Vens page.
  */
 export function VenPicker({
   vens,
-  selected,
+  scope,
   onChange,
 }: {
-  vens: string[];
-  selected: string[];
-  onChange: (selected: string[]) => void;
+  vens: TaggedVen[];
+  scope: SteeringScope;
+  onChange: (scope: SteeringScope) => void;
 }) {
-  const ordered = byVenName(vens, (v) => v);
-  const toggle = (ven: string) =>
-    onChange(selected.includes(ven) ? selected.filter((v) => v !== ven) : [...selected, ven]);
+  const ordered = byVenName(vens, (v) => v.venName);
+  const ticked = scopeVens(scope, vens);
+  const tags = fleetTags(vens);
   return (
     <Stack spacing={1} data-testid="ven-picker">
-      <Stack direction="row" spacing={1} alignItems="center">
+      <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+        <Chip
+          label="Whole fleet"
+          size="small"
+          color={scope.kind === "fleet" ? "primary" : "default"}
+          variant={scope.kind === "fleet" ? "filled" : "outlined"}
+          onClick={() => onChange(WHOLE_FLEET)}
+          data-testid="ven-picker-fleet"
+        />
+        {tags.map((tag) => {
+          const chosen = scope.kind === "tag" && scope.tag === tag;
+          const n = vens.filter((v) => tagsOf(v).includes(tag)).length;
+          return (
+            <Chip
+              key={tag}
+              label={`${tag} (${n})`}
+              size="small"
+              color={chosen ? "primary" : "default"}
+              variant={chosen ? "filled" : "outlined"}
+              onClick={() => onChange({ kind: "tag", tag })}
+              data-testid={`ven-picker-tag-${tag}`}
+            />
+          );
+        })}
         <Typography variant="body2" data-testid="ven-picker-summary">
-          {selected.length === 0 ? `All ${vens.length} VENs` : `${selected.length} of ${vens.length} VENs`}
+          {scopeLabel(scope, vens)}
         </Typography>
-        <Button size="small" onClick={() => onChange([])} data-testid="ven-picker-all">
-          All
-        </Button>
       </Stack>
+      <Typography variant="caption" color="text.secondary">
+        Tick VENs to narrow it to them; tags are set on the Vens page.
+      </Typography>
       <Stack direction="row" flexWrap="wrap" useFlexGap>
         {ordered.map((v) => (
           <FormControlLabel
-            key={v}
-            label={v}
+            key={v.venName}
+            label={v.venName}
             control={
               <Checkbox
                 size="small"
-                checked={selected.includes(v)}
-                onChange={() => toggle(v)}
-                inputProps={{ "aria-label": v, ...({ "data-testid": `ven-pick-${v}` } as object) }}
+                checked={ticked.includes(v.venName)}
+                onChange={() => onChange(toggleVen(scope, v.venName, vens))}
+                inputProps={{ "aria-label": v.venName, ...({ "data-testid": `ven-pick-${v.venName}` } as object) }}
               />
             }
           />

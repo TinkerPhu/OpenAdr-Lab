@@ -228,6 +228,8 @@ export type VtnEvent = {
 export type Ven = {
   id: string;
   venName: string | null;
+  /** The VEN's own name, then its tags (`utils/steeringScope`). */
+  targets?: Targets | null;
   createdDateTime: string | null;
 };
 

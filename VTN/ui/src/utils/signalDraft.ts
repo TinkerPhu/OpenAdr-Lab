@@ -393,3 +393,25 @@ export function toEventInput(
     })),
   };
 }
+
+/**
+ * A copy of a stored event to edit and publish as a new event: its series as a draft, moved to the
+ * current occurrence (`shiftToNow`), named "Copy of …" so it is not mistaken for the original.
+ * `movedFrom` is where the stored pattern began when the copy was moved, else null. The stored
+ * event is not touched: publishing creates a new one.
+ */
+export function copyOfEvent(
+  event: SourceEvent,
+  pattern: PatternInterval[],
+  registry: SignalRegistry,
+  nowMs: number,
+): { draft: SignalDraft; movedFrom: string | null } {
+  const asStored = draftFromPattern(event, pattern, registry);
+  const current = shiftToNow(asStored, nowMs);
+  const name = asStored.eventName;
+  const eventName = name.startsWith("Copy of ") || name === "" ? name : `Copy of ${name}`;
+  return {
+    draft: { ...current, eventName },
+    movedFrom: current === asStored ? null : asStored.intervals[0].start,
+  };
+}

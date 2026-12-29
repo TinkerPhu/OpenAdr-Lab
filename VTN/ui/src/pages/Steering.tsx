@@ -12,6 +12,7 @@ import { SignalWorkbench } from "../components/SignalWorkbench";
 import { TargetEditor } from "../components/TargetEditor";
 import { VenPicker } from "../components/VenPicker";
 import { LIMIT_KIND, TARIFF_KIND } from "../utils/signalKinds";
+import { useSteeringScope } from "../utils/useSteeringScope";
 
 /** The clock, refreshed each minute. */
 function useMinuteClock(): number {
@@ -35,12 +36,16 @@ function useMinuteClock(): number {
  *
  * Every part is a shared component, also used where it first lived (the Tariff and Fleet pages);
  * this page only puts them side by side and hands them the chosen VENs and the window.
+ *
+ * Whom the page steers is one value, the scope (`steeringScope`): the whole fleet, a tag, or VENs
+ * ticked one by one. It lives in the URL (`?scope=`), so a reload or a shared link keeps it, and
+ * the workbenches publish to its targets.
  */
 export function SteeringPage() {
   const live = useFleetPower();
   const nowMs = useMinuteClock();
-  const [selected, setSelected] = useState<string[]>([]);
   const vens = live.data?.vens ?? [];
+  const { scope, setScope, tagged, selected, audience } = useSteeringScope(vens.map((v) => v.venName));
   const accuracy = usePlanAccuracy(selected);
   const signals = useFleetSignals(COCKPIT_WINDOW.backMinutes, COCKPIT_WINDOW.aheadMinutes);
   const assumedTariffs = useAssumedTariffs(COCKPIT_WINDOW.aheadMinutes);
@@ -70,14 +75,14 @@ export function SteeringPage() {
             The fleet feed could not be read.
           </Alert>
         )}
-        <VenPicker vens={vens.map((v) => v.venName)} selected={selected} onChange={setSelected} />
+        <VenPicker vens={tagged} scope={scope} onChange={setScope} />
         <ObjectiveControl vens={vens} selected={selected} />
       </Paper>
 
       <Paper sx={{ p: 2 }} data-testid="steering-target-card">
         <Typography variant="h6">The next 48 h</Typography>
         <Typography variant="caption" color="text.secondary">
-          The signals in force, and the plan of {selected.length === 0 ? "every VEN" : "the ticked VENs"} against
+          The signals in force, and the plan of {selected.length === 0 ? "every VEN" : "the chosen VENs"} against
           the target, on one time axis.
         </Typography>
         <Typography variant="subtitle2" color="text.secondary" sx={{ mt: 1 }}>
@@ -121,8 +126,20 @@ export function SteeringPage() {
         <AdvisorRunLog />
       </Paper>
 
-      <SignalWorkbench kind={TARIFF_KIND} idPrefix="steer-tariff" window={COCKPIT_WINDOW} newDraftHours={48} />
-      <SignalWorkbench kind={LIMIT_KIND} idPrefix="steer-limit" window={COCKPIT_WINDOW} newDraftHours={48} />
+      <SignalWorkbench
+        kind={TARIFF_KIND}
+        idPrefix="steer-tariff"
+        window={COCKPIT_WINDOW}
+        newDraftHours={48}
+        audience={audience}
+      />
+      <SignalWorkbench
+        kind={LIMIT_KIND}
+        idPrefix="steer-limit"
+        window={COCKPIT_WINDOW}
+        newDraftHours={48}
+        audience={audience}
+      />
     </Stack>
   );
 }

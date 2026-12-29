@@ -53,6 +53,14 @@ Feature: Steering the fleet from one page (fleet steering)
     When I publish a 30 kW import limit for "ven-1" over the next hour, as the workbench does
     Then within 60 seconds the fleet signals show "ven-1" an import limit of 30 kW declared by the event
 
+  Scenario: A tariff published to a tag reaches the VENs carrying the tag and no other
+    Given I create a rate-system program and save its ID
+    And "ven-1" carries the tag "bdd-feeder"
+    Then tagging "ven-1" with the name "ven-2" is refused
+    When I publish a tariff of 0.77 EUR/kWh to the tag "bdd-feeder" over the next 2 hours, as the workbench does
+    Then the VTN gives "ven-1" that tariff event and not "ven-2"
+    And within 60 seconds the fleet signals show "ven-1" that tariff and not "ven-2"
+
   Scenario: A published tariff's effect shows how the targeted VEN replanned and the freedom it took
     Given I create a rate-system program and save its ID
     When I publish a tariff of 0.95 EUR/kWh for "ven-1" over the next 3 hours, as the workbench does

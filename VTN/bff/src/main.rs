@@ -31,6 +31,7 @@ mod steering_sql_tests;
 mod steering_target;
 #[cfg(test)]
 mod test_support;
+mod ven_targets;
 mod vtn_client;
 
 use axum::{
@@ -223,9 +224,10 @@ fn cors_layer() -> CorsLayer {
 
 /// Every route the BFF serves, before state and layers. Kept out of `main` so adding a route does
 /// not grow a function that is already past the duplication ratchet's 100 lines.
-fn api_routes() -> Router<AppCtx> {
+/// The VTN's own objects, passed through with the business credential: programs, events, VENs
+/// (and their tags) and reports.
+fn vtn_object_routes() -> Router<AppCtx> {
     Router::new()
-        .route("/api/health", get(routes::health::health))
         .route(
             "/api/programs",
             get(routes::programs::get_programs).post(routes::programs::create_program),
@@ -244,7 +246,14 @@ fn api_routes() -> Router<AppCtx> {
         )
         .route("/api/vens", get(routes::vens::get_vens))
         .route("/api/vens/:id", delete(routes::vens::delete_ven))
+        .route("/api/vens/:id/tags", put(routes::vens::put_ven_tags))
         .route("/api/reports", get(routes::reports::get_reports))
+}
+
+fn api_routes() -> Router<AppCtx> {
+    Router::new()
+        .route("/api/health", get(routes::health::health))
+        .merge(vtn_object_routes())
         // The fleet's live state (phase 0 §7). Historical series arrive with
         // the telemetry store; this is what a dashboard opens with.
         .route("/api/fleet/power", get(routes::fleet::fleet_power))

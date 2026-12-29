@@ -410,11 +410,14 @@ pub async fn fleet_signals(
     // Every VEN the feed knows about, so a targeted VEN that has published
     // nothing still shows its bands rather than vanishing.
     let ven_names: Vec<String> = ctx.fleet.read().await.keys().cloned().collect();
+    // Each VEN's targets as the VTN holds them, so an event addressed to a tag reaches its VENs.
+    let ven_targets = crate::ven_targets::read(&ctx).await;
 
     let vens: Vec<_> = ven_names
         .iter()
         .map(|name| {
-            let bands = crate::fleet_signals::bands_for_ven(&events, &reader, name, q.from, to);
+            let targets = crate::ven_targets::targets_of(&ven_targets, name);
+            let bands = crate::fleet_signals::bands_for_ven(&events, &reader, &targets, q.from, to);
             json!({ "venName": name, "bands": bands })
         })
         .collect();

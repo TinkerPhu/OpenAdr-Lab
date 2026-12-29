@@ -348,6 +348,8 @@ An operator changes the price schedule the fleet is told about and wants to see 
 - The most common declaration is *one day of prices that repeats forever*: the intervals are sent once and `event.duration = "P9999Y"` repeats them. `P7D` repeats for a week; a duration shorter than the day drops the surplus intervals.
 - The editor writes the recurrence only through `event.duration`, never a private field.
 - Publishing creates a new event with a higher priority than the ones carrying the same signal; existing events are left unchanged.
+- **Copy an event** loads a stored tariff as a new draft named "Copy of …", moved to its current occurrence; the original stays as it is.
+- **Publish to** picks whom the event reaches, the same picker as on Steering (UC 16): the whole fleet (no targets), a tag, or VENs ticked one by one. The publish dialog names them, and says so when a copy goes to other VENs than its original.
 - Every published price declares its unit and currency (`payloadDescriptors`).
 - A repeating series repeats by elapsed time, so across a clock change it no longer follows local midnight; the page says so.
 - Whole-series edits are a table of operators: scale, shift (wrapping inside a repeating pattern), cap, add to a range of hours, and flat / two-tier / three-tier templates. The series can also be shaped on the chart: drag a band's value (snapped to the signal's step) or a row boundary (snapped to its interval grid). A drag on any repetition edits the one pattern, so all repetitions move.
@@ -473,10 +475,26 @@ above the plan change it causes. What already happened is on the Fleet page.
 - **The next 48 h:** one card stacks the tariff in force, the limits in force and the plan of the
   steered VENs against the target, on one time axis. The plan is drawn hour by hour over all 48 hours
   even before there is a target.
-- **VENs:** tick the VENs to steer (none ticked is every VEN). The objective control commands the
-  ticked group (Apply to n selected / Release n selected) under the fleet's rule: all or nothing, a
-  VEN that does not accept the objective refuses the command and is named, one that has not
-  declared its objectives is skipped and named.
+- **VENs:** whom the page steers is one choice, shown at the top: **Whole fleet** (the default), a
+  **tag**, or VENs ticked one by one. It is kept in the address (`?scope=`), so a reload or a shared
+  link keeps it. Tags are groups the operator names on the **Vens** page (a chip per tag, "add tag"
+  to add one); an event published to a tag reaches every VEN carrying it, including one tagged
+  later, because the VTN matches the tag itself. A VEN's name cannot be a tag. The objective
+  control commands the chosen VENs (Apply to n selected / Release n selected) under the fleet's rule:
+  all or nothing, a VEN that does not accept the objective refuses the command and is named, one
+  that has not declared its objectives is skipped and named. The target, the advisor and both
+  workbenches use the same choice: the workbenches publish to its targets (the tag itself, for a
+  tag). Tests: `VTN/ui/src/__tests__/steeringScope.test.ts`, `Steering.test.tsx`,
+  `tests/features/fleet_steering.feature` ("A tariff published to a tag …").
+
+  How the page is used, as stories:
+  1. *Steer the whole fleet* (the usual case): open the page; Whole fleet is chosen; set the
+     objective, shape the target, run the advisor or publish a tariff, and all of it reaches every VEN.
+  2. *Steer a group*: tag the VENs once on the Vens page (`feeder-east`), pick the tag's chip here;
+     everything on the page then reads and reaches those VENs only.
+  3. *Try a tariff on a few VENs*: tick them, copy the tariff in force in the tariff workbench, change
+     it and publish it: it reaches the ticked VENs, and the original keeps reaching the rest.
+  4. *Come back later*: the address keeps the choice, so a bookmark opens on the same group.
 - **Target curve:** while no target is saved, the editor opens on the plan of the steered VENs as an
   unsaved target, so there is a line to drag at once; it is stored only by Save, and Discard returns
   it to the current plan (a saved default would go stale as the fleet replans, and would read as a

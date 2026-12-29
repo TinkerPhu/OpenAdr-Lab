@@ -17983,3 +17983,36 @@ held an asset back is a far goal needing analysis first); tariffs scored by VEN-
 **Issues:** Python's default file encoding on this laptop is cp1252: an em dash written by an edit
 script broke `cargo` ("stream did not contain valid UTF-8"). Edit scripts now pass `encoding="utf-8"`
 or run with `python -X utf8`.
+
+## Steering: whole fleet, tags, and copying a tariff (070-steering-groups)
+
+**What:** the operator asked what the Steering page's "All" button is for, said most actions are for
+the whole fleet, asked for groups by tag, and asked to copy a tariff when making a new one. I wrote
+the page's user stories and checked each against the code (now in SYSTEM-USE-CASES.md UC 16):
+- the whole fleet worked, but "All" cleared the ticks, so it looked like nothing was chosen;
+- there were no groups;
+- the Steering workbenches ignored the picker: a new draft went to every VEN, a loaded event to its
+  old targets;
+- the editor already copied an event ("Start from event", then a new event on publish), but never said so;
+- the choice was lost on reload.
+
+**Built:**
+- **Tags are OpenADR 3.1 VEN targets.** The BL grants a VEN object extra targets, and the VTN already
+  matches events against them, so a tag needs no group store. `PUT /api/vens/:id/tags` writes them, and
+  the Vens page edits them.
+- **One rule for "does this event reach that VEN"** (`ven_targets.rs`). Three BFF places read an event's
+  targets as VEN names: the fleet signal bands, a signal's effect, and the workbench preview. The bands
+  and the effect now ask `ven_targets`. The preview reaches its own targets, so a targeted draft no
+  longer previews empty.
+- **The seed kept erasing tags:** `seed_vtn.py` rewrote every VEN's targets to its name alone; it now
+  keeps the tags.
+- **The UI has one scope value** (whole fleet, a tag, or ticked VENs), kept in the URL and shared by the
+  Steering and Tariff pages. The workbenches publish to it.
+- **Copying is now explicit:** "Copy an event" gives "Copy of …", and the publish dialog says when the
+  copy goes to other VENs than its original.
+
+**Tests:** BFF `ven_targets` and `routes/vens.rs` unit tests; UI `steeringScope.test.ts`, plus Steering,
+Tariff and Vens page tests; BDD "A tariff published to a tag reaches the VENs carrying the tag and no
+other" (the VTN as each VEN sees it, and the fleet signals).
+
+**Still open:** one stored target serves every scope. A target per tag would be its own change.

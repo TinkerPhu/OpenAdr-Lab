@@ -57,15 +57,13 @@ pub async fn payload_reader(business: &crate::vtn_client::VtnClient) -> PayloadR
     PayloadReader::from_program_rows(&programs)
 }
 
-/// Does this VEN match the object's target list?
-///
-/// An empty list means "every VEN" in OpenADR 3.1 — not "no VEN", which is the
-/// reading that silently hides every open program from every site.
-pub fn targets_ven(targets: &[String], ven_name: &str) -> bool {
-    targets.is_empty() || targets.iter().any(|t| t == ven_name)
+/// An event's targets as strings.
+pub fn event_targets(ev: &OadrEvent) -> Vec<String> {
+    ev.content.targets.iter().map(|t| t.to_string()).collect()
 }
 
-/// The bands that apply to one VEN inside `[from, to)`: of the events that target it, the winner
+/// The bands that apply to one VEN inside `[from, to)`: of the events that reach it (its targets
+/// as its VEN object carries them, `ven_targets::reaches`, so a tag counts), the winner
 /// of every overlap, per payload type, ranked the way the VEN ranks them
 /// (`lab_core::event_priority::resolve`, the one implementation). A band therefore never shows a
 /// value that an outranking event replaced for this VEN.
@@ -76,16 +74,13 @@ pub fn targets_ven(targets: &[String], ven_name: &str) -> bool {
 pub fn bands_for_ven(
     events: &[OadrEvent],
     reader: &PayloadReader,
-    ven_name: &str,
+    ven_targets: &[String],
     from: DateTime<Utc>,
     to: DateTime<Utc>,
 ) -> Vec<SignalBand> {
     let targeted: Vec<OadrEvent> = events
         .iter()
-        .filter(|ev| {
-            let targets: Vec<String> = ev.content.targets.iter().map(|t| t.to_string()).collect();
-            targets_ven(&targets, ven_name)
-        })
+        .filter(|ev| crate::ven_targets::reaches(&event_targets(ev), ven_targets))
         .cloned()
         .collect();
     let resolved = resolve(&targeted, reader, None);
@@ -155,7 +150,13 @@ mod tests {
         from: DateTime<Utc>,
         to: DateTime<Utc>,
     ) -> Vec<SignalBand> {
-        bands_for_ven(std::slice::from_ref(ev), reader, ven_name, from, to)
+        bands_for_ven(
+            std::slice::from_ref(ev),
+            reader,
+            &[ven_name.to_string()],
+            from,
+            to,
+        )
     }
 
     fn limit_event(targets: serde_json::Value) -> OadrEvent {
@@ -198,6 +199,27 @@ mod tests {
             t("2026-09-22T11:00:00Z"),
         );
         assert!(bands.is_empty());
+    }
+
+    #[test]
+    fn a_ven_carrying_the_events_tag_gets_the_band() {
+        let ev = limit_event(serde_json::json!(["feeder-east"]));
+        let in_group = bands_for_ven(
+            std::slice::from_ref(&ev),
+            &PayloadReader::default(),
+            &["ven-2".to_string(), "feeder-east".to_string()],
+            t("2026-09-22T08:00:00Z"),
+            t("2026-09-22T11:00:00Z"),
+        );
+        assert_eq!(in_group.len(), 1);
+        let outside = bands_of(
+            &ev,
+            &PayloadReader::default(),
+            "ven-1",
+            t("2026-09-22T08:00:00Z"),
+            t("2026-09-22T11:00:00Z"),
+        );
+        assert!(outside.is_empty());
     }
 
     /// An empty target list is "every VEN" in 3.1. Reading it as "no VEN"
@@ -342,7 +364,7 @@ mod tests {
         bands_for_ven(
             events,
             &PayloadReader::default(),
-            ven,
+            &[ven.to_string()],
             t("2026-09-22T07:00:00Z"),
             t("2026-09-22T10:00:00Z"),
         )

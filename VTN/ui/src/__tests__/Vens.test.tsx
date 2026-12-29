@@ -7,7 +7,7 @@ import { VensPage } from "../pages/Vens";
 
 const mockVens = [
   { id: "v1", venName: "ven-1", createdDateTime: "2026-01-01" },
-  { id: "v2", venName: "ven-2", createdDateTime: "2026-01-02" },
+  { id: "v2", venName: "ven-2", targets: ["ven-2", "feeder-east"], createdDateTime: "2026-01-02" },
   { id: "v3", venName: "ven-3", createdDateTime: "2026-01-03" },
 ];
 
@@ -17,6 +17,7 @@ const useVensMock = vi.fn(() => ({
 }));
 
 const deleteMock = vi.fn();
+const setTagsMock = vi.fn();
 
 const mockPrograms = [
   {
@@ -37,6 +38,7 @@ vi.mock("../api/hooks", () => ({
   useVens: () => useVensMock(),
   usePrograms: () => ({ data: mockPrograms, dataUpdatedAt: Date.now() }),
   useDeleteVen: () => ({ mutate: deleteMock, isPending: false }),
+  useSetVenTags: () => ({ mutate: setTagsMock, isError: false }),
 }));
 
 function renderVens() {
@@ -119,5 +121,18 @@ describe("VensPage", () => {
       "v1",
       expect.objectContaining({ onSuccess: expect.any(Function) }),
     );
+  });
+
+  it("shows a VEN's tags without its own name, and adds or removes one through the BFF", async () => {
+    setTagsMock.mockReset();
+    renderVens();
+    expect(screen.getByTestId("ven-tag-ven-2-feeder-east")).toHaveTextContent("feeder-east");
+    expect(screen.queryByTestId("ven-tag-ven-2-ven-2")).toBeNull();
+    const input = screen.getByTestId("ven-tag-input-ven-2");
+    await userEvent.type(input, " with-ev {Enter}");
+    expect(setTagsMock).toHaveBeenLastCalledWith({ id: "v2", tags: ["feeder-east", "with-ev"] });
+    const chip = screen.getByTestId("ven-tag-ven-2-feeder-east");
+    await userEvent.click(chip.querySelector("svg")!);
+    expect(setTagsMock).toHaveBeenLastCalledWith({ id: "v2", tags: [] });
   });
 });

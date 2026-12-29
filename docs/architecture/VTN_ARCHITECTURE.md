@@ -118,6 +118,25 @@ is what lets it read and delete reports across the fleet. A report carries `even
 object link — 3.1 removed `programID` — and `clientID`, which the VTN fills in from the token, so
 a report always identifies the VEN that submitted it.
 
+### VEN tags and the steering scope
+
+A **tag** is a target a VEN object carries besides the VEN's own name. OpenADR 3.1 lets the business
+logic grant a VEN targets, and the VTN sends a VEN every event that has no targets or shares one with
+it, so an event targeted at a tag reaches exactly the VENs carrying it, with no group store of the
+lab's own. `PUT /api/vens/:id/tags` (`routes/vens.rs`) rewrites the VEN object's targets as its name
+followed by the tags (`ven_targets::targets_for_tags`: no empty tag, no other VEN's name), keeping its
+client and attributes; `scripts/seed_vtn.py` keeps the tags when it reconciles a VEN.
+`VTN/bff/src/ven_targets.rs` is the BFF's one answer to "does this event reach that VEN"
+(`reaches`, `reached_vens`), read against each VEN's targets as the VTN holds them: the fleet signal
+bands and a signal's before and after both ask it, so a tag counts there as it does on the VTN.
+
+In the UI the choice of whom to steer is one value, the **scope** (`utils/steeringScope.ts`): the whole
+fleet, a tag, or a list of VENs. `utils/useSteeringScope.ts` keeps it in the URL and gives the parts of
+a page what they read: the chosen VEN names (objective, target, advisor) and the audience a published
+event gets (`scopeTargets`: none, the tag, or the names). The Steering and Tariff pages share it and
+`components/VenPicker.tsx`; tags are edited on the Vens page (`components/VenTagEditor.tsx`). Tests:
+`VTN/bff/src/ven_targets.rs`, `routes/vens.rs` (`mod tests`), `VTN/ui/src/__tests__/steeringScope.test.ts`.
+
 ### Signal workbench routes
 
 The VTN UI's signal workbench (`components/SignalWorkbench.tsx`, on the Tariff page `/tariff` and twice
@@ -203,7 +222,7 @@ objective that serves less is visible beside the energy it saves. Tests: `fleet_
 ### Steering
 
 The Steering page (`/steering`, `pages/Steering.tsx`) puts the levers side by side: a VEN picker, the
-objective control for the ticked group (`PUT /api/fleet/objective` with `vens`; `fleet_command::fleet_targets`
+objective control for the chosen VENs (`PUT /api/fleet/objective` with `vens`; `fleet_command::fleet_targets`
 applies the fleet's all-or-nothing rule to the listed VENs), the target curve, the advisor, and a tariff and
 a limits workbench. The BFF owns every number on it:
 

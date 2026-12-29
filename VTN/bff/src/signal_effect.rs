@@ -253,11 +253,12 @@ pub struct SignalEffect {
     pub freedom: Freedom,
 }
 
-/// The signal in the terms the effect reads: when it changed, whom it targets (empty = every
-/// VEN), its bounded intervals, and the import limit of each interval that carries one.
+/// The signal in the terms the effect reads: when it changed, the VENs it reaches
+/// (`ven_targets::reached_vens`, so a tag counts; empty = every VEN), its bounded intervals, and
+/// the import limit of each interval that carries one.
 pub struct Signal<'a> {
     pub since: DateTime<Utc>,
-    pub targets: &'a [String],
+    pub vens: &'a [String],
     pub intervals: &'a [(DateTime<Utc>, DateTime<Utc>)],
     pub limits: &'a [(DateTime<Utc>, DateTime<Utc>, f64)],
 }
@@ -289,10 +290,10 @@ pub fn effect(
     flex: &BTreeMap<String, Flexibility>,
     grid: &[(DateTime<Utc>, DateTime<Utc>)],
 ) -> SignalEffect {
-    let vens: Vec<String> = if signal.targets.is_empty() {
+    let vens: Vec<String> = if signal.vens.is_empty() {
         known.to_vec()
     } else {
-        signal.targets.to_vec()
+        signal.vens.to_vec()
     };
     let of = |plans: &'_ [StoredPlan], v: &str| plans.iter().find(|p| p.ven_name == v).cloned();
     let effects: Vec<VenEffect> = vens

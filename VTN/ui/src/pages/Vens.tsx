@@ -5,6 +5,7 @@ import type { Program, Ven } from "../api/types";
 import { useVens, useDeleteVen, usePrograms } from "../api/hooks";
 import { JsonDialog } from "@lab/ui/JsonDialog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { VenTagEditor } from "../components/VenTagEditor";
 import { targets } from "../api/targets";
 import { SearchField, matchesQuery } from "@lab/ui/SearchField";
 import { PageHeading } from "@lab/ui/PageHeading";
@@ -15,7 +16,7 @@ function enrolledProgramNames(ven: Ven, programs: Program[]): string[] {
   return programs
     // Open programs don't count as "enrolled" -- this column answers "who was
     // this VEN explicitly given?", not "what can it see?".
-    .filter((p) => targets(p, venName))
+    .filter((p) => targets(p, ven.targets ?? [venName]))
     .map(programLabel);
 }
 
@@ -91,6 +92,7 @@ export function VensPage() {
                     }
                   />
                 </ListItemButton>
+                <VenTagEditor ven={v} />
               </ListItem>
             );
           })}

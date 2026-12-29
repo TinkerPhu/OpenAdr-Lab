@@ -17,6 +17,7 @@ import {
   type SignalDraft,
 } from "../utils/signalDraft";
 import type { SignalRegistry } from "../utils/signalRegistry";
+import { audienceLabel as targetsLabel } from "../api/targets";
 
 export interface PublishDialogProps {
   open: boolean;
@@ -27,7 +28,14 @@ export interface PublishDialogProps {
   onClose: () => void;
   /** Called once the VTN has accepted the event, before `onClose`. */
   onPublished?: () => void;
+  /** Whom the draft's targets reach, in words (`useSteeringScope`); absent: the targets listed. */
+  audienceLabel?: string;
+  /** The event the draft was copied from, so a copy going elsewhere says so. */
+  copiedFrom?: { eventName: string | null; targets?: string[] | null };
 }
+
+const sameTargets = (a: string[], b: string[]) =>
+  a.length === b.length && [...a].sort().join("\n") === [...b].sort().join("\n");
 
 /**
  * Says what publishing will do before it does it: who it reaches, the priority it takes
@@ -41,6 +49,8 @@ export function PublishDialog({
   replacedPriorities,
   onClose,
   onPublished,
+  audienceLabel,
+  copiedFrom,
 }: PublishDialogProps) {
   const create = useCreateEvent();
   const valid = validateDraft(draft, registry).length === 0;
@@ -78,8 +88,15 @@ export function PublishDialog({
           </Typography>
           <Typography data-testid="publish-targets">
             Reaches:{" "}
-            {draft.targets.length === 0 ? "all VENs (no targets)" : draft.targets.join(", ")}
+            {audienceLabel ?? (draft.targets.length === 0 ? "all VENs (no targets)" : draft.targets.join(", "))}
           </Typography>
+          {copiedFrom && !sameTargets(copiedFrom.targets ?? [], draft.targets) && (
+            <Alert severity="info" data-testid="publish-copy-audience-note">
+              The copied event &ldquo;{copiedFrom.eventName}&rdquo; reaches{" "}
+              {targetsLabel({ targets: copiedFrom.targets })}; this one reaches whom you chose
+              above, and the original stays as it is.
+            </Alert>
+          )}
           <Typography data-testid="publish-priority">
             Priority {priority}
             {" "}(a lower number wins; this beats {replacedPriorities.length} existing event

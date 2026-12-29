@@ -279,6 +279,15 @@ export function useVens() {
   });
 }
 
+export function useSetVenTags() {
+  const { api } = useBffContext();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, tags }: { id: string; tags: string[] }) => api.setVenTags(id, tags),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["vens"] }),
+  });
+}
+
 export function useDeleteVen() {
   const { api } = useBffContext();
   const qc = useQueryClient();

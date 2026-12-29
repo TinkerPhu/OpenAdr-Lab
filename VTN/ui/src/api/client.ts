@@ -216,6 +216,15 @@ export class BffApi {
     return r.json();
   }
 
+  /** Replace a VEN's tags, the groups it is steered in (`PUT /api/vens/:id/tags`). */
+  async setVenTags(id: string, tags: string[]): Promise<void> {
+    const r = await this.jsonReq("PUT", `/api/vens/${encodeURIComponent(id)}/tags`, { tags });
+    if (!r.ok) {
+      const body = await r.json().catch(() => ({}));
+      throw new Error(body.error ?? `setVenTags ${r.status}`);
+    }
+  }
+
   async deleteVen(id: string): Promise<void> {
     const r = await this.jsonReq("DELETE", `/api/vens/${id}`);
     if (!r.ok) throw new Error(`deleteVen ${r.status}`);

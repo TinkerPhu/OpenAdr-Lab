@@ -155,7 +155,7 @@ fn effect_sums_the_fleet_over_the_vens_both_plans_cover_and_targets_every_ven_wh
     let intervals = [(t(0), t(4))];
     let signal = Signal {
         since: t(0),
-        targets: &[],
+        vens: &[],
         intervals: &intervals,
         limits: &[],
     };

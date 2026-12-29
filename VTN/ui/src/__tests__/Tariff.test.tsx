@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { MemoryRouter } from "react-router-dom";
 import { TariffPage } from "../pages/Tariff";
 import { SignalWorkbench } from "../components/SignalWorkbench";
 import { LIMIT_KIND } from "../utils/signalKinds";
@@ -89,7 +90,16 @@ vi.mock("../api/hooks", () => ({
   useAssumedTariffs: () => ({ data: undefined }),
   useFleetSignals: () => ({ data: { from: "", to: "", vens: [], rejectedEvents: 0 } }),
   useFleetHistory: () => ({ data: undefined }),
-  useFleetPower: () => ({ data: undefined }),
+  useFleetPower: () => ({
+    data: { vens: ["ven-1", "ven-2", "ven-3"].map((venName) => ({ venName })), fleet: { contributingVens: 3 } },
+  }),
+  useVens: () => ({
+    data: [
+      { id: "a", venName: "ven-1", targets: ["ven-1"], createdDateTime: null },
+      { id: "b", venName: "ven-2", targets: ["ven-2", "feeder-east"], createdDateTime: null },
+      { id: "c", venName: "ven-3", targets: ["ven-3", "feeder-east"], createdDateTime: null },
+    ],
+  }),
   useCreateEvent: () => ({ mutate: createMock, isPending: false, isError: false }),
 }));
 
@@ -104,6 +114,15 @@ vi.mock("../components/FleetSignalChart", () => ({
 vi.mock("../components/FleetPowerChart", () => ({
   FleetPowerChart: () => <div data-testid="power-chart-stub" />,
 }));
+
+/** The Tariff page as the app mounts it, under the router that holds its `?scope=`. */
+function renderTariff() {
+  return render(
+    <MemoryRouter>
+      <TariffPage />
+    </MemoryRouter>,
+  );
+}
 
 function chooseSeed() {
   loadMock.mockImplementation((_event, opts) => opts.onSuccess(PATTERN));
@@ -120,7 +139,7 @@ describe("TariffPage", () => {
   });
 
   it("offers only events whose signals the editor can edit", () => {
-    render(<TariffPage />);
+    renderTariff();
     const options = Array.from(
       screen.getByTestId("tariff-event-select").querySelectorAll("option"),
     ).map((o) => o.textContent);
@@ -129,7 +148,7 @@ describe("TariffPage", () => {
   });
 
   it("loads the seeded tariff as 24 rows that repeat forever", async () => {
-    render(<TariffPage />);
+    renderTariff();
     chooseSeed();
     await waitFor(() => expect(screen.getAllByTestId(/^cell-PRICE-/)).toHaveLength(24));
     expect(screen.getByTestId("recurrence-kind")).toHaveValue("forever");
@@ -137,7 +156,7 @@ describe("TariffPage", () => {
   });
 
   it("draws the previewed draft beside the live tariff, and looks ahead", async () => {
-    render(<TariffPage />);
+    renderTariff();
     chooseSeed();
     // The preview is debounced, so the draft's bands arrive a moment after the chart first renders.
     await waitFor(() => {
@@ -151,7 +170,7 @@ describe("TariffPage", () => {
   });
 
   it("asks for a preview only while the draft is publishable", async () => {
-    render(<TariffPage />);
+    renderTariff();
     chooseSeed();
     await waitFor(() => expect(screen.getAllByTestId(/^cell-PRICE-/)).toHaveLength(24));
     await waitFor(() => expect(previewArgs[previewArgs.length - 1]).not.toBeNull());
@@ -162,7 +181,7 @@ describe("TariffPage", () => {
   });
 
   it("shapes the whole series with an operator and keeps it a repeating tariff", async () => {
-    render(<TariffPage />);
+    renderTariff();
     chooseSeed();
     await waitFor(() => expect(screen.getAllByTestId(/^cell-PRICE-/)).toHaveLength(24));
     fireEvent.change(screen.getByTestId("op-param-factor"), { target: { value: "2" } });
@@ -174,7 +193,7 @@ describe("TariffPage", () => {
   });
 
   it("offers no before/after comparison when the tariff was not published recently", async () => {
-    render(<TariffPage />);
+    renderTariff();
     chooseSeed(); // the seeded event is weeks old
     await waitFor(() => expect(screen.getAllByTestId(/^cell-PRICE-/)).toHaveLength(24));
     expect(screen.queryByTestId("tariff-comparison-card")).toBeNull();
@@ -187,7 +206,7 @@ describe("TariffPage", () => {
       OTHER_EVENT,
       { ...SEED_EVENT, id: "ev-new", eventName: "tou-edited", createdDateTime: publishedAt, targets: ["ven-1"] },
     ];
-    render(<TariffPage />);
+    renderTariff();
     chooseSeed();
     const stub = await screen.findByTestId("plan-comparison-stub");
     expect(stub).toHaveAttribute("data-published-at", publishedAt);
@@ -201,14 +220,14 @@ describe("TariffPage", () => {
       SEED_EVENT,
       { ...OTHER_EVENT, id: "ev-cap-new", createdDateTime: new Date(Date.now() - 60_000).toISOString() },
     ];
-    render(<TariffPage />);
+    renderTariff();
     chooseSeed();
     await waitFor(() => expect(screen.getAllByTestId(/^cell-PRICE-/)).toHaveLength(24));
     expect(screen.queryByTestId("tariff-comparison-card")).toBeNull();
   });
 
   it("discards edits back to the loaded series", async () => {
-    render(<TariffPage />);
+    renderTariff();
     chooseSeed();
     await waitFor(() => expect(screen.getAllByTestId(/^cell-PRICE-/)).toHaveLength(24));
     fireEvent.change(screen.getByTestId("cell-PRICE-3"), { target: { value: "0.4" } });
@@ -220,7 +239,7 @@ describe("TariffPage", () => {
   });
 
   it("publishes the edited draft and says when", async () => {
-    render(<TariffPage />);
+    renderTariff();
     chooseSeed();
     await waitFor(() => expect(screen.getAllByTestId(/^cell-PRICE-/)).toHaveLength(24));
     fireEvent.change(screen.getByTestId("cell-PRICE-17"), { target: { value: "0.45" } });
@@ -231,6 +250,23 @@ describe("TariffPage", () => {
     expect(input.intervals[17].payloads[0].values).toEqual([0.45]);
     opts.onSuccess();
     expect(await screen.findByTestId("tariff-published-note")).toHaveTextContent("Published at");
+  });
+
+  it("copies an event as a new one and publishes the copy to the tag chosen above", async () => {
+    renderTariff();
+    expect(screen.getByTestId("ven-picker-summary")).toHaveTextContent("Whole fleet: all 3 VENs");
+    fireEvent.click(screen.getByTestId("ven-picker-tag-feeder-east"));
+    expect(screen.getByTestId("ven-picker-summary")).toHaveTextContent("Tag feeder-east: 2 VENs");
+    chooseSeed();
+    await waitFor(() => expect(screen.getAllByTestId(/^cell-PRICE-/)).toHaveLength(24));
+    expect(screen.getByTestId("tariff-event-name")).toHaveValue("Copy of tou-pricing-day-ahead");
+    fireEvent.click(screen.getByTestId("tariff-publish-btn"));
+    expect(await screen.findByTestId("publish-targets")).toHaveTextContent("Tag feeder-east: 2 VENs");
+    expect(screen.getByTestId("publish-copy-audience-note")).toHaveTextContent("Open — all VENs");
+    fireEvent.click(screen.getByTestId("publish-confirm"));
+    const [input] = createMock.mock.calls[0];
+    expect(input.targets).toEqual(["feeder-east"]);
+    expect(input.eventName).toBe("Copy of tou-pricing-day-ahead");
   });
 });
 
