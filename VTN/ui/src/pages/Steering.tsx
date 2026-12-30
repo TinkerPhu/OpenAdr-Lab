@@ -8,6 +8,7 @@ import { AdvisorRunLog } from "../components/AdvisorRunLog";
 import { COCKPIT_WINDOW, fleetChartWindow } from "../components/fleetChartWindow";
 import { FleetSignalChart } from "../components/FleetSignalChart";
 import { ObjectiveControl } from "../components/ObjectiveControl";
+import { SignalEffectPicker } from "../components/SignalEffectCard";
 import { SignalWorkbench } from "../components/SignalWorkbench";
 import { TargetEditor } from "../components/TargetEditor";
 import { VenPicker } from "../components/VenPicker";
@@ -117,6 +118,15 @@ export function SteeringPage() {
           each round publishes, waits until the steered VENs have replanned, and measures again.
         </Typography>
         <AdvisorPanel vens={selected} nowMs={nowMs} />
+      </Paper>
+
+      <Paper sx={{ p: 2 }} data-testid="steering-effect-card">
+        <Typography variant="h6">A signal's effect</Typography>
+        <Typography variant="caption" color="text.secondary">
+          Pick any event on the VTN: what each targeted VEN planned just before it was created, against
+          its plan now, per hour and asset.
+        </Typography>
+        <SignalEffectPicker nowMs={nowMs} />
       </Paper>
 
       <Paper sx={{ p: 2 }} data-testid="steering-run-log-card">

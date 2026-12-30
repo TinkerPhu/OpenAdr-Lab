@@ -27,8 +27,7 @@
   VENs against the plan they would make without the signal.
 - **Who designs the signal:** both modes. The cockpit proposes and the operator decides, and a fully
   automatic mode searches on its own.
-- **Next step:** a signal's before and after on the cockpit (decided 2026-12-28, replacing step 5
-  as the next one).
+- **Next step:** the proposer (step 6); a signal's before and after is built (UC 16).
 - **Before/after details (operator, 2026-12-28, as recommended):** "before" is the plan each VEN
   published last before it saw the signal; "why" is the kW and kWh each asset moved, per VEN and hour;
   a tariff is scored by the VEN-hours it touches (hours × VENs), extra cost breaking ties.
@@ -43,9 +42,6 @@
 - What-if planning (a VEN previews a plan without adopting it) comes later; publish-and-watch first.
 
 ## Order of work
-5. **A signal's before and after: the rest.** Built: the effect of the signal just published from the
-   workbench (UC 16 "A signal's effect"). Open: pick any earlier event to see its effect, and draw the
-   per-VEN hours (the route already returns them) as a chart.
 6. **Proposer.** For the goal "fleet total below X", the cockpit proposes the gentlest tariff or
    envelope by the freedom score; the operator edits, publishes and compares.
 7. **Advisor control** (the automatic mode). Account for load moving into neighbouring hours (a response matrix or a

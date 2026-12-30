@@ -18050,3 +18050,17 @@ rollup-plus-raw query computed its cut inside the query, so the planner could no
 index for the raw tail and scanned all 2.3 million raw rows. The rollup table also had no index on
 `bucket`. `power_series` now reads the cut first and binds it as a value (raw tail: 39 ms), and
 `fleet_telemetry_1m_bucket_idx` serves the rollup's time range.
+
+## A signal's effect for any event, with per-VEN hours (071-signal-effect-any-event)
+
+**What:** cockpit step 5, the rest. The Steering page gets "A signal's effect": pick any event on the
+VTN (newest first) and see its before/after card. The card now also draws the per-VEN hours the
+effect route already returned, one VEN at a time (click a row).
+
+**Reused:** the workbench's before/after card is now `SignalEffectCard`, used by both the workbench
+(the signal it last published) and the picker. The per-VEN chart is `FleetPlanChart`: one VEN's hours
+are mapped to the two plans it draws (`venEffectPlans`), not drawn by a second chart.
+
+**Tests:** UI `SignalEffectCard.test.tsx` and `SignalEffectTable.test.tsx`. No new BDD: the BFF route is
+unchanged and already has its scenario in `fleet_steering.feature`; what changed is which event the UI
+asks it about.

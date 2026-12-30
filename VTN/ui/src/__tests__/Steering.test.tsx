@@ -62,6 +62,9 @@ vi.mock("../components/SignalWorkbench", () => ({
     return <div data-testid={`${p.idPrefix}-stub`} />;
   },
 }));
+vi.mock("../components/SignalEffectCard", () => ({
+  SignalEffectPicker: () => <div data-testid="effect-picker-stub" />,
+}));
 vi.mock("../components/FleetSignalChart", () => ({
   FleetSignalChart: (p: { kind: { id: string }; windowMinutes: number; aheadMinutes: number; tickMinutes: number }) => {
     seen.signalChart.push([p.kind.id, p.windowMinutes, p.aheadMinutes, p.tickMinutes]);

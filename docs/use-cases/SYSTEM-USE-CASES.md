@@ -562,7 +562,13 @@ above the plan change it causes. What already happened is on the Fleet page.
   tariffs each plan was made with. Above the rows, the freedom the signal took: for limits the
   reachable import they cut away (kWh), the VEN-hours it touched (hours × targeted VENs), and the
   extra cost. "Before" is the plan each VEN had stored just before the signal, so a replan the VEN
-  would have made anyway counts too; freezing the forecasts keeps that small.
+  would have made anyway counts too; freezing the forecasts keeps that small. Below the rows, a
+  chart draws one VEN's plan per hour after the signal, with the plan before it faint: the first
+  VEN with compared hours, or the row the operator clicks.
+- **The effect of any earlier event:** the Steering page's "A signal's effect" card lists every
+  event on the VTN, newest first. Choosing one shows the same before/after card for it, measured
+  from the event's creation. Tests: `VTN/ui/src/__tests__/SignalEffectCard.test.tsx`,
+  `SignalEffectTable.test.tsx`; the effect route's BDD in `tests/features/fleet_steering.feature`.
 - **Run log:** every kept run, newest first: when it started, its VENs, what it steered with, its
   state, rounds, the mean gap before and after, the last round's unserved energy, frozen or live, and
   a CSV with one row per round and hour (round 0 is the gap before the first round): published and

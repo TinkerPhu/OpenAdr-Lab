@@ -18,8 +18,7 @@ import { fleetChartWindow, type ChartWindow } from "./fleetChartWindow";
 import { FleetPowerChart } from "./FleetPowerChart";
 import { FleetSignalChart } from "./FleetSignalChart";
 import { OperatorToolbar } from "./OperatorToolbar";
-import { PlanComparison } from "./PlanComparison";
-import { SignalEffectTable } from "./SignalEffectTable";
+import { SignalEffectCard } from "./SignalEffectCard";
 import { PublishDialog } from "./PublishDialog";
 import { RecurrenceControl } from "./RecurrenceControl";
 import { TariffGrid } from "./TariffGrid";
@@ -330,21 +329,12 @@ export function SignalWorkbench({
             )}
           </Paper>
 
-          {lastPublished?.createdDateTime && (
-            <Paper sx={{ p: 2 }} data-testid={`${idPrefix}-comparison-card`}>
-              <Typography variant="h6" gutterBottom>
-                What the fleet planned: before and after “{lastPublished.eventName}”
-              </Typography>
-              <PlanComparison
-                changedAt={lastPublished.createdDateTime}
-                eventId={lastPublished.id}
-                targets={lastPublished.targets ?? []}
-                nowMs={nowMs}
-              />
-              {lastPublished.id && (
-                <SignalEffectTable eventId={lastPublished.id} since={lastPublished.createdDateTime} />
-              )}
-            </Paper>
+          {lastPublished?.createdDateTime && lastPublished.id && (
+            <SignalEffectCard
+              event={{ ...lastPublished, id: lastPublished.id, createdDateTime: lastPublished.createdDateTime }}
+              nowMs={nowMs}
+              testId={`${idPrefix}-comparison-card`}
+            />
           )}
 
           <Paper sx={{ p: 2 }}>
