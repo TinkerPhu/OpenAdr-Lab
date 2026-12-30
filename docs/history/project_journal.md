@@ -18016,3 +18016,31 @@ Tariff and Vens page tests; BDD "A tariff published to a tag reaches the VENs ca
 other" (the VTN as each VEN sees it, and the fleet signals).
 
 **Still open:** one stored target serves every scope. A target per tag would be its own change.
+
+## Faster VTN database, and "loading" instead of "no tariff" (fix/recorder-db-speed)
+
+**What:** the operator found the Steering tariffs slow to appear and saw "No tariff was announced…"
+while they loaded. Measured on Node1's VTN Postgres (`lab_recorder` schema):
+- `reports_received` had grown to 8.7 GB, about 3.5 million rows, never pruned. One report had 115,100
+  versions.
+- Every 30-second poll looked up each report's newest version with `ORDER BY
+  modification_date_time::timestamptz`. The cast cannot use the primary key, so each lookup sorted all
+  versions of that report: 6–19 s each, slowing every other query.
+- The 24 h power history read 654,000 raw rows (10.6 s); the 1-minute rollup answers in 0.9 s.
+
+**Built:**
+- One indexed lookup per poll for all reports (`recorder::latest_versions`). A version already stored
+  is skipped, not re-inserted.
+- 30-day retention of received reports (operator decision 2026-12-30), in bounded batches inside the
+  recorder, every 30th poll (15 minutes).
+- Power history from the rollup for steps of a minute or more, with the raw minutes after the newest
+  bucket.
+- The tariff and limit charts say "Reading the tariffs announced to the fleet and planned by the VENs…"
+  until the first answer arrives (`loadingSignalMessage`).
+
+**Not a regression:** no tariff event is in force on the VTN. The newest PRICE event dates from
+2026-09-23, so the charts show only the dotted "what the VENs plan with" line.
+
+**Tests:** `fleet_history` unit test for `series_source`. The SQL round trip (`steering_sql_tests.rs`)
+now also covers `latest_versions`, `run_retention` and the rollup-plus-raw read. UI chart tests cover the
+loading message.

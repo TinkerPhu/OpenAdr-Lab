@@ -55,6 +55,7 @@ export function SteeringPage() {
       kind={kind}
       signals={signals.data}
       assumed={assumedTariffs.data}
+      loading={signals.isLoading || assumedTariffs.isLoading}
       windowMinutes={COCKPIT_WINDOW.backMinutes}
       aheadMinutes={COCKPIT_WINDOW.aheadMinutes}
       tickMinutes={COCKPIT_WINDOW.tickMinutes}

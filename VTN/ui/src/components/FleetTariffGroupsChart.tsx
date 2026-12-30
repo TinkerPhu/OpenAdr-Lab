@@ -9,6 +9,7 @@ import { venColor } from "../utils/venColor";
 import { fleetChartWindow } from "./fleetChartWindow";
 import {
   ASSUMED_LINE_STYLE,
+  loadingSignalMessage,
   noSignalMessage,
   SignalLinesChart,
   TARIFF_AXIS_ID,
@@ -42,8 +43,11 @@ export function FleetTariffGroupsChart({
   nowMs,
   aheadMinutes = 0,
   assumed,
+  loading = false,
 }: {
   signals?: FleetSignals;
+  /** True while the first answer is still on the way: the chart says so instead of "none". */
+  loading?: boolean;
   /** What the VENs plan with (`useAssumedTariffs`), drawn dotted beside the announced tariffs. */
   assumed?: FleetSignals;
   /** Minutes before now the chart starts. */
@@ -78,8 +82,8 @@ export function FleetTariffGroupsChart({
   if (importRows.length === 0 && exportRows.length === 0) {
     return (
       <EmptyState
-        message={noSignalMessage("tariff", windowMinutes, aheadMinutes)}
-        testId="fleet-tariff-empty"
+        message={loading ? loadingSignalMessage("tariff") : noSignalMessage("tariff", windowMinutes, aheadMinutes)}
+        testId={loading ? "fleet-tariff-loading" : "fleet-tariff-empty"}
         height={TARIFF_CHART_HEIGHT}
       />
     );

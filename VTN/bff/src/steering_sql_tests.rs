@@ -1,5 +1,6 @@
 //! The steering tables against a real Postgres: the versioned target, the runs and the restart
-//! rule, the plan-accuracy refresh, and the "seen since" query.
+//! rule, the plan-accuracy refresh, and the "seen since" query; and the recorder's report lookup
+//! and retention and the power history's rollup-plus-raw read, which keep those pages fast.
 //!
 //! Ignored by default (the BFF's unit tests have no database). Run against a throwaway database
 //! named `steering_test`, which the test empties first and refuses to touch under any other name:
@@ -34,6 +35,7 @@ async fn throwaway() -> PgPool {
         .await
         .unwrap();
     crate::fleet_store::init_schema(&pool).await.unwrap();
+    crate::recorder::init_schema(&pool).await.unwrap();
     pool
 }
 
@@ -190,6 +192,81 @@ async fn seen_since_takes_each_ven_s_first_arrival_after_the_change(pool: &PgPoo
     assert_eq!(seen.get("ven-5"), Some(&(h(0) + Duration::minutes(3))));
 }
 
+async fn store_report(
+    pool: &PgPool,
+    id: &str,
+    modified: &str,
+    received: DateTime<Utc>,
+    end_h: i64,
+) {
+    sqlx::query(
+        "INSERT INTO lab_recorder.reports_received
+            (report_id, modification_date_time, received_at, payload_json, max_interval_end)
+         VALUES ($1, $2, $3, '{}', $4)",
+    )
+    .bind(id)
+    .bind(modified)
+    .bind(received)
+    .bind(h(end_h))
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+async fn latest_versions_reads_each_report_s_newest_and_retention_drops_the_old(pool: &PgPool) {
+    store_report(pool, "rep-a", "v1", h(0), 1).await;
+    store_report(pool, "rep-a", "v2", h(1), 2).await;
+    store_report(pool, "rep-b", "v1", h(0) - Duration::days(40), 5).await;
+    let ids = ["rep-a", "rep-b", "rep-never"].map(String::from);
+    let latest = crate::recorder::latest_versions(pool, &ids).await.unwrap();
+    assert_eq!(latest.get("rep-a"), Some(&("v2".to_string(), Some(h(2)))));
+    assert_eq!(latest.get("rep-b"), Some(&("v1".to_string(), Some(h(5)))));
+    assert!(!latest.contains_key("rep-never"));
+
+    assert_eq!(crate::recorder::run_retention(pool, h(2)).await.unwrap(), 1);
+    let latest = crate::recorder::latest_versions(pool, &ids).await.unwrap();
+    assert!(!latest.contains_key("rep-b"));
+    assert_eq!(latest.len(), 1);
+}
+
+async fn power_series_reads_the_rollup_and_the_raw_minutes_after_it(pool: &PgPool) {
+    // Rolled up to 00:02 (that bucket incomplete); raw samples go on to 00:03.
+    for (minute, kw) in [(0, 1.0), (1, 2.0), (2, 99.0)] {
+        sqlx::query(
+            "INSERT INTO lab_recorder.fleet_telemetry_1m (ven_name, bucket, net_power_kw_mean, samples)
+             VALUES ('ven-1', $1, $2, 12)",
+        )
+        .bind(h(10) + Duration::minutes(minute))
+        .bind(kw)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+    for (minute, kw) in [(2, 3.0), (3, 4.0)] {
+        sqlx::query(
+            "INSERT INTO lab_recorder.fleet_telemetry (ven_name, ts, received_at, net_power_kw, payload_json)
+             VALUES ('ven-1', $1, $1, $2, '{}')",
+        )
+        .bind(h(10) + Duration::minutes(minute))
+        .bind(kw)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+    let (source, series) = crate::fleet_history::power_series(
+        pool,
+        h(10),
+        h(10) + Duration::minutes(4),
+        Duration::minutes(1),
+        h(10) + Duration::minutes(4),
+    )
+    .await
+    .unwrap();
+    assert_eq!(source, "rollup");
+    let values: Vec<f64> = series[0].1.samples.iter().map(|(_, v)| *v).collect();
+    assert_eq!(values, vec![1.0, 2.0, 3.0, 4.0]);
+}
+
 #[tokio::test]
 #[ignore = "needs STEERING_TEST_DATABASE_URL: a throwaway Postgres database named steering_test"]
 async fn steering_sql_round_trips() {
@@ -198,4 +275,6 @@ async fn steering_sql_round_trips() {
     runs_are_kept_and_a_waiting_one_is_interrupted_on_restart(&pool).await;
     accuracy_compares_each_lead_s_plan_with_the_hour_measured(&pool).await;
     seen_since_takes_each_ven_s_first_arrival_after_the_change(&pool).await;
+    latest_versions_reads_each_report_s_newest_and_retention_drops_the_old(&pool).await;
+    power_series_reads_the_rollup_and_the_raw_minutes_after_it(&pool).await;
 }

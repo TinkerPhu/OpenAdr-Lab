@@ -208,6 +208,12 @@ describe("FleetSignalChart", () => {
     expect(screen.getByTestId("fleet-limit-empty")).toBeInTheDocument();
   });
 
+  it("says it is reading the signals while the first answer is on the way, not that none is announced", () => {
+    render(<FleetSignalChart loading windowMinutes={120} aheadMinutes={2880} tickMinutes={10} nowMs={NOW} />);
+    expect(screen.queryByTestId("fleet-tariff-empty")).not.toBeInTheDocument();
+    expect(screen.getByTestId("fleet-tariff-loading")).toHaveTextContent("Reading the tariffs announced to the fleet");
+  });
+
   it("hands an overlay to the chart as an extra element, and none when not given one", () => {
     render(
       <FleetSignalChart signals={fleet(20)} windowMinutes={120} tickMinutes={10} nowMs={NOW} />,

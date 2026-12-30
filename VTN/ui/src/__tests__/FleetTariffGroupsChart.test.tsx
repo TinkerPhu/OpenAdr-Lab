@@ -120,6 +120,12 @@ describe("FleetTariffGroupsChart", () => {
     expect(imports.tMax).toBe(NOW + 90 * 60_000);
   });
 
+  it("says it is reading the tariffs while the first answer is on the way, not that none is announced", () => {
+    render(<FleetTariffGroupsChart loading windowMinutes={0} aheadMinutes={2880} tickMinutes={360} nowMs={NOW} />);
+    expect(screen.queryByTestId("fleet-tariff-empty")).toBeNull();
+    expect(screen.getByTestId("fleet-tariff-loading")).toHaveTextContent("Reading the tariffs announced to the fleet");
+  });
+
   it("says no tariff is announced ahead, not that none was in the past", () => {
     render(<FleetTariffGroupsChart windowMinutes={0} aheadMinutes={2880} tickMinutes={360} nowMs={NOW} />);
     expect(screen.getByTestId("fleet-tariff-empty")).toHaveTextContent(

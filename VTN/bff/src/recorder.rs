@@ -7,6 +7,7 @@
 //! BFF's single paginated-fetch path (shared with the list routes, R-84).
 //! Dedup on `(id, modificationDateTime)` so re-polls don't duplicate rows —
 //! enforced via a composite primary key + `ON CONFLICT DO NOTHING`.
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,6 +20,20 @@ use tokio::sync::RwLock;
 use tracing::{info, warn};
 
 use crate::vtn_client::VtnClient;
+
+/// How long a received report stays in `reports_received` (operator decision 2026-12-30). A VEN
+/// re-PUTs a growing report, so every poll can add a version: unpruned, the table had grown to
+/// 8.7 GB and every report lookup slowed the whole database.
+pub const REPORT_RETENTION_DAYS: i64 = 30;
+
+/// Rows one retention statement deletes, and how many statements one pass runs: a pass removes
+/// at most their product, so the first pass over a large backlog stays a bounded load on the
+/// database and the backlog drains over several passes.
+const REPORT_PRUNE_BATCH: i64 = 2000;
+const REPORT_PRUNE_BATCHES_PER_PASS: usize = 100;
+
+/// Polls between two retention passes: at the default 30 s poll, one pass every 15 minutes.
+const POLLS_PER_RETENTION_PASS: u64 = 30;
 
 /// Observable recorder health (2026-08-10 incident fix) — before this, a
 /// single failed startup DB connection permanently disabled the recorder for
@@ -87,6 +102,22 @@ pub async fn init_schema(pool: &PgPool) -> Result<()> {
     sqlx::query(
         "ALTER TABLE lab_recorder.reports_received
          ADD COLUMN IF NOT EXISTS max_interval_end TIMESTAMPTZ",
+    )
+    .execute(pool)
+    .await?;
+    // The newest version of each report, read once per poll for every report (`latest_versions`),
+    // and the age cut of the retention pass. Without them each lookup sorted every stored
+    // version of its report.
+    sqlx::query(
+        "CREATE INDEX IF NOT EXISTS reports_received_latest_idx
+         ON lab_recorder.reports_received (report_id, received_at DESC)
+         INCLUDE (modification_date_time, max_interval_end)",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "CREATE INDEX IF NOT EXISTS reports_received_received_at_idx
+         ON lab_recorder.reports_received (received_at)",
     )
     .execute(pool)
     .await?;
@@ -252,29 +283,84 @@ fn report_submission_lag_s(
     }
 }
 
+/// The newest stored version of each of these reports: its `modificationDateTime` and the
+/// `max_interval_end` it recorded. One indexed query per poll for all reports; a report never
+/// stored is absent.
+pub(crate) async fn latest_versions(
+    pool: &PgPool,
+    report_ids: &[String],
+) -> Result<HashMap<String, (String, Option<DateTime<Utc>>)>> {
+    let rows: Vec<(String, String, Option<DateTime<Utc>>)> = sqlx::query_as(
+        "SELECT r.id, l.modification_date_time, l.max_interval_end
+         FROM unnest($1::text[]) AS r(id)
+         CROSS JOIN LATERAL (
+             SELECT modification_date_time, max_interval_end
+             FROM lab_recorder.reports_received
+             WHERE report_id = r.id
+             ORDER BY received_at DESC
+             LIMIT 1
+         ) l",
+    )
+    .bind(report_ids)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, modified, max_end)| (id, (modified, max_end)))
+        .collect())
+}
+
+/// Delete received reports older than `REPORT_RETENTION_DAYS` before `now`, in bounded batches
+/// (see `REPORT_PRUNE_BATCH`). Returns the rows deleted.
+pub async fn run_retention(pool: &PgPool, now: DateTime<Utc>) -> Result<u64> {
+    let cut = now - chrono::Duration::days(REPORT_RETENTION_DAYS);
+    let mut deleted = 0;
+    for _ in 0..REPORT_PRUNE_BATCHES_PER_PASS {
+        let n = sqlx::query(
+            "DELETE FROM lab_recorder.reports_received WHERE ctid IN (
+                 SELECT ctid FROM lab_recorder.reports_received
+                 WHERE received_at < $1 LIMIT $2)",
+        )
+        .bind(cut)
+        .bind(REPORT_PRUNE_BATCH)
+        .execute(pool)
+        .await?
+        .rows_affected();
+        deleted += n;
+        if n < REPORT_PRUNE_BATCH as u64 {
+            break;
+        }
+    }
+    if deleted > 0 {
+        info!(reports_deleted = deleted, "received reports retention pass");
+    }
+    Ok(deleted)
+}
+
 async fn record_reports(pool: &PgPool, client: &VtnClient) -> Result<u64> {
     let reports = client.get_all_pages("/reports", None).await?;
+    let ids: Vec<String> = reports
+        .iter()
+        .filter_map(dedup_key)
+        .map(|(id, _)| id)
+        .collect();
+    let latest = latest_versions(pool, &ids).await?;
     let mut n = 0;
     for r in &reports {
         let Some((id, modified)) = dedup_key(r) else {
             continue;
         };
+        // GB-36: the prior snapshot's max_interval_end for this report_id, so
+        // lag is computed only over intervals appended since then, not the
+        // whole (ever-growing) intervals array. A version already stored is
+        // not written again.
+        let prior = latest.get(&id);
+        if prior.is_some_and(|(m, _)| *m == modified) {
+            continue;
+        }
+        let prior_max_end = prior.and_then(|(_, end)| *end);
         let ven_name = r.get("clientName").and_then(|v| v.as_str());
         let report_type = r.get("reportName").and_then(|v| v.as_str());
-
-        // GB-36: fetch the prior snapshot's max_interval_end for this
-        // report_id so lag is computed only over intervals appended since
-        // then, not the whole (ever-growing) intervals array.
-        let prior_max_end: Option<DateTime<Utc>> = sqlx::query_scalar::<_, Option<DateTime<Utc>>>(
-            "SELECT max_interval_end FROM lab_recorder.reports_received
-             WHERE report_id = $1
-             ORDER BY modification_date_time::timestamptz DESC
-             LIMIT 1",
-        )
-        .bind(&id)
-        .fetch_optional(pool)
-        .await?
-        .flatten();
 
         let (report_lag_s, max_interval_end) = match modified.parse::<DateTime<Utc>>() {
             Ok(modified_ts) => report_submission_lag_s(r, modified_ts, prior_max_end),
@@ -386,9 +472,16 @@ pub fn spawn_recorder(
         info!("VTN recorder started (poll every {poll_secs}s)");
 
         let mut interval = tokio::time::interval(Duration::from_secs(poll_secs));
+        let mut polls: u64 = 0;
         loop {
             interval.tick().await;
             let mut had_success = false;
+            if polls.is_multiple_of(POLLS_PER_RETENTION_PASS) {
+                if let Err(e) = run_retention(&pool, Utc::now()).await {
+                    warn!("recorder: received reports retention failed: {e:#}");
+                }
+            }
+            polls += 1;
 
             match record_reports(&pool, &business).await {
                 Ok(0) => had_success = true,

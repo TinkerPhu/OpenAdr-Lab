@@ -290,6 +290,7 @@ export function SignalWorkbench({
               kind={kind}
               signals={signals.data}
               assumed={assumedTariffs.data}
+              loading={signals.isLoading || assumedTariffs.isLoading}
               windowMinutes={backMinutes}
               aheadMinutes={aheadMinutes}
               tickMinutes={tickMinutes}

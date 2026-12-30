@@ -4033,3 +4033,14 @@ tags existed:
 - and the seed script, which reset every VEN's targets on each run.
 
 Grep the concept's readers, not only its writers, before giving an existing field a wider meaning.
+
+## A recorder that keeps every version needs retention and an index on its lookup from day one
+
+`reports_received` stored a row per report version with no retention. A VEN re-PUTs a growing report,
+so one report collected 115,100 versions, and the table grew to 8.7 GB. The per-poll "newest version"
+lookup ordered by a cast (`modification_date_time::timestamptz`), which no index serves. Each lookup
+sorted every version: 6–19 s, and the whole database slowed with it, so pages that never read the
+table were slow too. When a table gains a row per poll, give it a retention rule and an index that
+matches its lookup, and check that the lookup's `ORDER BY` is on an indexed column, not an expression
+over one. Measure with the real data (`\timing` in psql) before guessing which query is slow:
+`pg_stat_user_tables` said 115,000 rows when there were 3.5 million.

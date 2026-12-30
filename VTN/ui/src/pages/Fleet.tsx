@@ -198,6 +198,7 @@ export function FleetPage() {
         </Typography>
         <FleetTariffGroupsChart
           signals={signals.data}
+          loading={signals.isLoading}
           windowMinutes={chosen.minutes}
           tickMinutes={chosen.tickMinutes}
           nowMs={now.getTime()}
@@ -255,6 +256,7 @@ export function FleetPage() {
             <FleetTariffGroupsChart
               signals={plannedSignals.data}
               assumed={assumedTariffs.data}
+              loading={plannedSignals.isLoading || assumedTariffs.isLoading}
               windowMinutes={0}
               aheadMinutes={PLAN_AHEAD_MINUTES}
               tickMinutes={PLAN_TICK_MINUTES}

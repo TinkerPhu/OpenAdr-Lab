@@ -33,11 +33,26 @@ pub fn source_for(from: DateTime<Utc>, now: DateTime<Utc>) -> &'static str {
     }
 }
 
+/// Which table answers a power series: the 1-minute rollup when the step is a minute or more
+/// (a minute's mean is all such a bucket needs, and the rollup has a twelfth of the raw rows), or
+/// when the raw rows are gone; the raw samples otherwise.
+pub fn series_source(from: DateTime<Utc>, now: DateTime<Utc>, step: Duration) -> &'static str {
+    if step >= Duration::minutes(1) {
+        "rollup"
+    } else {
+        source_for(from, now)
+    }
+}
+
 /// Per-VEN power series over a window, resampled onto a shared grid.
 ///
 /// The grid comes from `lab-core`, which is also what the VEN plans on: two
 /// services answering "what is this series at 12:05" with different arithmetic
 /// is the divergence the shared crate exists to prevent (D-06).
+///
+/// From the rollup, the minutes the retention pass has not rolled up yet (its newest bucket
+/// onward, which may itself be incomplete) are read from the raw samples, so the series reaches
+/// up to now.
 pub async fn power_series(
     pool: &PgPool,
     from: DateTime<Utc>,
@@ -45,7 +60,7 @@ pub async fn power_series(
     step: Duration,
     now: DateTime<Utc>,
 ) -> Result<(&'static str, Vec<(String, TimeSeries)>)> {
-    let source = source_for(from, now);
+    let source = series_source(from, now, step);
     let rows: Vec<(String, DateTime<Utc>, Option<f64>)> = if source == "raw" {
         sqlx::query_as(
             "SELECT ven_name, ts, net_power_kw
@@ -55,10 +70,19 @@ pub async fn power_series(
         )
     } else {
         sqlx::query_as(
-            "SELECT ven_name, bucket, net_power_kw_mean
-             FROM lab_recorder.fleet_telemetry_1m
-             WHERE bucket >= $1 AND bucket < $2
-             ORDER BY ven_name, bucket",
+            "WITH cut AS (
+                 SELECT COALESCE(max(bucket), $1) AS at
+                 FROM lab_recorder.fleet_telemetry_1m
+                 WHERE bucket >= $1 AND bucket < $2
+             )
+             SELECT ven_name, bucket AS ts, net_power_kw_mean
+             FROM lab_recorder.fleet_telemetry_1m, cut
+             WHERE bucket >= $1 AND bucket < cut.at
+             UNION ALL
+             SELECT ven_name, ts, net_power_kw
+             FROM lab_recorder.fleet_telemetry, cut
+             WHERE ts >= cut.at AND ts < $2
+             ORDER BY 1, 2",
         )
     }
     .bind(from)
@@ -165,6 +189,19 @@ mod tests {
 
     fn t(s: &str) -> DateTime<Utc> {
         DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc)
+    }
+
+    #[test]
+    fn series_source_takes_the_rollup_for_minute_steps_and_raw_below() {
+        let now = t("2026-09-22T10:00:00Z");
+        let day_ago = now - Duration::hours(24);
+        assert_eq!(series_source(day_ago, now, Duration::minutes(1)), "rollup");
+        assert_eq!(series_source(day_ago, now, Duration::minutes(15)), "rollup");
+        assert_eq!(series_source(day_ago, now, Duration::seconds(5)), "raw");
+        assert_eq!(
+            series_source(now - Duration::days(30), now, Duration::seconds(5)),
+            "rollup"
+        );
     }
 
     #[test]

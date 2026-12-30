@@ -118,6 +118,17 @@ is what lets it read and delete reports across the fleet. A report carries `even
 object link — 3.1 removed `programID` — and `clientID`, which the VTN fills in from the token, so
 a report always identifies the VEN that submitted it.
 
+The recorder (`VTN/bff/src/recorder.rs`) polls `/reports` every 30 s and stores each new version
+(`id`, `modificationDateTime`) in `lab_recorder.reports_received`. A VEN re-PUTs a growing report, so
+one report can collect a version per poll. One indexed query per poll (`latest_versions`, index
+`reports_received_latest_idx`) reads every report's newest stored version; versions already stored
+are skipped. Versions older than 30 days are deleted every 30th poll (15 minutes) by the recorder
+(`recorder::run_retention`, at most 200,000 rows per pass, so a backlog drains over several passes).
+
+Power history (`GET /api/fleet/power`) reads the 1-minute rollup for any step of a minute or more
+(`fleet_history::series_source`), and the raw samples from the rollup's newest bucket on, so the
+series reaches now. Steps under a minute read the raw samples.
+
 ### VEN tags and the steering scope
 
 A **tag** is a target a VEN object carries besides the VEN's own name. OpenADR 3.1 lets the business

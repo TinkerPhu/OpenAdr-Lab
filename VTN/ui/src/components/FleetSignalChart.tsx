@@ -9,6 +9,7 @@ import { TARIFF_KIND, type SignalKind } from "../utils/signalKinds";
 import { fleetChartWindow } from "./fleetChartWindow";
 import {
   ASSUMED_LINE_STYLE,
+  loadingSignalMessage,
   noSignalMessage,
   SignalLinesChart,
   TARIFF_AXIS_ID,
@@ -44,6 +45,7 @@ export function FleetSignalChart({
   overlay,
   kind = TARIFF_KIND,
   assumed,
+  loading = false,
 }: {
   signals?: FleetSignals;
   windowMinutes: number;
@@ -60,6 +62,8 @@ export function FleetSignalChart({
   kind?: SignalKind;
   /** What the VENs plan with, from their plans (`useAssumedTariffs`); read only for a tariff. */
   assumed?: FleetSignals;
+  /** True while the first answer is still on the way: the chart says so instead of "none". */
+  loading?: boolean;
 }) {
   const { tMin, tMax } = fleetChartWindow(nowMs, windowMinutes, aheadMinutes);
 
@@ -112,8 +116,8 @@ export function FleetSignalChart({
   if (rows.length === 0) {
     return (
       <EmptyState
-        message={noSignalMessage(kind.id, windowMinutes, aheadMinutes)}
-        testId={`fleet-${kind.id}-empty`}
+        message={loading ? loadingSignalMessage(kind.id) : noSignalMessage(kind.id, windowMinutes, aheadMinutes)}
+        testId={loading ? `fleet-${kind.id}-loading` : `fleet-${kind.id}-empty`}
         height={TARIFF_CHART_HEIGHT}
       />
     );

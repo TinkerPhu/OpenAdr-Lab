@@ -38,6 +38,15 @@ export function noSignalMessage(what: string, windowMinutes: number, aheadMinute
   return `No ${what} was announced to the fleet ${past}.`;
 }
 
+/**
+ * What a signal chart says while its first answer is still on the way: the fleet's signals are
+ * read from the VTN and the VENs' plans, which can take seconds, and "none announced" before the
+ * answer arrives would claim something nobody knows yet.
+ */
+export function loadingSignalMessage(what: string): string {
+  return `Reading the ${what}s announced to the fleet and planned by the VENs…`;
+}
+
 /** Twice the standard cell height, as asked for — deliberately the literal 2x
  *  rather than the existing CELL_CHART_HEIGHT_TALL, which is 2.5x. */
 export const TARIFF_CHART_HEIGHT = CELL_CHART_HEIGHT * 2;
