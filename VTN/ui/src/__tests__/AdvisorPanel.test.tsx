@@ -23,6 +23,7 @@ vi.mock("../api/hooks", () => ({
       hours: [{ start: H(17), end: H(18), vens: [{ ven: "ven-4", plannedKw: 9, lowestKw: 2, highestKw: 11.04 }] }],
     },
   }),
+  useAssumedTariffs: () => ({ data: undefined }),
   useSteeringGap: () => ({
     data: { target: { version: 1, updatedAt: H(9), slots: [{ start: H(17), end: H(18), targetKw: 44 }] } },
   }),
@@ -100,6 +101,13 @@ describe("AdvisorPanel", () => {
     post.mockClear();
     start.mockClear();
     runData = { run: null, busy: false };
+  });
+
+  it("AdvisorPanel_lists_what_Start_needs_and_which_of_it_is_there", () => {
+    render(<AdvisorPanel vens={["ven-4"]} nowMs={Date.parse(H(9))} />);
+    expect(screen.getByTestId("advisor-check-target")).toHaveTextContent("✓ A target is saved (1 hours).");
+    expect(screen.getByTestId("advisor-check-tariff")).toHaveTextContent("✓ Tariff: starts from");
+    expect(screen.queryByTestId("advisor-check-limits")).toBeNull();
   });
 
   it("starts a run on the steered VENs' tariff, with the editor's price range", () => {

@@ -70,4 +70,22 @@ describe("advisorDraft", () => {
     expect(build({ target: [] })).toEqual({ ok: false, reason: "There is no target to steer to." });
     expect(build({ signals: signals({}) }).ok).toBe(false);
   });
+
+  // GB-79: the daily tariff stopped repeating, so nothing is announced; the VENs plan with their own.
+  it("starts from the tariff the VENs plan with where none is announced", () => {
+    const assumedBand = (payloadType: string, value: number): SignalBand => ({
+      ...band(9, 23, payloadType, value, ""),
+      eventName: "assumed by the VEN",
+    });
+    const d = build({
+      signals: signals({}),
+      assumed: signals({ "ven-4": [assumedBand("PRICE", 0.18), assumedBand("EXPORT_PRICE", 0.14)] }),
+    });
+    expect(d.ok).toBe(true);
+    if (!d.ok) return;
+    expect(d.fromTariff).toContain("the tariff the VENs plan with");
+    expect(d.draft.intervals.map((i) => i.values.PRICE)).toEqual([0.18, 0.18, 0.18]);
+    expect(d.draft.intervals[0].values.EXPORT_PRICE).toBe(0.14);
+    expect(d.draft.programID).toBe("prog-1");
+  });
 });

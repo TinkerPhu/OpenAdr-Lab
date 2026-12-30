@@ -18,6 +18,7 @@ import {
   useEvents,
   useFleetPower,
   useFleetSignals,
+  useAssumedTariffs,
   usePrograms,
   useSignalRegistry,
   useStartSteeringRun,
@@ -130,6 +131,47 @@ function RoundsTable({ run }: { run: AdvisorRun }) {
   );
 }
 
+type Check = { ok: boolean; text: string };
+
+/**
+ * What Start needs, as a checklist the operator can work down: a saved target (section 2), a
+ * tariff to start from, and for limits the VENs' reach. The same conditions `canStart` reads.
+ */
+function AdvisorChecklist({ targetHours, tariff, limits }: { targetHours: number; tariff: Check; limits: Check | null }) {
+  const items: (Check & { id: string })[] = [
+    {
+      id: "target",
+      ok: targetHours > 0,
+      text:
+        targetHours > 0
+          ? `A target is saved (${targetHours} hours).`
+          : "Save a target first: section 2, shape the green line, then Save.",
+    },
+    { id: "tariff", ...tariff, text: tariff.ok ? `Tariff: ${tariff.text}.` : tariff.text },
+    ...(limits ? [{ id: "limits", ...limits, text: limits.ok ? `Limits: ${limits.text}.` : limits.text }] : []),
+  ];
+  return (
+    <Stack spacing={0.25} data-testid="advisor-checklist">
+      <Typography variant="body2">
+        How it works: Start publishes one tariff event of its own for the steered VENs. Each round moves
+        an hour&apos;s price up where the plan is above the target and down where it is below, waits until
+        the VENs have replanned, and measures again. Accept and publish runs one round, Run n rounds runs
+        several; Stop ends it, Undo deletes its event.
+      </Typography>
+      {items.map((c) => (
+        <Typography
+          key={c.id}
+          variant="body2"
+          color={c.ok ? "success.main" : "warning.main"}
+          data-testid={`advisor-check-${c.id}`}
+        >
+          {c.ok ? "✓" : "✗"} {c.text}
+        </Typography>
+      ))}
+    </Stack>
+  );
+}
+
 /**
  * The steering advisor: start a run that tunes the tariff of the steered VENs, their import limits
  * (one limit event per VEN, split by each VEN's room), or both, toward the target,
@@ -143,6 +185,7 @@ export function AdvisorPanel({ vens, nowMs }: { vens: string[]; nowMs: number })
   const startRun = useStartSteeringRun();
   const gap = useSteeringGap(vens);
   const signals = useFleetSignals(60, SIGNALS_AHEAD_MINUTES);
+  const assumed = useAssumedTariffs(SIGNALS_AHEAD_MINUTES);
   const events = useEvents();
   const registry = useSignalRegistry();
   const programs = usePrograms();
@@ -171,8 +214,9 @@ export function AdvisorPanel({ vens, nowMs }: { vens: string[]; nowMs: number })
       registry: registry.data,
       nowMs,
       fallbackProgramID: programs.data?.[0]?.id ?? "",
+      assumed: assumed.data,
     });
-  }, [registry.data, gap.data, vens, signals.data, allEvents, nowMs, programs.data]);
+  }, [registry.data, gap.data, vens, signals.data, allEvents, nowMs, programs.data, assumed.data]);
   const limits = useMemo(
     () =>
       limitDrafts({
@@ -234,6 +278,11 @@ export function AdvisorPanel({ vens, nowMs }: { vens: string[]; nowMs: number })
 
       {!open && (
         <Stack spacing={1}>
+          <AdvisorChecklist
+            targetHours={gap.data?.target.slots.length ?? 0}
+            tariff={draft.ok ? { ok: true, text: `starts from ${draft.fromTariff}` } : { ok: false, text: draft.reason }}
+            limits={withLimits ? (limits.ok ? { ok: true, text: "every steered VEN reports its reach" } : { ok: false, text: limits.reason }) : null}
+          />
           <Stack direction="row" spacing={1} alignItems="center">
             <TextField
               select

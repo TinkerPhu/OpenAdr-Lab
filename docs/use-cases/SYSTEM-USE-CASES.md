@@ -541,7 +541,10 @@ above the plan change it causes. What already happened is on the Fleet page.
   periods to the occurrence current now, and a note says where it began: receivers expand a
   repetition from its first interval for at most 2000 intervals, so an old start would spend them on
   the past. The tariff chart draws, dotted, what the largest group of VENs plans with.
-- **Advisor:** Start advisor publishes one event of its own: the steered VENs' tariff held hour by
+- **Advisor:** above Start, a checklist says what Start needs and what is there: a saved target, a
+  tariff to start from, and for limits each VEN's reach. Where the VTN announces no tariff to the
+  steered VENs (e.g. a repeating tariff that stopped, GB-79), the advisor starts from the tariff they
+  plan with, read from their plans. Start advisor publishes one event of its own: the steered VENs' tariff held hour by
   hour over the target, targeted at them, winning over the price events in force. Each round
   raises both prices of an hour whose plan is above the target and lowers them where it is below
   (gain × gap, capped per round, on the price step, within the editor's range), updates that one

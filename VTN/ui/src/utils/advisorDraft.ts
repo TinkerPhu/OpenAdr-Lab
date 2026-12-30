@@ -18,6 +18,10 @@ export type AdvisorDraft =
  * The draft over `target` for `vens` (empty: every VEN), from the tariff of the group the first
  * steered VEN is on (the largest group when every VEN is steered). `mixed` says the steered VENs
  * are on more than one tariff, so the page can warn that the others start from this one.
+ *
+ * Where the VTN announces no tariff to them, it starts from `assumed`, the tariff the VENs plan
+ * with (`useAssumedTariffs`, from their plans): that is the price they react to, so it is the
+ * neutral first round. A repeating tariff that stopped (GB-79) is the usual case.
  */
 export function advisorDraft({
   target,
@@ -27,21 +31,34 @@ export function advisorDraft({
   registry,
   nowMs,
   fallbackProgramID,
+  assumed,
 }: {
   target: TargetSlot[];
   vens: string[];
   signals: FleetSignals | undefined;
+  /** What the VENs plan with, from their plans: the start where nothing is announced. */
+  assumed?: FleetSignals;
   events: VtnEvent[];
   registry: SignalRegistry;
   nowMs: number;
   fallbackProgramID: string;
 }): AdvisorDraft {
   if (target.length === 0) return { ok: false, reason: "There is no target to steer to." };
-  const { groups } = tariffGroups(signals, nowMs);
   const steered = (g: { vens: string[] }) => vens.length === 0 || g.vens.some((v) => vens.includes(v));
-  const touched = groups.filter(steered);
-  const group = vens.length === 0 ? groups[0] : groups.find((g) => g.vens.includes(vens[0])) ?? touched[0];
-  if (!group) return { ok: false, reason: "The steered VENs are on no tariff to start from." };
+  const pick = (s: FleetSignals | undefined) => {
+    const { groups } = tariffGroups(s, nowMs);
+    const touched = groups.filter(steered);
+    const group = vens.length === 0 ? groups[0] : groups.find((g) => g.vens.includes(vens[0])) ?? touched[0];
+    return { group, touched };
+  };
+  const announced = pick(signals);
+  const { group, touched } = announced.group ? announced : pick(assumed);
+  if (!group) {
+    return {
+      ok: false,
+      reason: "No tariff to start from: none is announced to the steered VENs and their plans are not read yet.",
+    };
+  }
 
   const [importType, exportType] = TARIFF_KIND.types;
   const of = (t: string) => group.bands.filter((b) => b.payloadType === t);
@@ -62,7 +79,7 @@ export function advisorDraft({
   const source = events.find((e) => e.id === of(importType)[0]?.eventID);
   return {
     ok: true,
-    fromTariff: group.label,
+    fromTariff: announced.group ? group.label : `the tariff the VENs plan with (${group.label}; none is announced)`,
     mixed: touched.length > 1,
     draft: {
       programID: source?.programID ?? fallbackProgramID,

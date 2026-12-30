@@ -18088,3 +18088,16 @@ price since then. The operator chose to leave it flat for now. The page now says
 and `SignalEffectCard` tests; lab-core `repetition_cut_at` test; BDD "A repeating tariff that receivers
 stop early is named in the fleet signals".
 
+## The advisor starts where no tariff is announced, and says what Start needs (fix/advisor-start-from-assumed)
+
+**What:** the operator could not start the advisor: the button was disabled. It started only from an
+announced tariff, and none is in force since the daily tariff stopped repeating (GB-79). The reason
+line under the button was easy to miss.
+
+**Built:** `advisorDraft` falls back to the tariff the VENs plan with (`useAssumedTariffs`, the same
+data the tariff chart draws dotted). That is the price they react to, so the first round is neutral.
+The panel shows a checklist of what Start needs (saved target, tariff, the VENs' reach for limits) and
+a short "how it works".
+
+**Tests:** `advisorDraft.test.ts` (assumed start), `AdvisorPanel.test.tsx` (checklist). No new BDD: the
+BFF run is unchanged; what changed is the draft the UI builds before Start.
