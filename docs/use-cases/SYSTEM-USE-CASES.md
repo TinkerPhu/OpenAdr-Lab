@@ -536,7 +536,9 @@ above the plan change it causes. What already happened is on the Fleet page.
 - **Signals:** a tariff workbench and a limits workbench (import and export capacity limit in kW,
   drawn on their own axis and ending with their interval). Both look the same 48 h ahead and no
   hours back; "New tariff" and "New limit" start 48 empty hourly rows from the next hour; publishing
-  works as on the Tariff page (which keeps its 6 h back, 18 h ahead and 24 new rows). An event
+  works as on the Tariff page (which keeps its 6 h back, 18 h ahead and 24 new rows). **Pattern (hours)**
+  sets the length a repetition shifts by: 24 for a daily tariff, also from a 48-hour new draft
+  (the hours past it are dropped; a longer pattern adds empty hours). An event
   loaded whose pattern began in the past (a daily tariff from September) is moved forward by whole
   periods to the occurrence current now, and a note says where it began: receivers expand a
   repetition from its first interval for at most 2000 intervals, so an old start would spend them on

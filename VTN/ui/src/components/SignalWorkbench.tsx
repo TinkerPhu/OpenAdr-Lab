@@ -28,6 +28,7 @@ import {
   copyOfEvent,
   eventPayloadTypes,
   newDraft,
+  withPatternHours,
   replacedPriorities,
   toEventInput,
   validateDraft,
@@ -215,6 +216,9 @@ export function SignalWorkbench({
   const patternEnd = draft?.intervals.length
     ? new Date(draft.intervals[draft.intervals.length - 1].end)
     : null;
+  // The pattern's length is what a repetition shifts by: 24 for a daily tariff.
+  const patternHours =
+    patternStart && patternEnd ? Math.round((patternEnd.getTime() - patternStart.getTime()) / 3_600_000) : 0;
 
   return (
     <Stack spacing={2} data-testid={`${idPrefix}-workbench`}>
@@ -346,6 +350,19 @@ export function SignalWorkbench({
                   value={draft.eventName}
                   onChange={(e) => setDraft({ ...draft, eventName: e.target.value })}
                   inputProps={{ "data-testid": `${idPrefix}-event-name` }}
+                />
+                <TextField
+                  size="small"
+                  type="number"
+                  label="Pattern (hours)"
+                  value={patternHours}
+                  onChange={(e) => {
+                    const h = Number(e.target.value);
+                    if (Number.isInteger(h) && h >= 1 && h <= 168) setDraft(withPatternHours(draft, h));
+                  }}
+                  inputProps={{ min: 1, max: 168, step: 1, "data-testid": `${idPrefix}-pattern-hours` }}
+                  helperText={draft.recurrence.kind === "once" ? undefined : `a repetition shifts by ${patternHours} h`}
+                  sx={{ width: 140 }}
                 />
                 <RecurrenceControl
                   recurrence={draft.recurrence}

@@ -18101,3 +18101,13 @@ a short "how it works".
 
 **Tests:** `advisorDraft.test.ts` (assumed start), `AdvisorPanel.test.tsx` (checklist). No new BDD: the
 BFF run is unchanged; what changed is the draft the UI builds before Start.
+
+## A tariff's pattern length can be set (fix/tariff-pattern-hours)
+
+**What:** the operator made a first tariff on Steering and wanted it to repeat daily. The workbench
+repeats a draft by its whole length, and "New tariff" there makes 48 rows, so it could only repeat
+every 48 h. Nothing let the operator change the row count.
+
+**Built:** `signalDraft::withPatternHours` cuts or extends a draft to n hours (new hours empty; a
+span's duration read again against the new pattern), and the workbench has a "Pattern (hours)" field
+beside Repeats. Tests: `signalDraft.test.ts`, `Tariff.test.tsx`.

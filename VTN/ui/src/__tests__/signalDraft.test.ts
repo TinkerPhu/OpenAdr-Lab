@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   draftFromPattern,
+  withPatternHours,
   eventPayloadTypes,
   fillRange,
   newDraft,
@@ -331,3 +332,17 @@ describe("newDraft", () => {
   });
 });
 
+
+describe("withPatternHours", () => {
+  const reg = buildSignalRegistry([{ payloadType: "PRICE", units: "KWH", currency: "EUR" }]);
+  it("withPatternHours_cuts_a_48h_draft_to_a_daily_pattern_and_extends_it_back_empty", () => {
+    const d = { ...newDraft(["PRICE"], "2026-12-30T16:00:00.000Z", 48, reg), recurrence: { kind: "forever" as const } };
+    const daily = withPatternHours(d, 24);
+    expect(daily.intervals).toHaveLength(24);
+    expect(daily.intervals[23].end).toBe("2026-12-31T16:00:00.000Z");
+    expect(daily.recurrence).toEqual({ kind: "forever" });
+    const longer = withPatternHours(daily, 26);
+    expect(longer.intervals).toHaveLength(26);
+    expect(longer.intervals[25].values.PRICE).toBeNull();
+  });
+});

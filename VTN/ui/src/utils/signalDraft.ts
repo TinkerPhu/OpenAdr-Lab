@@ -168,6 +168,35 @@ export function newDraft(
 const DAY_MS = 24 * 3_600_000;
 
 /**
+ * The draft with its pattern cut or extended to `hours`: the length a repetition shifts by, so a
+ * 24-hour pattern repeats daily and a 48-hour one every two days. Rows past the new end are dropped;
+ * new rows continue at the last row's length, empty, so validation names them until filled. A
+ * span's duration is read again against the new pattern (it may now truncate it, or no longer).
+ */
+export function withPatternHours(draft: SignalDraft, hours: number): SignalDraft {
+  const rows = draft.intervals;
+  if (rows.length === 0 || !(hours > 0)) return draft;
+  const first = ms(rows[0].start);
+  const end = first + hours * 3_600_000;
+  const kept = rows.filter((r) => ms(r.start) < end).map((r) => (ms(r.end) > end ? { ...r, end: new Date(end).toISOString() } : r));
+  const step = ms(rows[rows.length - 1].end) - ms(rows[rows.length - 1].start);
+  const intervals = [...kept];
+  while (intervals.length > 0 && ms(intervals[intervals.length - 1].end) < end) {
+    const s = ms(intervals[intervals.length - 1].end);
+    intervals.push({
+      start: new Date(s).toISOString(),
+      end: new Date(Math.min(s + step, end)).toISOString(),
+      values: Object.fromEntries(draft.types.map((t) => [t, null])),
+    });
+  }
+  const recurrence =
+    draft.recurrence.kind === "once" || draft.recurrence.kind === "forever"
+      ? draft.recurrence
+      : recurrenceFromDuration("duration" in draft.recurrence ? draft.recurrence.duration : null, new Date(first), new Date(end));
+  return { ...draft, intervals, recurrence };
+}
+
+/**
  * A draft whose pattern began before `nowMs`, moved forward by whole periods so it starts in the
  * occurrence that is current: a daily tariff loaded from a September event starts today at the
  * same time of day. The period is the pattern's own length when it repeats; a pattern that runs

@@ -192,6 +192,15 @@ describe("TariffPage", () => {
     expect(screen.getByTestId("recurrence-kind")).toHaveValue("forever");
   });
 
+  it("cuts the pattern to 12 hours, so a repetition shifts by 12 h", async () => {
+    renderTariff();
+    chooseSeed();
+    await waitFor(() => expect(screen.getAllByTestId(/^cell-PRICE-/)).toHaveLength(24));
+    fireEvent.change(screen.getByTestId("tariff-pattern-hours"), { target: { value: "12" } });
+    expect(screen.getAllByTestId(/^cell-PRICE-/)).toHaveLength(12);
+    expect(screen.getByTestId("recurrence-period")).toHaveTextContent("12");
+  });
+
   it("offers no before/after comparison when the tariff was not published recently", async () => {
     renderTariff();
     chooseSeed(); // the seeded event is weeks old
