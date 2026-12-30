@@ -55,7 +55,8 @@ describe("SignalEffectTable", () => {
     render(<SignalEffectTable eventId="ev-1" since="2026-12-28T14:00:00Z" nowMs={0} />);
     expect(asked).toContainEqual(["ev-1", "2026-12-28T14:00:00Z"]);
     expect(screen.getByTestId("signal-effect-ven-1-assets")).toHaveTextContent("ev +7.0 / −7.0 kWh");
-    expect(screen.getByTestId("signal-effect-ven-1")).toHaveTextContent("−0.35 EUR");
+    // The row reads left to right: the VEN, its change per hour (8 kW before, 1 after), then totals.
+    expect(screen.getByTestId("signal-effect-ven-1")).toHaveTextContent(/^ven-1−7\.0yes\+0\.0−0\.35ev/);
     expect(screen.getByTestId("signal-effect-ven-2")).toHaveTextContent("no plan before");
     const freedom = screen.getByTestId("signal-effect-freedom");
     expect(freedom).toHaveTextContent("4 VEN-hours touched");

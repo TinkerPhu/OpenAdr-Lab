@@ -1,14 +1,6 @@
 import { useState } from "react";
-import {
-  Button,
-  Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableRow,
-  TextField,
-} from "@mui/material";
+import { Button, Stack, TextField, Typography } from "@mui/material";
+import { HourStrip } from "./HourStrip";
 import {
   fillRange,
   pasteRows,
@@ -17,9 +9,6 @@ import {
   type SignalDraft,
 } from "../utils/signalDraft";
 import type { SignalRegistry } from "../utils/signalRegistry";
-
-/** "2026-10-18T06:00:00.000Z" → "2026-10-18 06:00"; the wire is UTC and so is the grid. */
-const utcMinute = (iso: string) => iso.slice(0, 16).replace("T", " ");
 
 const fmt = (v: number | null) => (v === null ? "" : String(v));
 function parse(text: string): number | null {
@@ -73,6 +62,7 @@ function ValueCell(props: {
         "aria-invalid": props.invalid ? "true" : undefined,
         inputMode: "decimal",
         step: props.step,
+        style: { width: "3.5em", textAlign: "center" },
       }}
     />
   );
@@ -156,49 +146,35 @@ export function TariffGrid({ draft, registry, issues, onChange }: TariffGridProp
         </Button>
       </Stack>
 
-      <Table size="small" data-testid="tariff-grid">
-        <TableHead>
-          <TableRow>
-            <TableCell>#</TableCell>
-            <TableCell>Start (UTC)</TableCell>
-            <TableCell>End (UTC)</TableCell>
-            {draft.types.map((t) => (
-              <TableCell key={t}>
-                {registry[t]?.label ?? t} ({registry[t]?.unitLabel})
-              </TableCell>
-            ))}
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {draft.intervals.map((row, i) => (
-            <TableRow key={i} selected={i >= first && i <= last}>
-              <TableCell
-                data-testid={`row-select-${i}`}
-                onClick={(e) => select(i, e.shiftKey)}
-                sx={{ cursor: "pointer", userSelect: "none" }}
-              >
-                {i + 1}
-              </TableCell>
-              <TableCell data-testid={rowInvalid(i) ? "cell-invalid" : undefined}>
-                {utcMinute(row.start)}
-              </TableCell>
-              <TableCell>{utcMinute(row.end)}</TableCell>
-              {draft.types.map((t, col) => (
-                <TableCell key={t} data-testid={cellInvalid(i, t) ? "cell-invalid" : undefined}>
-                  <ValueCell
-                    testId={`cell-${t}-${i}`}
-                    value={row.values[t]}
-                    invalid={cellInvalid(i, t)}
-                    step={registry[t]?.step ?? 0.01}
-                    onValue={(v) => onChange(setValue(draft, i, t, v))}
-                    onPasteBlock={(text) => onChange(pasteRows(draft, i, col, text))}
-                  />
-                </TableCell>
-              ))}
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+      <HourStrip
+        utc
+        testId="tariff-grid"
+        minCellWidth={56}
+        columns={draft.intervals.map((row, i) => ({
+          start: row.start,
+          testId: `row-select-${i}`,
+          selected: i >= first && i <= last,
+          invalid: rowInvalid(i),
+          onClick: (e) => select(i, e.shiftKey),
+        }))}
+        rows={draft.types.map((t, col) => ({
+          label: `${registry[t]?.label ?? t} (${registry[t]?.unitLabel ?? ""})`,
+          cellTestId: (i) => (cellInvalid(i, t) ? "cell-invalid" : undefined),
+          cell: (i) => (
+            <ValueCell
+              testId={`cell-${t}-${i}`}
+              value={draft.intervals[i].values[t]}
+              invalid={cellInvalid(i, t)}
+              step={registry[t]?.step ?? 0.01}
+              onValue={(v) => onChange(setValue(draft, i, t, v))}
+              onPasteBlock={(text) => onChange(pasteRows(draft, i, col, text))}
+            />
+          ),
+        }))}
+      />
+      <Typography variant="caption" color="text.secondary">
+        One column per interval, by its start in UTC. Click an hour to select it, shift-click to extend.
+      </Typography>
     </Stack>
   );
 }

@@ -30,6 +30,7 @@ import type { AdvisorRun, AdvisorStrategy, FleetVenLive, StopReason, SuggestedHo
 import { advisorDraft } from "../utils/advisorDraft";
 import { IMPORT_LIMIT, limitDrafts, STRATEGY_LABELS } from "../utils/advisorLimits";
 import { LimitsTable } from "./AdvisorLimits";
+import { HourStrip } from "./HourStrip";
 import { replacedPriorities, toEventInput } from "../utils/signalDraft";
 import { TARIFF_KIND } from "../utils/signalKinds";
 
@@ -61,31 +62,27 @@ function SuggestionTable({ hours }: { hours: SuggestedHour[] }) {
     return <Typography variant="body2">No hour has a gap the price step can act on.</Typography>;
   }
   return (
-    <Table size="small" data-testid="advisor-suggestion">
-      <TableHead>
-        <TableRow>
-          <TableCell>Hour</TableCell>
-          <TableCell>Gap</TableCell>
-          <TableCell>Import EUR/kWh</TableCell>
-          <TableCell>Export EUR/kWh</TableCell>
-        </TableRow>
-      </TableHead>
-      <TableBody>
-        {changed.map((h) => (
-          <TableRow key={h.start} data-testid={`advisor-hour-${hhmm(h.start)}`}>
-            <TableCell>{hhmm(h.start)}</TableCell>
-            <TableCell>{kw(h.gapKw)}</TableCell>
-            <TableCell>
-              {eur(h.from.importEurPerKwh)} → {eur(h.to.importEurPerKwh)}
-              {h.limited && <Chip size="small" label="limited" sx={{ ml: 1 }} />}
-            </TableCell>
-            <TableCell>
-              {eur(h.from.exportEurPerKwh)} → {eur(h.to.exportEurPerKwh)}
-            </TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+    <HourStrip
+      testId="advisor-suggestion"
+      minCellWidth={64}
+      columns={changed.map((h) => ({ start: h.start, testId: `advisor-hour-${hhmm(h.start)}` }))}
+      rows={[
+        { label: "Gap", cell: (i) => kw(changed[i].gapKw) },
+        {
+          label: "Import EUR/kWh",
+          cell: (i) => (
+            <>
+              {eur(changed[i].from.importEurPerKwh)} → {eur(changed[i].to.importEurPerKwh)}
+              {changed[i].limited && <Chip size="small" label="limited" sx={{ ml: 0.5 }} />}
+            </>
+          ),
+        },
+        {
+          label: "Export EUR/kWh",
+          cell: (i) => `${eur(changed[i].from.exportEurPerKwh)} → ${eur(changed[i].to.exportEurPerKwh)}`,
+        },
+      ]}
+    />
   );
 }
 

@@ -170,8 +170,8 @@ describe("AdvisorPanel", () => {
     };
     render(<AdvisorPanel vens={["ven-4"]} nowMs={Date.parse(H(10))} />);
     expect(screen.getByTestId("advisor-run-strategy")).toHaveTextContent("Import limits");
-    expect(screen.getByTestId("advisor-limit-suggestion")).toHaveTextContent("ven-4 30.0 kW");
-    expect(screen.getByTestId("advisor-limit-suggestion")).toHaveTextContent("2.0 kW");
+    expect(screen.getByTestId("advisor-limit-suggestion-ven-ven-4")).toHaveTextContent("ven-4 kW30.0");
+    expect(screen.getByTestId("advisor-limit-suggestion-no-room")).toHaveTextContent("2.0");
     expect(screen.queryByTestId("advisor-suggestion")).toBeNull();
     expect(screen.getByTestId("advisor-round-1-unserved")).toHaveTextContent("1.5 kWh");
     expect(screen.getByTestId("advisor-undo")).toHaveTextContent("delete its events");

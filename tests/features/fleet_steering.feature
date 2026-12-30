@@ -61,6 +61,11 @@ Feature: Steering the fleet from one page (fleet steering)
     Then the VTN gives "ven-1" that tariff event and not "ven-2"
     And within 60 seconds the fleet signals show "ven-1" that tariff and not "ven-2"
 
+  Scenario: A repeating tariff that receivers stop early is named in the fleet signals
+    Given I create a rate-system program and save its ID
+    When I publish an hourly tariff that began 2001 hours ago and repeats for 9999 years, to no VEN
+    Then the fleet signals say that tariff stopped repeating 2000 intervals after it began
+
   Scenario: A published tariff's effect shows how the targeted VEN replanned and the freedom it took
     Given I create a rate-system program and save its ID
     When I publish a tariff of 0.95 EUR/kWh for "ven-1" over the next 3 hours, as the workbench does

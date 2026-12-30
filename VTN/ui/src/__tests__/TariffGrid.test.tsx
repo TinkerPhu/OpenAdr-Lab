@@ -47,10 +47,10 @@ function valueInputs(): HTMLInputElement[] {
 }
 
 describe("TariffGrid", () => {
-  it("shows one row per interval with the registry's column header", () => {
+  it("shows one column per interval and labels each signal's row from the registry", () => {
     render(<Harness initial={emptyDay()} />);
     expect(valueInputs()).toHaveLength(24);
-    expect(screen.getByRole("columnheader", { name: "Import tariff (EUR/kWh)" })).toBeInTheDocument();
+    expect(screen.getByRole("rowheader", { name: "Import tariff (EUR/kWh)" })).toBeInTheDocument();
   });
 
   it("fills 24 rows from 24 pasted lines", () => {

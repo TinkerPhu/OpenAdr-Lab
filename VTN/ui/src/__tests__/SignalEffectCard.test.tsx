@@ -33,11 +33,17 @@ describe("SignalEffectPicker", () => {
   });
 
   it("SignalEffectPicker_shows_the_effect_of_the_chosen_earlier_event_since_its_creation", () => {
-    render(<SignalEffectPicker nowMs={0} />);
-    expect(screen.queryByTestId("signal-effect-card")).toBeNull();
+    render(<SignalEffectPicker nowMs={Date.parse("2026-12-30T09:00:00Z")} />);
+    // Opens on the newest event of the last day.
+    expect(screen.getByTestId("signal-effect-card")).toHaveTextContent("before and after “new”");
     fireEvent.change(screen.getByTestId("signal-effect-event-select"), { target: { value: "old" } });
     expect(screen.getByTestId("signal-effect-card")).toHaveTextContent("before and after “old”");
     expect(shown).toContainEqual(["comparison", "old", "2026-12-01T10:00:00Z"]);
     expect(shown).toContainEqual(["effect", "old", "2026-12-01T10:00:00Z"]);
+  });
+
+  it("SignalEffectPicker_opens_on_nothing_when_the_newest_event_is_older_than_a_day", () => {
+    render(<SignalEffectPicker nowMs={Date.parse("2027-01-05T09:00:00Z")} />);
+    expect(screen.queryByTestId("signal-effect-card")).toBeNull();
   });
 });

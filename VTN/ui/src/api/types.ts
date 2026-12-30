@@ -171,6 +171,9 @@ export type FleetSignals = {
   /** Events the BFF could not read. Surfaced because fewer bands than expected
    *  should not be indistinguishable from a quiet grid. */
   rejectedEvents: number;
+  /** Repeating events receivers stop early (at most 2000 intervals from the first): past
+   *  `endedAt` they apply to no VEN although their duration runs on. */
+  repetitionsEnded?: { eventID: string; eventName: string | null; endedAt: string; payloadTypes: string[] }[];
 };
 
 export type HealthStatus = {

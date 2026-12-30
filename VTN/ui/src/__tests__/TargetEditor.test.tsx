@@ -78,7 +78,7 @@ describe("TargetEditor", () => {
   it("shows the BFF's gap per hour and its mean, and marks an incomplete hour", () => {
     render(<TargetEditor vens={["ven-4", "ven-5", "ven-6"]} nowMs={Date.parse(H(9))} />);
     expect(gapArgs[0]).toEqual(["ven-4", "ven-5", "ven-6"]);
-    expect(screen.getByTestId("gap-value-1")).toHaveTextContent("+12.0 kW");
+    expect(screen.getByTestId("gap-value-1")).toHaveTextContent(/^\+12.0$/);
     expect(screen.getByTestId("gap-incomplete-2")).toHaveTextContent("2 of 3 VENs");
     expect(screen.getByTestId("target-mean-gap")).toHaveTextContent("Mean gap 7.0 kW over 2 complete hours");
   });
@@ -86,8 +86,8 @@ describe("TargetEditor", () => {
   it("nudging one hour moves only that hour by the step and saves over the version it started from", () => {
     render(<TargetEditor vens={[]} nowMs={Date.parse(H(9))} />);
     fireEvent.click(screen.getByTestId("target-up-1"));
-    expect(screen.getByTestId("target-value-1")).toHaveTextContent("45.0 kW");
-    expect(screen.getByTestId("target-value-0")).toHaveTextContent("45.0 kW");
+    expect(screen.getByTestId("target-value-1")).toHaveTextContent(/^45.0$/);
+    expect(screen.getByTestId("target-value-0")).toHaveTextContent(/^45.0$/);
     // The gap is the BFF's, measured on the saved target: until saved, it is not guessed.
     expect(screen.getByTestId("gap-value-1")).toHaveTextContent("—");
     expect(screen.getByTestId("target-mean-gap")).toHaveTextContent("Unsaved changes");
@@ -107,7 +107,7 @@ describe("TargetEditor", () => {
     fireEvent.mouseDown(screen.getByRole("combobox", { name: "Step" }));
     fireEvent.click(screen.getByRole("option", { name: "1 kW" }));
     fireEvent.click(screen.getByTestId("target-down-0"));
-    expect(screen.getByTestId("target-value-0")).toHaveTextContent("44.0 kW");
+    expect(screen.getByTestId("target-value-0")).toHaveTextContent(/^44.0$/);
   });
 
   it("starts a target from the plan for the steered VENs", () => {
@@ -148,19 +148,19 @@ describe("TargetEditor", () => {
       { start: H(18), end: H(19), targetKw: 0 },
     ];
     render(<TargetEditor vens={[]} nowMs={Date.parse(H(9))} />);
-    expect(screen.getByTestId("target-value-0")).toHaveTextContent("50.0 kW");
+    expect(screen.getByTestId("target-value-0")).toHaveTextContent(/^50.0$/);
     // The plan of the hour beside the draft, from planHours; no gap until it is measured.
-    expect(screen.getByText("50.0 kW", { selector: "td" })).toBeInTheDocument();
+    expect(screen.getByTestId("planned-value-0")).toHaveTextContent(/^50.0$/);
     expect(screen.getByTestId("gap-value-0")).toHaveTextContent("—");
     expect(screen.getByTestId("target-mean-gap")).toHaveTextContent("No target is saved");
     expect(screen.getByTestId("target-discard")).toBeDisabled();
     expect(save).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByTestId("target-down-0"));
-    expect(screen.getByTestId("target-value-0")).toHaveTextContent("45.0 kW");
+    expect(screen.getByTestId("target-value-0")).toHaveTextContent(/^45.0$/);
     expect(screen.getByTestId("target-mean-gap")).toHaveTextContent("Unsaved changes");
     fireEvent.click(screen.getByTestId("target-discard"));
-    expect(screen.getByTestId("target-value-0")).toHaveTextContent("50.0 kW");
+    expect(screen.getByTestId("target-value-0")).toHaveTextContent(/^50.0$/);
 
     fireEvent.click(screen.getByTestId("target-save"));
     expect(save.mock.calls[0][0]).toEqual({ expectedVersion: 3, slots: response.draftTarget });

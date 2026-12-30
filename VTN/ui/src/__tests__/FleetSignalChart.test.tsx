@@ -214,6 +214,21 @@ describe("FleetSignalChart", () => {
     expect(screen.getByTestId("fleet-tariff-loading")).toHaveTextContent("Reading the tariffs announced to the fleet");
   });
 
+  it("says when a repeating tariff stopped repeating, and only on the chart of its kind", () => {
+    const s = {
+      ...fleet(1),
+      repetitionsEnded: [
+        { eventID: "ev-tou", eventName: "tou-pricing-day-ahead", endedAt: "2026-12-15T08:00:00Z", payloadTypes: ["PRICE"] },
+      ],
+    };
+    render(<FleetSignalChart signals={s} windowMinutes={0} aheadMinutes={2880} tickMinutes={360} nowMs={NOW} />);
+    expect(screen.getByTestId("fleet-tariff-repetition-ended")).toHaveTextContent("“tou-pricing-day-ahead” stopped repeating");
+    render(
+      <FleetSignalChart signals={s} kind={LIMIT_KIND} windowMinutes={0} aheadMinutes={2880} tickMinutes={360} nowMs={NOW} />,
+    );
+    expect(screen.queryByTestId("fleet-limit-repetition-ended")).toBeNull();
+  });
+
   it("hands an overlay to the chart as an extra element, and none when not given one", () => {
     render(
       <FleetSignalChart signals={fleet(20)} windowMinutes={120} tickMinutes={10} nowMs={NOW} />,

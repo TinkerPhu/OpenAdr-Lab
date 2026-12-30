@@ -430,6 +430,9 @@ pub async fn fleet_signals(
         // seeing fewer bands than expected needs to know whether the VTN sent
         // something this BFF could not read.
         "rejectedEvents": rejected,
+        // A repeating event a receiver stops early (2000 intervals from its start): the VENs drop
+        // it although its declaration runs on, so the charts can say why its signal ends.
+        "repetitionsEnded": crate::fleet_signals::repetitions_ended(&events, to),
     })))
 }
 

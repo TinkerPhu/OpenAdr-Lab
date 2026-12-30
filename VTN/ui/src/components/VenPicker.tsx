@@ -1,4 +1,11 @@
-import { Checkbox, Chip, FormControlLabel, Stack, Typography } from "@mui/material";
+import { useState } from "react";
+import {
+  Checkbox,
+  Chip,
+  FormControlLabel,
+  Stack,
+  Typography,
+} from "@mui/material";
 import { byVenName } from "../utils/venOrder";
 import {
   WHOLE_FLEET,
@@ -28,9 +35,19 @@ export function VenPicker({
   const ordered = byVenName(vens, (v) => v.venName);
   const ticked = scopeVens(scope, vens);
   const tags = fleetTags(vens);
+  // The 20 checkboxes take room most visits do not need (the whole fleet is the usual case), so
+  // they open on "Single VENs" and stay open while VENs are ticked.
+  const [opened, setOpened] = useState(false);
+  const open = opened || scope.kind === "vens";
   return (
     <Stack spacing={1} data-testid="ven-picker">
-      <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+      <Stack
+        direction="row"
+        spacing={1}
+        alignItems="center"
+        flexWrap="wrap"
+        useFlexGap
+      >
         <Chip
           label="Whole fleet"
           size="small"
@@ -54,29 +71,44 @@ export function VenPicker({
             />
           );
         })}
+        <Chip
+          label="Single VENs…"
+          size="small"
+          color={scope.kind === "vens" ? "primary" : "default"}
+          variant={open ? "filled" : "outlined"}
+          onClick={() => setOpened(!open)}
+          data-testid="ven-picker-single"
+        />
         <Typography variant="body2" data-testid="ven-picker-summary">
           {scopeLabel(scope, vens)}
         </Typography>
       </Stack>
-      <Typography variant="caption" color="text.secondary">
-        Tick VENs to narrow it to them; tags are set on the Vens page.
-      </Typography>
-      <Stack direction="row" flexWrap="wrap" useFlexGap>
-        {ordered.map((v) => (
-          <FormControlLabel
-            key={v.venName}
-            label={v.venName}
-            control={
-              <Checkbox
-                size="small"
-                checked={ticked.includes(v.venName)}
-                onChange={() => onChange(toggleVen(scope, v.venName, vens))}
-                inputProps={{ "aria-label": v.venName, ...({ "data-testid": `ven-pick-${v.venName}` } as object) }}
-              />
-            }
-          />
-        ))}
-      </Stack>
+      {open && (
+        <Typography variant="caption" color="text.secondary">
+          Tick VENs to narrow it to them; tags are set on the Vens page.
+        </Typography>
+      )}
+      {open && (
+        <Stack direction="row" flexWrap="wrap" useFlexGap>
+          {ordered.map((v) => (
+            <FormControlLabel
+              key={v.venName}
+              label={v.venName}
+              control={
+                <Checkbox
+                  size="small"
+                  checked={ticked.includes(v.venName)}
+                  onChange={() => onChange(toggleVen(scope, v.venName, vens))}
+                  inputProps={{
+                    "aria-label": v.venName,
+                    ...({ "data-testid": `ven-pick-${v.venName}` } as object),
+                  }}
+                />
+              }
+            />
+          ))}
+        </Stack>
+      )}
     </Stack>
   );
 }

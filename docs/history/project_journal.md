@@ -18064,3 +18064,27 @@ are mapped to the two plans it draws (`venEffectPlans`), not drawn by a second c
 **Tests:** UI `SignalEffectCard.test.tsx` and `SignalEffectTable.test.tsx`. No new BDD: the BFF route is
 unchanged and already has its scenario in `fleet_steering.feature`; what changed is which event the UI
 asks it about.
+
+## The Steering page in story order, hour tables horizontal (072-steering-layout)
+
+**What:** the operator saw a flat tariff on the cockpit that did not match the VENs, and found the
+per-hour tables too tall.
+
+**The flat tariff is real, and it is a bug (GB-79):** every VEN plans with 0.18/0.14 EUR/kWh. The
+daily ToU tariff (`P9999Y` from 2026-09-23) stopped on 2026-12-15 08:00 UTC: receivers unroll a
+repetition from its first interval for at most 2000 intervals, so each VEN has held the last hour's
+price since then. The operator chose to leave it flat for now. The page now says so:
+`event_timing::repetition_cut_at` finds where a receiver stops, and the fleet signals list such events
+(`repetitionsEnded`).
+
+**Built:**
+- `HourStrip`: hours left to right, the quantities as rows, day boundaries marked. It replaces five
+  vertical hour tables: target gap, tariff grid, advisor prices, advisor limits, and the per-VEN signal
+  effect (a VEN by hour matrix of kW change, shaded, totals on the right).
+- The Steering page reads in the order of a visit: whom (sticky), the next 48 h, act (tabs, `?lever=`),
+  outcome (opens on the newest event of the last day), review (folded).
+
+**Tests:** UI `HourStrip`, `Steering`, `TargetEditor`, `TariffGrid`, `AdvisorPanel`, `SignalEffectTable`
+and `SignalEffectCard` tests; lab-core `repetition_cut_at` test; BDD "A repeating tariff that receivers
+stop early is named in the fleet signals".
+

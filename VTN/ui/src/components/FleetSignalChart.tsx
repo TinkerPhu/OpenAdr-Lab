@@ -70,9 +70,18 @@ export function FleetSignalChart({
   const { rows, live, assumedGroup, otherGroups, knownVens } = useMemo(() => {
     const { groups, knownVens } = tariffGroups(signals, nowMs, kind);
     const live = groups[0];
-    const assumedGroup = kind.assumedKeys ? tariffGroups(assumed, nowMs, kind).groups[0] : undefined;
+    const assumedGroup = kind.assumedKeys
+      ? tariffGroups(assumed, nowMs, kind).groups[0]
+      : undefined;
     return {
-      rows: tariffRows(live?.bands ?? [], tMin, tMax, draftBands, kind, assumedGroup?.bands ?? []),
+      rows: tariffRows(
+        live?.bands ?? [],
+        tMin,
+        tMax,
+        draftBands,
+        kind,
+        assumedGroup?.bands ?? [],
+      ),
       live,
       assumedGroup,
       otherGroups: groups.length - 1,
@@ -80,8 +89,13 @@ export function FleetSignalChart({
     };
   }, [signals, assumed, nowMs, tMin, tMax, draftBands, kind]);
 
-  const style = kind.holds === "until-next" ? TARIFF_LINE_STYLE : LIMIT_LINE_STYLE;
-  const line = (key: string, color: string, solid: boolean): TimeSeriesSeriesSpec => ({
+  const style =
+    kind.holds === "until-next" ? TARIFF_LINE_STYLE : LIMIT_LINE_STYLE;
+  const line = (
+    key: string,
+    color: string,
+    solid: boolean,
+  ): TimeSeriesSeriesSpec => ({
     key,
     axisId: kind.axis.id,
     dataKey: (row) => row.values?.[key] ?? null,
@@ -91,44 +105,74 @@ export function FleetSignalChart({
     // Controller tab without restating them here. The draft is solid where the live one is
     // dashed, so the two read apart even where they share a colour and a value.
     ...(solid
-      ? { strokeWidth: 2.5, connectNulls: style.connectNulls, formatter: style.formatter }
+      ? {
+          strokeWidth: 2.5,
+          connectNulls: style.connectNulls,
+          formatter: style.formatter,
+        }
       : style),
   });
   const series = [
     line(kind.liveKeys[0], kind.colors[0], false),
     line(kind.liveKeys[1], kind.colors[1], false),
     ...(draftBands.length > 0
-      ? [line(kind.draftKeys[0], kind.colors[0], true), line(kind.draftKeys[1], kind.colors[1], true)]
+      ? [
+          line(kind.draftKeys[0], kind.colors[0], true),
+          line(kind.draftKeys[1], kind.colors[1], true),
+        ]
       : []),
     ...(kind.assumedKeys && assumedGroup
-      ? kind.assumedKeys.map(
-          (key, i): TimeSeriesSeriesSpec => ({
-            key,
-            axisId: kind.axis.id,
-            dataKey: (row) => row.values?.[key] ?? null,
-            color: kind.colors[i],
-            ...ASSUMED_LINE_STYLE,
-          }),
-        )
+      ? kind.assumedKeys.map((key, i): TimeSeriesSeriesSpec => ({
+          key,
+          axisId: kind.axis.id,
+          dataKey: (row) => row.values?.[key] ?? null,
+          color: kind.colors[i],
+          ...ASSUMED_LINE_STYLE,
+        }))
       : []),
   ];
 
+  const ended = (signals?.repetitionsEnded ?? []).filter((r) =>
+    r.payloadTypes.some((t) => kind.types.includes(t)),
+  );
+  const endedNotes = ended.map((r) => (
+    <Alert
+      severity="warning"
+      key={r.eventID}
+      data-testid={`fleet-${kind.id}-repetition-ended`}
+    >
+      “{r.eventName ?? r.eventID}” stopped repeating on{" "}
+      {new Date(r.endedAt).toLocaleString()}: receivers unroll a repeating event
+      for at most 2000 intervals from its first one. Since then the VENs plan
+      with the {kind.id} they assume{kind.assumedKeys ? " (dotted)" : ""}.
+    </Alert>
+  ));
   if (rows.length === 0) {
     return (
-      <EmptyState
-        message={loading ? loadingSignalMessage(kind.id) : noSignalMessage(kind.id, windowMinutes, aheadMinutes)}
-        testId={loading ? `fleet-${kind.id}-loading` : `fleet-${kind.id}-empty`}
-        height={TARIFF_CHART_HEIGHT}
-      />
+      <>
+        {endedNotes}
+        <EmptyState
+          message={
+            loading
+              ? loadingSignalMessage(kind.id)
+              : noSignalMessage(kind.id, windowMinutes, aheadMinutes)
+          }
+          testId={
+            loading ? `fleet-${kind.id}-loading` : `fleet-${kind.id}-empty`
+          }
+          height={TARIFF_CHART_HEIGHT}
+        />
+      </>
     );
   }
 
   return (
     <>
+      {endedNotes}
       {otherGroups > 0 && (
         <Alert severity="info" data-testid={`fleet-${kind.id}-other-groups`}>
-          {otherGroups} other {kind.id}(s) are in force for other VENs. The dashed line is{" "}
-          {live.label}; the Fleet page shows all of them.
+          {otherGroups} other {kind.id}(s) are in force for other VENs. The
+          dashed line is {live.label}; the Fleet page shows all of them.
         </Alert>
       )}
       <SignalLinesChart
@@ -142,9 +186,20 @@ export function FleetSignalChart({
         axis={kind.axis}
         testId={`fleet-${kind.id}-chart`}
       />
-      <Typography variant="caption" color="text.secondary" data-testid={`fleet-${kind.id}-source`}>
-        VTN events as of now · {live?.label ?? `no ${kind.id} announced`} · {knownVens} VENs known
-        {assumedGroup && <> · dotted: what {assumedGroup.vens.length} VEN(s) plan with, from their plans</>}
+      <Typography
+        variant="caption"
+        color="text.secondary"
+        data-testid={`fleet-${kind.id}-source`}
+      >
+        VTN events as of now · {live?.label ?? `no ${kind.id} announced`} ·{" "}
+        {knownVens} VENs known
+        {assumedGroup && (
+          <>
+            {" "}
+            · dotted: what {assumedGroup.vens.length} VEN(s) plan with, from
+            their plans
+          </>
+        )}
       </Typography>
     </>
   );

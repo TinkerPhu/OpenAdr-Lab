@@ -36,6 +36,9 @@ export function SignalEffectCard({
   );
 }
 
+/** How old the newest event may be for the picker to open on it. */
+const RECENT_MS = 24 * 3600_000;
+
 type DatedEvent = VtnEvent & { id: string; createdDateTime: string };
 
 /** Every event on the VTN that has an id and a creation time, newest first. */
@@ -49,7 +52,11 @@ export function eventsNewestFirst(events: VtnEvent[]): DatedEvent[] {
 export function SignalEffectPicker({ nowMs }: { nowMs: number }) {
   const events = useEvents();
   const all = useMemo(() => eventsNewestFirst(events.data ?? []), [events.data]);
-  const [chosenId, setChosenId] = useState("");
+  const [picked, setPicked] = useState("");
+  // Until one is picked: the newest event of the last day, usually the one just published.
+  const newest = all[0];
+  const recent = newest && nowMs - Date.parse(newest.createdDateTime) <= RECENT_MS ? newest.id : "";
+  const chosenId = picked || recent;
   const chosen = all.find((e) => e.id === chosenId);
   return (
     <Stack spacing={2} data-testid="signal-effect-picker">
@@ -59,7 +66,7 @@ export function SignalEffectPicker({ nowMs }: { nowMs: number }) {
         size="small"
         label="See the effect of"
         value={chosenId}
-        onChange={(e) => setChosenId(e.target.value)}
+        onChange={(e) => setPicked(e.target.value)}
         inputProps={{ "data-testid": "signal-effect-event-select" }}
         sx={{ maxWidth: 480 }}
         InputLabelProps={{ shrink: true }}

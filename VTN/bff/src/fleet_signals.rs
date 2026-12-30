@@ -62,6 +62,51 @@ pub fn event_targets(ev: &OadrEvent) -> Vec<String> {
     ev.content.targets.iter().map(|t| t.to_string()).collect()
 }
 
+/// An event whose repetition a receiver stops early (`lab_core::event_timing::repetition_cut_at`):
+/// past `ended_at` it applies to no VEN although its `duration` says it should.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepetitionEnded {
+    #[serde(rename = "eventID")]
+    pub event_id: String,
+    pub event_name: Option<String>,
+    pub ended_at: DateTime<Utc>,
+    pub payload_types: Vec<String>,
+}
+
+/// The events whose repetition ends before `to`, so the fleet signals can say why a signal
+/// stops: the VENs then fall back to what they assume (their profile's tariff).
+pub fn repetitions_ended(events: &[OadrEvent], to: DateTime<Utc>) -> Vec<RepetitionEnded> {
+    events
+        .iter()
+        .filter_map(|ev| {
+            let ended_at = lab_core::event_timing::repetition_cut_at(ev)?;
+            if ended_at >= to {
+                return None;
+            }
+            let mut payload_types: Vec<String> = ev
+                .content
+                .intervals
+                .iter()
+                .flatten()
+                .flat_map(|i| {
+                    i.payloads
+                        .iter()
+                        .map(|p| lab_core::event_timing::wire_name(&p.value_type))
+                })
+                .collect();
+            payload_types.sort();
+            payload_types.dedup();
+            Some(RepetitionEnded {
+                event_id: ev.id.to_string(),
+                event_name: ev.content.event_name.clone(),
+                ended_at,
+                payload_types,
+            })
+        })
+        .collect()
+}
+
 /// The bands that apply to one VEN inside `[from, to)`: of the events that reach it (its targets
 /// as its VEN object carries them, `ven_targets::reaches`, so a tag counts), the winner
 /// of every overlap, per payload type, ranked the way the VEN ranks them

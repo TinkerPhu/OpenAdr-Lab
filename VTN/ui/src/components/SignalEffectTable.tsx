@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { Alert, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from "@mui/material";
+import { Alert, Stack, Typography } from "@mui/material";
 import { useSignalEffect } from "../api/hooks";
 import type { FleetPlan, SignalFreedom, VenSignalEffect } from "../api/types";
 import { FleetPlanChart } from "./FleetPlanChart";
+import { HourStrip } from "./HourStrip";
 
 const MINUS = "−";
 const signed = (n: number, digits = 1) => `${n < 0 ? MINUS : "+"}${Math.abs(n).toFixed(digits)}`;
@@ -33,6 +34,13 @@ export function venEffectPlans(e: VenSignalEffect): { after: FleetPlan; before: 
     vensWithoutPlan: [],
   });
   return { after: plan((h) => h.afterKw), before: plan((h) => h.beforeKw) };
+}
+
+/** A change's shade: red for more import, green for less, stronger with size (full at 5 kW). */
+export function changeShade(kw: number | null): string | undefined {
+  if (kw === null || Math.abs(kw) < 0.05) return undefined;
+  const alpha = Math.min(Math.abs(kw) / 5, 1) * 0.45 + 0.05;
+  return kw > 0 ? `rgba(211, 47, 47, ${alpha.toFixed(2)})` : `rgba(46, 125, 50, ${alpha.toFixed(2)})`;
 }
 
 function FreedomLine({ f }: { f: SignalFreedom }) {
@@ -70,42 +78,52 @@ export function SignalEffectTable({ eventId, since, nowMs }: { eventId: string; 
   // The VEN whose hours are drawn: the one clicked, else the first with compared hours.
   const shown = vens.find((e) => e.ven === picked) ?? vens.find((e) => e.hours.length > 0);
   const plans = shown ? venEffectPlans(shown) : undefined;
+  const hourStarts = [...new Set(vens.flatMap((e) => e.hours.map((h) => h.start)))].sort();
   return (
     <Stack spacing={1} data-testid="signal-effect">
       <FreedomLine f={freedom} />
-      <Table size="small">
-        <TableHead>
-          <TableRow>
-            <TableCell>VEN</TableCell>
-            <TableCell>Replanned</TableCell>
-            <TableCell>Net change</TableCell>
-            <TableCell>Assets moved</TableCell>
-            <TableCell>Extra cost</TableCell>
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {vens.map((e) => (
-            <TableRow
-              key={e.ven}
-              data-testid={`signal-effect-${e.ven}`}
-              hover
-              selected={e.ven === shown?.ven}
-              onClick={() => setPicked(e.ven)}
-              sx={{ cursor: "pointer" }}
-            >
-              <TableCell>{e.ven}</TableCell>
-              <TableCell>{e.beforePlanId === null ? "no plan before" : e.replanned ? "yes" : "not yet"}</TableCell>
-              <TableCell>{e.hours.length === 0 ? "—" : `${signed(e.netChangeKwh)} kWh`}</TableCell>
-              <TableCell data-testid={`signal-effect-${e.ven}-assets`}>{assetMoves(e)}</TableCell>
-              <TableCell>{e.extraCostEur === null ? "—" : `${signed(e.extraCostEur, 2)} EUR`}</TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+      <HourStrip
+        testId="signal-effect-matrix"
+        minCellWidth={40}
+        columns={hourStarts.map((start) => ({ start }))}
+        rows={vens.map((e) => {
+          const change = (i: number) => {
+            const h = e.hours.find((x) => x.start === hourStarts[i]);
+            return h ? h.afterKw - h.beforeKw : null;
+          };
+          return {
+            label: e.ven,
+            testId: `signal-effect-${e.ven}`,
+            selected: e.ven === shown?.ven,
+            onClick: () => setPicked(e.ven),
+            cell: (i: number) => {
+              const d = change(i);
+              return d === null ? "" : Math.abs(d) < 0.05 ? "·" : signed(d);
+            },
+            cellBackground: (i: number) => changeShade(change(i)),
+          };
+        })}
+        trailing={[
+          {
+            header: "Replanned",
+            cell: (r) => (vens[r].beforePlanId === null ? "no plan before" : vens[r].replanned ? "yes" : "not yet"),
+          },
+          { header: "Net kWh", cell: (r) => (vens[r].hours.length === 0 ? "—" : signed(vens[r].netChangeKwh)) },
+          { header: "Extra EUR", cell: (r) => (vens[r].extraCostEur === null ? "—" : signed(vens[r].extraCostEur, 2)) },
+          {
+            header: "Assets moved",
+            cell: (r) => <span data-testid={`signal-effect-${vens[r].ven}-assets`}>{assetMoves(vens[r])}</span>,
+          },
+        ]}
+      />
+      <Typography variant="caption" color="text.secondary">
+        Per hour, the change of each VEN&apos;s planned net power in kW (after − before; red: more import,
+        green: less). Click a VEN for its chart.
+      </Typography>
       {shown && plans ? (
         <Stack spacing={0.5} data-testid="signal-effect-ven-chart">
           <Typography variant="subtitle2" data-testid="signal-effect-ven-chart-title">
-            {shown.ven}: its plan per hour, after the signal, and faint before it. Click a row for another VEN.
+            {shown.ven}: its plan per hour, after the signal, and faint before it. Click another VEN above.
           </Typography>
           <FleetPlanChart plan={plans.after} reference={plans.before} nowMs={nowMs} />
         </Stack>

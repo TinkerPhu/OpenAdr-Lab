@@ -472,6 +472,24 @@ ahead only, and every chart on it draws the same window, the next 48 h, so a pri
 above the plan change it causes. What already happened is on the Fleet page.
 
 **What the lab does:**
+- **The page reads in the order of a visit,** five numbered sections:
+  1. **Whom**: the scope chips and the objective. This bar stays in view while scrolling, and the
+     VEN checkboxes open only on "Single VENs…".
+  2. **The next 48 h**: the signals, the plan and the target.
+  3. **Act**: one tab each for the Advisor, Tariff by hand and Limits by hand. The tab is kept in
+     the address (`?lever=`).
+  4. **Outcome**: a signal's effect.
+  5. **Review**: the run log and how far to trust the plan, folded.
+
+  Every per-hour table is a horizontal hour strip: hours left to right, the same order as the charts,
+  a heavier rule and the day's name where a day starts, and the quantities as rows. These are the
+  target's planned/target/gap, the tariff grid, the advisor's suggested prices and limits, and a
+  signal's effect per VEN. Tests: `VTN/ui/src/__tests__/HourStrip.test.tsx`, `Steering.test.tsx`.
+- **A tariff that stopped repeating** is named above its chart. Receivers unroll a repeating event for
+  at most 2000 intervals from its first one, so a `P9999Y` daily tariff started months ago stops
+  applying, and the VENs fall back to the tariff they assume (dotted). The fleet signals list such
+  events (`repetitionsEnded`; GB-79). Tests: `fleet_steering.feature` ("A repeating tariff that
+  receivers stop early …"), `FleetSignalChart.test.tsx`.
 - **The next 48 h:** one card stacks the tariff in force, the limits in force and the plan of the
   steered VENs against the target, on one time axis. The plan is drawn hour by hour over all 48 hours
   even before there is a target.
@@ -556,7 +574,8 @@ above the plan change it causes. What already happened is on the Fleet page.
   the run releases the pins (stopped, done, failed, undone); an interrupted run releases them on Undo
   or when the 6 h run out.
 - **A signal's effect:** after a tariff or limit is published from the workbench, its before/after
-  card shows, besides the fleet's plan before and after, one row per targeted VEN: whether it
+  card shows, besides the fleet's plan before and after, one row per targeted VEN, with its change of
+  planned kW per hour from left to right (red: more import, green: less) and then its totals: whether it
   replanned (or had no plan before), its net energy change, the energy each asset planned more and
   less of (e.g. `ev +7.0 / −7.0 kWh` for a shifted charge) and what its new plan costs more at the
   tariffs each plan was made with. Above the rows, the freedom the signal took: for limits the

@@ -5,11 +5,6 @@ import {
   IconButton,
   MenuItem,
   Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableRow,
   TextField,
   Typography,
 } from "@mui/material";
@@ -35,12 +30,14 @@ import {
   targetSlots,
 } from "../utils/steeringTarget";
 import { DraftEditLayer } from "./DraftEditLayer";
+import { HourStrip } from "./HourStrip";
 import { SteeringChart, STEERING_AXIS_ID, type BandHalfWidth } from "./SteeringChart";
 
 /** Hours a target started from the plan covers: the cockpit's whole window (the BFF's `MAX_SLOTS`). */
 const NEW_TARGET_HOURS = 48;
 
-const kw = (v: number | null) => (v === null ? "—" : `${v.toFixed(1)} kW`);
+/** A kW figure in an hour strip cell: the unit is in the strip's caption. */
+const kwShort = (v: number | null) => (v === null ? "—" : v.toFixed(1));
 const hhmm = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 /**
@@ -265,54 +262,60 @@ export function TargetEditor({
       )}
 
       {rows.length > 0 && (
-        <Table size="small" data-testid="target-gap-table">
-          <TableHead>
-            <TableRow>
-              <TableCell>Hour</TableCell>
-              <TableCell>Planned</TableCell>
-              <TableCell>Target</TableCell>
-              <TableCell>Gap</TableCell>
-              <TableCell>VENs</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {rows.map((r, i) => (
-              <TableRow key={r.start} data-testid={`gap-row-${i}`}>
-                <TableCell>{hhmm(r.start)}</TableCell>
-                <TableCell>{kw(r.plannedKw)}</TableCell>
-                <TableCell>
-                  <Stack direction="row" alignItems="center">
-                    <IconButton
-                      size="small"
-                      aria-label={`lower ${hhmm(r.start)}`}
-                      onClick={() => setEdited(stepValue(series, i, TARGET_KEY, -1, entry))}
-                      data-testid={`target-down-${i}`}
-                    >
-                      <ArrowDownwardIcon fontSize="inherit" />
-                    </IconButton>
-                    <span data-testid={`target-value-${i}`}>{kw(r.targetKw)}</span>
-                    <IconButton
-                      size="small"
-                      aria-label={`raise ${hhmm(r.start)}`}
-                      onClick={() => setEdited(stepValue(series, i, TARGET_KEY, 1, entry))}
-                      data-testid={`target-up-${i}`}
-                    >
-                      <ArrowUpwardIcon fontSize="inherit" />
-                    </IconButton>
-                  </Stack>
-                </TableCell>
-                <TableCell data-testid={`gap-value-${i}`}>
-                  {r.gapKw === null ? "—" : `${r.gapKw > 0 ? "+" : ""}${r.gapKw.toFixed(1)} kW`}
-                </TableCell>
-                <TableCell data-testid={r.complete ? undefined : `gap-incomplete-${i}`}>
-                  {r.complete
-                    ? `${r.contributingVens}`
-                    : `${r.contributingVens} of ${gap.data.gap.steeredVens} VENs`}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+        <HourStrip
+          testId="target-gap-table"
+          columns={rows.map((r, i) => ({ start: r.start, testId: `gap-row-${i}` }))}
+          rows={[
+            { label: "Planned", cellTestId: (i) => `planned-value-${i}`, cell: (i) => kwShort(rows[i].plannedKw) },
+            {
+              label: "Target",
+              cell: (i) => (
+                <Stack alignItems="center" spacing={0}>
+                  <IconButton
+                    size="small"
+                    sx={{ p: 0 }}
+                    aria-label={`raise ${hhmm(rows[i].start)}`}
+                    onClick={() => setEdited(stepValue(series, i, TARGET_KEY, 1, entry))}
+                    data-testid={`target-up-${i}`}
+                  >
+                    <ArrowUpwardIcon fontSize="inherit" />
+                  </IconButton>
+                  <span data-testid={`target-value-${i}`}>{kwShort(rows[i].targetKw)}</span>
+                  <IconButton
+                    size="small"
+                    sx={{ p: 0 }}
+                    aria-label={`lower ${hhmm(rows[i].start)}`}
+                    onClick={() => setEdited(stepValue(series, i, TARGET_KEY, -1, entry))}
+                    data-testid={`target-down-${i}`}
+                  >
+                    <ArrowDownwardIcon fontSize="inherit" />
+                  </IconButton>
+                </Stack>
+              ),
+            },
+            {
+              label: "Gap",
+              cellTestId: (i) => `gap-value-${i}`,
+              cell: (i) => {
+                const g = rows[i].gapKw;
+                return g === null ? "—" : `${g > 0 ? "+" : ""}${g.toFixed(1)}`;
+              },
+            },
+            {
+              label: "VENs",
+              cellTestId: (i) => (rows[i].complete ? undefined : `gap-incomplete-${i}`),
+              cell: (i) =>
+                rows[i].complete
+                  ? `${rows[i].contributingVens}`
+                  : `${rows[i].contributingVens} of ${gap.data.gap.steeredVens} VENs`,
+            },
+          ]}
+        />
+      )}
+      {rows.length > 0 && (
+        <Typography variant="caption" color="text.secondary">
+          kW per hour; positive = import. Gap = planned − target.
+        </Typography>
       )}
     </Stack>
   );

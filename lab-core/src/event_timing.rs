@@ -149,6 +149,21 @@ pub fn timed_intervals(event: &OadrEvent) -> Vec<TimedInterval<'_>> {
     out
 }
 
+/// Where a receiver stops an event early: the end of the last interval it unrolls when the
+/// repetition reaches `MAX_LOOPED_INTERVALS` before the end `event.duration` declares. Past that
+/// instant the event no longer applies, though its declaration says it should: a daily tariff with
+/// `"P9999Y"` from 2026-09-23 ran out on 2026-12-15. `None` when the unrolled sequence reaches the
+/// declared end, or the event does not repeat.
+pub fn repetition_cut_at(event: &OadrEvent) -> Option<DateTime<Utc>> {
+    let out = timed_intervals(event);
+    if out.len() < MAX_LOOPED_INTERVALS {
+        return None;
+    }
+    let event_end = event_window_end(event, &base_intervals(event))?;
+    let last = out.last()?.end;
+    (last < event_end).then_some(last)
+}
+
 /// Where `event.duration` puts the end of the event, or `None` when the event
 /// declares no duration or nothing to anchor it to. Unlike the looping-only
 /// reading, this is returned whether it falls before or after the sequence ends.
@@ -581,6 +596,34 @@ mod tests {
             spans(&e),
             vec![(at(0, 0), at(0, 30)), (at(0, 30), at(0, 45))]
         );
+    }
+
+    #[test]
+    fn repetition_cut_at_names_where_a_persistent_tariff_runs_out_and_none_otherwise() {
+        let intervals: Vec<_> = (0..24).map(|i| limit_interval(i, 5.0)).collect();
+        let forever = event(json!({
+            "id": "tariff-forever", "programID": "p",
+            "duration": "P9999Y",
+            "intervalPeriod": {"start": "2026-09-23T00:00:00Z", "duration": "PT1H"},
+            "intervals": intervals
+        }));
+        // 2000 hourly intervals from 2026-09-23 00:00 end on 2026-12-15 08:00.
+        assert_eq!(
+            repetition_cut_at(&forever),
+            Some(
+                DateTime::parse_from_rfc3339("2026-12-15T08:00:00Z")
+                    .unwrap()
+                    .with_timezone(&Utc)
+            )
+        );
+        let intervals: Vec<_> = (0..24).map(|i| limit_interval(i, 5.0)).collect();
+        let week = event(json!({
+            "id": "tariff-week", "programID": "p",
+            "duration": "P7D",
+            "intervalPeriod": {"start": "2026-09-23T00:00:00Z", "duration": "PT1H"},
+            "intervals": intervals
+        }));
+        assert_eq!(repetition_cut_at(&week), None);
     }
 
     #[test]

@@ -85,6 +85,7 @@ describe("SteeringPage", () => {
   it("hands the ticked VENs to the objective control and the target", () => {
     renderSteering();
     expect(screen.getByTestId("ven-picker-summary")).toHaveTextContent("Whole fleet: all 3 VENs");
+    fireEvent.click(screen.getByTestId("ven-picker-single"));
     fireEvent.click(screen.getByTestId("ven-pick-ven-5"));
     expect(screen.getByTestId("ven-picker-summary")).toHaveTextContent("1 of 3 VENs");
     expect(last("objective")).toEqual(["ven-5"]);
@@ -131,5 +132,21 @@ describe("SteeringPage", () => {
     for (const w of seen.workbench) {
       expect((w as unknown[])[2]).toEqual({ backMinutes: 0, aheadMinutes: 48 * 60, tickMinutes: 360 });
     }
+  });
+
+  // UC 16: the page reads in the order of the stories, and Act shows one lever at a time.
+  it("SteeringPage_shows_its_sections_in_story_order_and_one_lever_at_a_time", () => {
+    renderSteering("/steering?lever=tariff");
+    const order = ["steering-vens-card", "steering-target-card", "steering-act-card", "steering-effect-card", "steering-review-card"]
+      .map((id) => screen.getByTestId(id));
+    for (let i = 1; i < order.length; i++) {
+      expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    expect(screen.getByTestId("steer-tariff-stub")).toBeVisible();
+    expect(screen.getByTestId("steer-limit-stub")).not.toBeVisible();
+    expect(screen.getByTestId("steering-advisor-card")).not.toBeVisible();
+    fireEvent.click(screen.getByTestId("steering-lever-limits"));
+    expect(screen.getByTestId("steer-limit-stub")).toBeVisible();
+    expect(screen.getByTestId("steer-tariff-stub")).not.toBeVisible();
   });
 });
