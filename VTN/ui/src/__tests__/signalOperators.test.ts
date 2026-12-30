@@ -7,10 +7,11 @@ const REGISTRY = buildSignalRegistry([
   { payloadType: "PRICE", units: "KWH", currency: "EUR" },
   { payloadType: "EXPORT_PRICE", units: "KWH", currency: "EUR" },
 ]);
-const MIDNIGHT = Date.parse("2026-10-18T00:00:00Z");
+// Local midnight (the tests run in Europe/Zurich): the operators work on local hours.
+const MIDNIGHT = new Date(2026, 9, 18).getTime();
 const HOUR = 3_600_000;
 
-/** 24 hourly rows from UTC midnight; PRICE = hour/100 + 0.1, so every row is distinguishable. */
+/** 24 hourly rows from local midnight; PRICE = hour/100 + 0.1, so every row is distinguishable. */
 function day(duration: string | null = "P9999Y"): SignalDraft {
   return draftFromPattern(
     { programID: "p", eventName: "tou", duration },
@@ -83,7 +84,7 @@ describe("cap", () => {
 });
 
 describe("addRange", () => {
-  it("adds an amount to the rows starting inside [from, to) UTC hours", () => {
+  it("adds an amount to the rows starting inside [from, to) local hours", () => {
     const out = applyOperator("addRange", day(), REGISTRY, "PRICE", { from: 17, to: 20, delta: 0.2 });
     expect(out.intervals[16].values.PRICE).toBe(0.26);
     expect(out.intervals[17].values.PRICE).toBe(0.47);

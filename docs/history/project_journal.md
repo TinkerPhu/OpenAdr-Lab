@@ -18144,3 +18144,20 @@ both UIs; and `PageErrorBoundary`, placed by `AppShell` around the routed page (
 the bar and navigation and names the error if a page still fails to draw.
 
 **Tests:** `TimeSeriesTooltip.test.ts`, `PageErrorBoundary.test.tsx` (VTN UI).
+
+## The Steering page on one clock: local time and one time axis (fix/steering-local-time)
+
+**Why:** the operator found the page mixing clocks. Six-hourly chart ticks were counted from the Unix
+epoch, so they fell on UTC's 00/06/12/18 (01/07/13/19 CET); the tariff grid, its hour operators, the
+drag label and the gap message were UTC; other tables local; the Outcome section drew the event's own
+span instead of the page window. **What:** one module, `lab-ui/src/localTime.ts`, owns how a time of
+day is shown (local, 24 h) and where wall-clock ticks fall (`localWallClockTicks`, used by the shared
+`roundedTimeTicks`, so both UIs tick on local hours). The three copies of `hhmm` in the advisor and
+target components, HourStrip's own day/hour labels and its `utc` switch are gone. Advisor event names
+carry a local stamp with its offset. The Outcome section gets the cockpit window. The UI tests now
+run in Europe/Zurich (`test.env.TZ` in both vite configs), so a UTC label where a local one belongs
+fails on any machine; four tests that assumed UTC hours now state local hours.
+
+**Tests:** `localTime.test.ts` (incl. a clock-change day), `HourStrip.test.tsx`,
+`signalOperators.test.ts`, `signalDraft.test.ts`, `SignalEffectCard.test.tsx`,
+`SignalEffectTable.test.tsx`.

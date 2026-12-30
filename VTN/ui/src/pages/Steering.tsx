@@ -213,7 +213,7 @@ export function SteeringPage() {
           Opens on the newest event of the last day; pick any other. What each targeted VEN planned just
           before the event was created, against its plan now, per hour and asset.
         </Typography>
-        <SignalEffectPicker nowMs={nowMs} />
+        <SignalEffectPicker nowMs={nowMs} window={COCKPIT_WINDOW} />
       </Paper>
 
       <Accordion disableGutters data-testid="steering-review-card">

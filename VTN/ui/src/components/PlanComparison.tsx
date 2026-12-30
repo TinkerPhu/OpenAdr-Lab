@@ -3,6 +3,7 @@ import { useFleetPlan } from "../api/hooks";
 import { planDelta, type DirectionDelta } from "../utils/planDelta";
 import { instantBefore } from "../utils/fleetPlan";
 import { FleetPlanChart } from "./FleetPlanChart";
+import { localHhmm } from "@lab/ui/localTime";
 
 const MINUS = "−";
 const signed = (n: number) => `${n < 0 ? MINUS : "+"}${Math.abs(n).toFixed(1)}`;
@@ -120,7 +121,7 @@ export function PlanComparison({
         </Table>
       )}
       <Typography variant="caption" color="text.secondary">
-        Faint: the plan as of just before {what} at {new Date(changedMs).toLocaleTimeString()}.
+        Faint: the plan as of just before {what} at {localHhmm(changedMs)}.
         Solid: the plan now. Forecast changes move plans too, not only the tariff.
       </Typography>
     </Stack>

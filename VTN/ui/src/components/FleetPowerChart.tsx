@@ -19,6 +19,7 @@ import { LAB_LOCATION } from "../utils/labLocation";
 import type { FleetHistory } from "../api/types";
 import { venColor, FLEET_SUM_COLOR } from "../utils/venColor";
 import { compareVenNames } from "../utils/venOrder";
+import { localTimeTick } from "@lab/ui/localTime";
 
 /** The series key the fleet total is drawn under. Prefixed so it can never
  *  collide with a VEN actually named "fleet". */
@@ -191,7 +192,7 @@ export function FleetPowerChart({
         xAxisTicks={ticks}
         xAxisInterval={FLEET_TICK_INTERVAL}
         height={CHART_HEIGHT}
-        xAxisTickFormatter={(ts: number) => new Date(ts).toLocaleTimeString()}
+        xAxisTickFormatter={localTimeTick}
         interactiveLegend
         testId="fleet-power-chart"
       />

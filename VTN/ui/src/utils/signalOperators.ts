@@ -7,10 +7,11 @@
  * `SignalDraft -> SignalDraft` over one signal column: it never touches the times, the other
  * columns or the recurrence, so what a recurring series repeats by stays what the user set.
  *
- * Hours are UTC hours of the row's start, the same clock the grid shows.
+ * Hours are local hours of the row's start, the same clock the grid shows.
  */
 import type { DraftInterval, SignalDraft } from "./signalDraft";
 import { lookupSignal, type SignalRegistry } from "./signalRegistry";
+import { localHourOfDay } from "@lab/ui/localTime";
 
 const HOUR_MS = 3_600_000;
 
@@ -38,10 +39,7 @@ function roundToStep(value: number, step: number): number {
   return Number((Math.round(value / step) * step).toFixed(decimals));
 }
 
-const hourOfDay = (row: DraftInterval) => {
-  const d = new Date(row.start);
-  return d.getUTCHours() + d.getUTCMinutes() / 60;
-};
+const hourOfDay = (row: DraftInterval) => localHourOfDay(row.start);
 
 /** `[from, to)`, wrapping past midnight when `from > to` (22 -> 6 is the night). */
 const inHours = (h: number, from: number, to: number) =>
@@ -53,8 +51,8 @@ const isRepeating = (d: SignalDraft) =>
 const column = (d: SignalDraft, type: string) => d.intervals.map((r) => r.values[type]);
 
 const hourParams = (from: string, to: string, fromDefault: number, toDefault: number): OperatorParam[] => [
-  { key: from, label: `${from} (UTC h)`, default: fromDefault, step: 1 },
-  { key: to, label: `${to} (UTC h)`, default: toDefault, step: 1 },
+  { key: from, label: `${from} (h)`, default: fromDefault, step: 1 },
+  { key: to, label: `${to} (h)`, default: toDefault, step: 1 },
 ];
 
 export const SIGNAL_OPERATORS: Record<string, SignalOperator> = {

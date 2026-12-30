@@ -9,6 +9,7 @@ import type { GapRow, PlanHour } from "../api/types";
 import { fleetChartTicks, FLEET_AXIS_WIDTH, FLEET_TICK_INTERVAL } from "./fleetChartWindow";
 import { FLEET_LIMIT_KEY } from "../utils/fleetTariff";
 import { LIMIT_KIND } from "../utils/signalKinds";
+import { localTimeTick } from "@lab/ui/localTime";
 
 /** The steering chart's y axis; the target's drag layer reads its scale by this id. */
 export const STEERING_AXIS_ID = "steering";
@@ -160,7 +161,7 @@ export function SteeringChart({
       xAxisTicks={fleetChartTicks(tMin, tMax, tickMinutes)}
       xAxisInterval={FLEET_TICK_INTERVAL}
       height={CELL_CHART_HEIGHT * 2}
-      xAxisTickFormatter={(ts: number) => new Date(ts).toLocaleTimeString()}
+      xAxisTickFormatter={localTimeTick}
       interactiveLegend
       testId="steering-chart"
     />

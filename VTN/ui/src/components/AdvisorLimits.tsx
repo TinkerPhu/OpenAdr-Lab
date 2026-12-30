@@ -1,8 +1,8 @@
 import { Typography } from "@mui/material";
 import { HourStrip } from "./HourStrip";
 import type { HourLimits } from "../api/types";
+import { localHhmm } from "@lab/ui/localTime";
 
-const hhmm = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 /**
  * The import limits a round publishes (`steering_limits::split`), hour by hour: what the fleet is
@@ -23,7 +23,7 @@ export function LimitsTable({ hours, testId, common = false }: { hours: HourLimi
     <HourStrip
       testId={testId}
       minCellWidth={52}
-      columns={hours.map((h) => ({ start: h.start, testId: `${testId}-${hhmm(h.start)}` }))}
+      columns={hours.map((h) => ({ start: h.start, testId: `${testId}-${localHhmm(h.start)}` }))}
       rows={[
         { label: "Fleet limit kW", cell: (i) => kw(hours[i].fleetLimitKw) },
         ...(common

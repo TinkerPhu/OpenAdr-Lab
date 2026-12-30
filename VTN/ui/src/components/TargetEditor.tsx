@@ -32,13 +32,13 @@ import {
 import { DraftEditLayer } from "./DraftEditLayer";
 import { HourStrip } from "./HourStrip";
 import { SteeringChart, STEERING_AXIS_ID, type BandHalfWidth } from "./SteeringChart";
+import { localHhmm } from "@lab/ui/localTime";
 
 /** Hours a target started from the plan covers: the cockpit's whole window (the BFF's `MAX_SLOTS`). */
 const NEW_TARGET_HOURS = 48;
 
 /** A kW figure in an hour strip cell: the unit is in the strip's caption. */
 const kwShort = (v: number | null) => (v === null ? "—" : v.toFixed(1));
-const hhmm = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 /**
  * The target fleet curve: drawn by dragging on the chart or nudged hour by hour, kept by the BFF,
@@ -278,7 +278,7 @@ export function TargetEditor({
                   <IconButton
                     size="small"
                     sx={{ p: 0 }}
-                    aria-label={`raise ${hhmm(rows[i].start)}`}
+                    aria-label={`raise ${localHhmm(rows[i].start)}`}
                     onClick={() => setEdited(stepValue(series, i, TARGET_KEY, 1, entry))}
                     data-testid={`target-up-${i}`}
                   >
@@ -288,7 +288,7 @@ export function TargetEditor({
                   <IconButton
                     size="small"
                     sx={{ p: 0 }}
-                    aria-label={`lower ${hhmm(rows[i].start)}`}
+                    aria-label={`lower ${localHhmm(rows[i].start)}`}
                     onClick={() => setEdited(stepValue(series, i, TARGET_KEY, -1, entry))}
                     data-testid={`target-down-${i}`}
                   >

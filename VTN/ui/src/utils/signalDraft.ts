@@ -22,6 +22,7 @@ import {
   type Recurrence,
 } from "./recurrence";
 import { lookupSignal, type SignalRegistry } from "./signalRegistry";
+import { localHhmm } from "@lab/ui/localTime";
 
 export interface DraftInterval {
   start: string;
@@ -79,7 +80,6 @@ export interface DraftIssue {
 }
 
 const ms = (iso: string) => Date.parse(iso);
-const hhmmUtc = (iso: string) => `${new Date(iso).toISOString().slice(11, 16)} UTC`;
 
 /** The payload types a stored event's `intervals` carry, once each, in order of appearance. */
 export function eventPayloadTypes(intervals: unknown): string[] {
@@ -360,7 +360,7 @@ export function validateDraft(draft: SignalDraft, registry: SignalRegistry): Dra
       issues.push({
         code: "gap",
         row,
-        message: `A repeating series has no price from ${hhmmUtc(prev.end)} to ${hhmmUtc(r.start)}.`,
+        message: `A repeating series has no price from ${localHhmm(prev.end)} to ${localHhmm(r.start)}.`,
       });
     }
   });

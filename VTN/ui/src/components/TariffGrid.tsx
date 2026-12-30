@@ -147,7 +147,6 @@ export function TariffGrid({ draft, registry, issues, onChange }: TariffGridProp
       </Stack>
 
       <HourStrip
-        utc
         testId="tariff-grid"
         minCellWidth={56}
         columns={draft.intervals.map((row, i) => ({
@@ -173,7 +172,7 @@ export function TariffGrid({ draft, registry, issues, onChange }: TariffGridProp
         }))}
       />
       <Typography variant="caption" color="text.secondary">
-        One column per interval, by its start in UTC. Click an hour to select it, shift-click to extend.
+        One column per interval, by its start in local time. Click an hour to select it, shift-click to extend.
       </Typography>
     </Stack>
   );

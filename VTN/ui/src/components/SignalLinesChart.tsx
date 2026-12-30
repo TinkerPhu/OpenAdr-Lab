@@ -12,6 +12,7 @@ import {
 } from "./fleetChartWindow";
 import { LAB_LOCATION } from "../utils/labLocation";
 import { TARIFF_AXIS, TARIFF_AXIS_ID, type SignalAxis } from "../utils/signalKinds";
+import { localTimeTick } from "@lab/ui/localTime";
 
 export { TARIFF_AXIS_ID };
 
@@ -121,7 +122,7 @@ export function SignalLinesChart({
       xAxisTicks={ticks}
       xAxisInterval={FLEET_TICK_INTERVAL}
       height={TARIFF_CHART_HEIGHT}
-      xAxisTickFormatter={(ts: number) => new Date(ts).toLocaleTimeString()}
+      xAxisTickFormatter={localTimeTick}
       interactiveLegend
       testId={testId}
     />

@@ -9,6 +9,7 @@ import { heldValue, tariffGroups } from "./fleetTariff";
 import { TARIFF_KIND } from "./signalKinds";
 import type { SignalDraft } from "./signalDraft";
 import type { SignalRegistry } from "./signalRegistry";
+import { localStamp } from "@lab/ui/localTime";
 
 export type AdvisorDraft =
   | { ok: true; draft: SignalDraft; fromTariff: string; mixed: boolean }
@@ -83,7 +84,7 @@ export function advisorDraft({
     mixed: touched.length > 1,
     draft: {
       programID: source?.programID ?? fallbackProgramID,
-      eventName: `steering ${new Date(nowMs).toISOString().slice(0, 16).replace("T", " ")} UTC`,
+      eventName: `steering ${localStamp(nowMs)}`,
       targets: [...vens],
       types,
       recurrence: { kind: "once" },

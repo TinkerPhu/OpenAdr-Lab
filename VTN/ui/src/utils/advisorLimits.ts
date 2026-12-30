@@ -7,6 +7,7 @@
  */
 import type { AdvisorStrategy, FlexibilityHour, TargetSlot } from "../api/types";
 import type { SignalDraft } from "./signalDraft";
+import { localStamp } from "@lab/ui/localTime";
 
 export const IMPORT_LIMIT = "IMPORT_CAPACITY_LIMIT";
 
@@ -55,7 +56,7 @@ export function limitDrafts({
   if (target.length === 0) return { ok: false, reason: "There is no target to steer to." };
   if (!hours) return { ok: false, reason: "Reading the VENs' flexibility…" };
   const steered = vens.length > 0 ? vens : [...new Set(hours.flatMap((h) => h.vens.map((v) => v.ven)))];
-  const stamp = new Date(nowMs).toISOString().slice(0, 16).replace("T", " ");
+  const stamp = localStamp(nowMs);
   const drafts: { ven: string; highest: (start: string) => number; draft: SignalDraft }[] = [];
   for (const ven of steered) {
     const highest = (start: string) =>
@@ -70,7 +71,7 @@ export function limitDrafts({
       highest: (start: string) => highest(start) ?? fallback,
       draft: {
         programID,
-        eventName: `steering limit ${ven} ${stamp} UTC`,
+        eventName: `steering limit ${ven} ${stamp}`,
         targets: [ven],
         types: [IMPORT_LIMIT],
         recurrence: { kind: "once" as const },
@@ -92,7 +93,7 @@ export function limitDrafts({
         ven: "",
         draft: {
           ...first,
-          eventName: `steering common limit ${stamp} UTC`,
+          eventName: `steering common limit ${stamp}`,
           targets: [...vens],
           intervals: target.map((slot) => ({
             start: slot.start,

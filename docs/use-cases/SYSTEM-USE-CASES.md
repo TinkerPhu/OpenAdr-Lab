@@ -472,6 +472,11 @@ ahead only, and every chart on it draws the same window, the next 48 h, so a pri
 above the plan change it causes. What already happened is on the Fleet page.
 
 **What the lab does:**
+- **One clock and one time axis:** every time on the page is local time on a 24-hour clock: chart
+  ticks, hour tables, the tariff grid and its hour operators, drag labels, messages and the names
+  the advisor gives its events ("steering 2026-12-30 21:13 UTC+1"). Every chart, including the
+  Outcome section's, draws the same 48 h window with ticks every 6 h at 00, 06, 12 and 18 local
+  (`lab-ui/src/localTime.ts`; tests `localTime.test.ts`). The wire stays UTC.
 - **The page reads in the order of a visit,** five numbered sections:
   1. **Whom**: the scope chips and the objective. This bar stays in view while scrolling, and the
      VEN checkboxes open only on "Single VENs…".

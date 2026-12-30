@@ -15,6 +15,7 @@ import {
   TARIFF_AXIS_ID,
   TARIFF_CHART_HEIGHT,
 } from "./SignalLinesChart";
+import { localStamp } from "@lab/ui/localTime";
 
 export { TARIFF_AXIS_ID };
 
@@ -155,7 +156,7 @@ export function FleetSignalChart({
       data-testid={`fleet-${kind.id}-repetition-ended`}
     >
       “{r.eventName ?? r.eventID}” stopped repeating on{" "}
-      {new Date(r.endedAt).toLocaleString()}: receivers unroll a repeating event
+      {localStamp(r.endedAt)}: receivers unroll a repeating event
       for at most 2000 intervals from its first one. Since then the VENs plan
       with the {kind.id} they assume{kind.assumedKeys ? " (dotted)" : ""}.
     </Alert>

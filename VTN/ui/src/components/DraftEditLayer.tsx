@@ -3,6 +3,7 @@ import type { SignalBand } from "../api/types";
 import { moveBoundary, patternIndexOfBand, snapValue } from "../utils/chartEdit";
 import { setValue, type EditableSeries } from "../utils/signalDraft";
 import type { SeriesEntries } from "../utils/signalRegistry";
+import { localHhmm } from "@lab/ui/localTime";
 
 /** What recharts hands a `<Customized>` component; only the scales and plot area are used. */
 type Scale = ((v: number) => number) & { invert: (p: number) => number };
@@ -137,7 +138,7 @@ export function DraftEditLayer<S extends EditableSeries>(props: DraftEditLayerPr
                   const p = svgPoint(e.currentTarget, e.clientX, e.clientY);
                   // Back onto the pattern: undo this repetition's offset from the first.
                   const patternMs = xScale.invert(p.x) - shift;
-                  setActive({ id: `edge-${i}`, label: new Date(patternMs).toISOString().slice(11, 16) + " UTC", x: p.x, y: p.y });
+                  setActive({ id: `edge-${i}`, label: localHhmm(patternMs), x: p.x, y: p.y });
                   const next = moveBoundary(draft, row - 1, patternMs, entry.intervalMinutes);
                   if (next !== draft) onChange(next);
                 }}

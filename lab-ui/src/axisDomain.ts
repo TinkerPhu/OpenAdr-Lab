@@ -1,3 +1,5 @@
+import { localWallClockTicks } from "./localTime";
+
 /**
  * Recharts YAxis domain enforcing a minimum span so a series that stays near
  * zero (e.g. control-loop residual noise) does not get auto-scaled to fill
@@ -121,7 +123,7 @@ const MAX_DENSE_TICKS = 16;
 const HOUR_MS = 3_600_000;
 
 /** Evenly-spaced X-axis tick timestamps within `[fromMs, toMs]`, snapped to the wall-clock
- * (e.g. 10:00, 10:30, 11:00) — recharts' default "nice" tick generation instead lands on
+ * in local time (e.g. 10:00, 10:30, 11:00) — recharts' default "nice" tick generation instead lands on
  * whatever offset the axis domain itself happens to start at (e.g. 10:09, 10:39), since the
  * domain here is `now - hoursBack*3600000`, not a round time.
  *
@@ -134,10 +136,8 @@ const HOUR_MS = 3_600_000;
  * wouldn't fit. */
 export function roundedTimeTicks(fromMs: number, toMs: number, intervalMinutes = 30): number[] {
   const intervalMs = intervalMinutes * 60_000;
-  const ticks: number[] = [];
-  for (let t = Math.ceil(fromMs / intervalMs) * intervalMs; t <= toMs; t += intervalMs) {
-    ticks.push(t);
-  }
+  // On the local wall clock (`localWallClockTicks`): a 6-hour axis ticks at 00/06/12/18 local.
+  const ticks = localWallClockTicks(fromMs, toMs, intervalMinutes);
   if (intervalMs < HOUR_MS && ticks.length > MAX_DENSE_TICKS) {
     return roundedTimeTicks(fromMs, toMs, 60);
   }

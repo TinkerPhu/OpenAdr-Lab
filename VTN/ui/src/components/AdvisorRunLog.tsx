@@ -2,6 +2,7 @@ import { Link, Table, TableBody, TableCell, TableHead, TableRow, Typography } fr
 import { useSteeringRuns } from "../api/hooks";
 import { useBffContext } from "../api/bffContext";
 import { STRATEGY_LABELS } from "../utils/advisorLimits";
+import { localStamp } from "@lab/ui/localTime";
 
 const kw = (v: number | null) => (v === null ? "—" : `${v.toFixed(1)} kW`);
 
@@ -41,7 +42,7 @@ export function AdvisorRunLog() {
         {runs.data.map((r) => (
           <TableRow key={r.id} data-testid={`advisor-run-log-${r.id}`}>
             <TableCell>{r.id}</TableCell>
-            <TableCell>{new Date(r.createdAt).toLocaleString()}</TableCell>
+            <TableCell>{localStamp(r.createdAt)}</TableCell>
             <TableCell>{r.vens.length === 0 ? "every VEN" : r.vens.join(", ")}</TableCell>
             <TableCell data-testid={`advisor-run-log-${r.id}-strategy`}>{STRATEGY_LABELS[r.strategy] ?? r.strategy}</TableCell>
             <TableCell>{r.state}</TableCell>

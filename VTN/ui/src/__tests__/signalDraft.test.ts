@@ -1,3 +1,4 @@
+import { localHhmm } from "@lab/ui/localTime";
 import { describe, it, expect } from "vitest";
 import {
   draftFromPattern,
@@ -150,11 +151,11 @@ describe("validateDraft", () => {
 
   it("flags a gap in a repeating pattern and names it", () => {
     const d = seeded();
-    d.intervals.splice(3, 1); // 03:00-04:00 is no longer covered
+    d.intervals.splice(3, 1); // 03:00-04:00 UTC is no longer covered; the message reads local time
     const issues = validateDraft(d, REGISTRY);
     const gap = issues.find((i) => i.code === "gap");
-    expect(gap?.message).toContain("03:00");
-    expect(gap?.message).toContain("04:00");
+    expect(gap?.message).toContain(`from ${localHhmm(MIDNIGHT + 3 * HOUR)} to ${localHhmm(MIDNIGHT + 4 * HOUR)}`);
+    expect(gap?.message).not.toContain("UTC");
   });
 
   it("allows the same gap when the series is not repeating", () => {

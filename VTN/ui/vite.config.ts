@@ -18,6 +18,9 @@ export default defineConfig({
     outDir: "dist",
   },
   test: {
+    // Times are shown in local time (lab-ui/src/localTime.ts): tests run in a zone away from UTC,
+    // so a UTC label where a local one belongs fails, on any machine.
+    env: { TZ: "Europe/Zurich" },
     globals: true,
     environment: "jsdom",
     setupFiles: ["src/__tests__/setup.ts"],

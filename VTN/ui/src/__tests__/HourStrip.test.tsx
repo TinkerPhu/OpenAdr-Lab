@@ -1,19 +1,16 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { dayRuns, HourStrip, hourLabel } from "../components/HourStrip";
+import { localDayLabel } from "@lab/ui/localTime";
+import { dayRuns, HourStrip } from "../components/HourStrip";
 
 const hours = ["2026-12-30T22:00:00Z", "2026-12-30T23:00:00Z", "2026-12-31T00:00:00Z", "2026-12-31T00:30:00Z"];
 
 describe("HourStrip", () => {
-  it("hourLabel_gives_the_hour_and_the_minutes_only_off_the_hour", () => {
-    expect(hourLabel("2026-12-30T22:00:00Z", true)).toBe("22");
-    expect(hourLabel("2026-12-31T00:30:00Z", true)).toBe("00:30");
-  });
-
-  it("dayRuns_groups_consecutive_columns_by_day", () => {
-    expect(dayRuns(hours.map((start) => ({ start })), true)).toEqual([
-      { first: 0, span: 2, label: "12-30 UTC" },
-      { first: 2, span: 2, label: "12-31 UTC" },
+  it("dayRuns_groups_consecutive_columns_by_local_day", () => {
+    // Tests run in Europe/Zurich (UTC+1): 23:00Z is already midnight of the 31st there.
+    expect(dayRuns(hours.map((start) => ({ start })))).toEqual([
+      { first: 0, span: 1, label: localDayLabel("2026-12-30T22:00:00Z") },
+      { first: 1, span: 3, label: localDayLabel("2026-12-31T00:00:00Z") },
     ]);
   });
 
@@ -21,7 +18,6 @@ describe("HourStrip", () => {
     const click = vi.fn();
     render(
       <HourStrip
-        utc
         testId="strip"
         columns={hours.map((start, i) => ({ start, testId: `col-${i}`, onClick: i === 1 ? click : undefined }))}
         rows={[
@@ -30,9 +26,11 @@ describe("HourStrip", () => {
         ]}
       />,
     );
-    expect(screen.getByTestId("strip-day-0")).toHaveTextContent("12-30 UTC");
-    expect(screen.getByTestId("strip-day-2")).toHaveTextContent("12-31 UTC");
-    expect(screen.getByTestId("col-3")).toHaveTextContent("00:30");
+    // Local time (Europe/Zurich in tests): the hour heads read 23, 00, 01, 01:30.
+    expect(screen.getByTestId("strip-day-0")).toHaveTextContent(localDayLabel("2026-12-30T22:00:00Z"));
+    expect(screen.getByTestId("strip-day-1")).toHaveTextContent(localDayLabel("2026-12-31T00:00:00Z"));
+    expect(screen.getByTestId("col-0")).toHaveTextContent("23");
+    expect(screen.getByTestId("col-3")).toHaveTextContent("01:30");
     expect(screen.getByTestId("row-planned")).toHaveTextContent("Plannedp0p1p2p3");
     expect(screen.getByTestId("p-2")).toHaveTextContent("p2");
     fireEvent.click(screen.getByTestId("col-1"));

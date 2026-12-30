@@ -9,6 +9,7 @@ import { EmptyState } from "@lab/ui/EmptyState";
 import { CELL_CHART_HEIGHT } from "@lab/ui/chartLayout";
 import type { VenPlan } from "../api/types";
 import { FLEET_SUM_COLOR, venColor } from "../utils/venColor";
+import { localTimeTick } from "@lab/ui/localTime";
 
 /** The series key the plan's net site power is drawn under; an asset cannot be named this. */
 export const NET_KEY = "__net__";
@@ -74,7 +75,7 @@ export function VenPlanChart({ plan, nowMs }: { plan: VenPlan; nowMs: number }) 
         nowMs={nowMs}
         referenceAxisId={AXIS_ID}
         height={CELL_CHART_HEIGHT}
-        xAxisTickFormatter={(ts: number) => new Date(ts).toLocaleTimeString()}
+        xAxisTickFormatter={localTimeTick}
         interactiveLegend
         testId="ven-plan-chart"
       />

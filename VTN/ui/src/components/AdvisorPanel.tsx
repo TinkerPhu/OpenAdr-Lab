@@ -34,6 +34,7 @@ import { LimitsTable } from "./AdvisorLimits";
 import { HourStrip } from "./HourStrip";
 import { replacedPriorities, toEventInput } from "../utils/signalDraft";
 import { TARIFF_KIND } from "../utils/signalKinds";
+import { localHhmm } from "@lab/ui/localTime";
 
 /** What a frozen run's chip says: while open, how many of its VENs report their forecasts pinned. */
 function frozenLabel(run: AdvisorRun, open: boolean, live: FleetVenLive[]): string {
@@ -53,7 +54,6 @@ const STOP_WORDS: Record<StopReason, string> = {
   nothing_to_steer: "nothing to steer: no hour has every steered VEN planned",
 };
 
-const hhmm = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const eur = (v: number | null) => (v === null ? "—" : v.toFixed(2));
 const kw = (v: number | null | undefined) => (v === null || v === undefined ? "—" : `${v.toFixed(1)} kW`);
 
@@ -66,7 +66,7 @@ function SuggestionTable({ hours }: { hours: SuggestedHour[] }) {
     <HourStrip
       testId="advisor-suggestion"
       minCellWidth={64}
-      columns={changed.map((h) => ({ start: h.start, testId: `advisor-hour-${hhmm(h.start)}` }))}
+      columns={changed.map((h) => ({ start: h.start, testId: `advisor-hour-${localHhmm(h.start)}` }))}
       rows={[
         { label: "Gap", cell: (i) => kw(changed[i].gapKw) },
         {
@@ -110,7 +110,7 @@ function RoundsTable({ run }: { run: AdvisorRun }) {
             {run.rounds.map((r) => (
               <TableRow key={r.n} data-testid={`advisor-round-${r.n}`}>
                 <TableCell>{r.n}</TableCell>
-                <TableCell>{new Date(r.publishedAt).toLocaleTimeString()}</TableCell>
+                <TableCell>{localHhmm(r.publishedAt)}</TableCell>
                 <TableCell>{r.changes.length}</TableCell>
                 <TableCell>
                   {r.replan?.label ?? "waiting…"}

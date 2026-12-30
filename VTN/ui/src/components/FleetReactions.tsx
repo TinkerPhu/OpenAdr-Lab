@@ -4,6 +4,7 @@ import {
 } from "@mui/material";
 import { useFleetReactions } from "../api/hooks";
 import { formatKwOrDash } from "@lab/ui/unitFormat";
+import { localHhmm } from "@lab/ui/localTime";
 
 /**
  * "Who saw this event, and what changed?" for one event id.
@@ -62,7 +63,7 @@ export function FleetReactions() {
                   {reactions.data.vens.map((v) => (
                     <TableRow key={v.venName} data-testid={`fleet-reaction-${v.venName}`}>
                       <TableCell>{v.venName}</TableCell>
-                      <TableCell>{new Date(v.seenAt).toLocaleTimeString()}</TableCell>
+                      <TableCell>{localHhmm(v.seenAt)}</TableCell>
                       {/* A VEN that saw the event and never replanned is a
                           real outcome, not missing data. And a replan the VEN
                           itself attributed to this event is a different claim
@@ -72,7 +73,7 @@ export function FleetReactions() {
                       <TableCell>
                         {v.replannedAt ? (
                           <>
-                            {new Date(v.replannedAt).toLocaleTimeString()}
+                            {localHhmm(v.replannedAt)}
                             <Typography
                               variant="caption"
                               display="block"

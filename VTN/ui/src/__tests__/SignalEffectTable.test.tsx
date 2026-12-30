@@ -63,6 +63,16 @@ describe("SignalEffectTable", () => {
     expect(freedom).not.toHaveTextContent("envelope");
   });
 
+  it("SignalEffectTable_shows_only_the_hours_of_the_page_window_and_draws_that_window", () => {
+    answer = { data: effect() };
+    charted.length = 0;
+    const window = { tMin: Date.parse("2026-12-28T19:00:00Z"), tMax: Date.parse("2026-12-30T19:00:00Z") };
+    render(<SignalEffectTable eventId="ev-1" since="2026-12-28T14:00:00Z" nowMs={0} window={window} tickMinutes={360} />);
+    // The only compared hour (18:00-19:00Z) ended at the window's start: no column for it.
+    expect(screen.getByTestId("signal-effect-ven-1")).toHaveTextContent(/^ven-1yes/);
+    expect(charted[charted.length - 1]).toMatchObject({ window, tickMinutes: 360 });
+  });
+
   it("SignalEffectTable_names_the_envelope_a_limit_cuts", () => {
     answer = { data: effect({ freedom: { envelopeCutKwh: 8, venHoursTouched: 2, extraCostEur: null } }) };
     render(<SignalEffectTable eventId="ev-2" since="2026-12-28T14:00:00Z" nowMs={0} />);

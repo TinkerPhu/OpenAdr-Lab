@@ -5,6 +5,8 @@ import type { FleetPlan, SignalFreedom, VenSignalEffect } from "../api/types";
 import { FleetPlanChart } from "./FleetPlanChart";
 import { HourStrip } from "./HourStrip";
 
+const HOUR_MS = 3_600_000;
+
 const MINUS = "−";
 const signed = (n: number, digits = 1) => `${n < 0 ? MINUS : "+"}${Math.abs(n).toFixed(digits)}`;
 
@@ -63,7 +65,20 @@ function FreedomLine({ f }: { f: SignalFreedom }) {
  * 2026-12-28), so a replan the VEN would have made anyway is counted too; freezing the forecasts
  * keeps that small. The numbers are the BFF's (`signal_effect`); this only lays them out.
  */
-export function SignalEffectTable({ eventId, since, nowMs }: { eventId: string; since: string; nowMs: number }) {
+export function SignalEffectTable({
+  eventId,
+  since,
+  nowMs,
+  window,
+  tickMinutes,
+}: {
+  eventId: string;
+  since: string;
+  nowMs: number;
+  /** The page's time window: only its hours are shown, and the chart draws it. */
+  window?: { tMin: number; tMax: number };
+  tickMinutes?: number;
+}) {
   const effect = useSignalEffect(eventId, since);
   const [picked, setPicked] = useState<string | null>(null);
   if (effect.isError) {
@@ -78,7 +93,9 @@ export function SignalEffectTable({ eventId, since, nowMs }: { eventId: string; 
   // The VEN whose hours are drawn: the one clicked, else the first with compared hours.
   const shown = vens.find((e) => e.ven === picked) ?? vens.find((e) => e.hours.length > 0);
   const plans = shown ? venEffectPlans(shown) : undefined;
-  const hourStarts = [...new Set(vens.flatMap((e) => e.hours.map((h) => h.start)))].sort();
+  const inWindow = (start: string) =>
+    !window || (Date.parse(start) + HOUR_MS > window.tMin && Date.parse(start) < window.tMax);
+  const hourStarts = [...new Set(vens.flatMap((e) => e.hours.map((h) => h.start)))].filter(inWindow).sort();
   return (
     <Stack spacing={1} data-testid="signal-effect">
       <FreedomLine f={freedom} />
@@ -118,14 +135,20 @@ export function SignalEffectTable({ eventId, since, nowMs }: { eventId: string; 
       />
       <Typography variant="caption" color="text.secondary">
         Per hour, the change of each VEN&apos;s planned net power in kW (after − before; red: more import,
-        green: less). Click a VEN for its chart.
+        green: less). Click a VEN for its chart.{window ? " The totals count every compared hour since the signal, also those before the page's window." : ""}
       </Typography>
       {shown && plans ? (
         <Stack spacing={0.5} data-testid="signal-effect-ven-chart">
           <Typography variant="subtitle2" data-testid="signal-effect-ven-chart-title">
             {shown.ven}: its plan per hour, after the signal, and faint before it. Click another VEN above.
           </Typography>
-          <FleetPlanChart plan={plans.after} reference={plans.before} nowMs={nowMs} />
+          <FleetPlanChart
+            plan={plans.after}
+            reference={plans.before}
+            nowMs={nowMs}
+            window={window}
+            tickMinutes={tickMinutes}
+          />
         </Stack>
       ) : (
         <Typography variant="caption" color="text.secondary" data-testid="signal-effect-no-hours">

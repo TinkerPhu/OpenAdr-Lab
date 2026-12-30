@@ -36,6 +36,7 @@ import {
 } from "../utils/signalDraft";
 import { TARIFF_KIND, type SignalKind } from "../utils/signalKinds";
 import type { Audience } from "../utils/useSteeringScope";
+import { localHhmm, localStamp } from "@lab/ui/localTime";
 
 /** The Tariff page's window: 6 h of history and the day ahead the tariff is about to shape. */
 const TARIFF_PAGE_WINDOW: ChartWindow = { backMinutes: 360, aheadMinutes: 1080, tickMinutes: 180 };
@@ -278,8 +279,8 @@ export function SignalWorkbench({
             </Stack>
             {movedFrom && patternStart && (
               <Alert severity="info" data-testid={`${idPrefix}-moved-to-now`}>
-                The event&apos;s pattern began {new Date(movedFrom).toLocaleString()}; the draft
-                starts in the current occurrence, {patternStart.toLocaleString()}, so the repetition
+                The event&apos;s pattern began {localStamp(movedFrom)}; the draft
+                starts in the current occurrence, {localStamp(patternStart.getTime())}, so the repetition
                 covers this window. The stored event is unchanged.
               </Alert>
             )}
@@ -327,7 +328,7 @@ export function SignalWorkbench({
             )}
             {publishedAt !== null && (
               <Alert severity="success" sx={{ mt: 1 }} data-testid={`${idPrefix}-published-note`}>
-                Published at {new Date(publishedAt).toLocaleTimeString()}. The VENs pick it up at
+                Published at {localHhmm(publishedAt)}. The VENs pick it up at
                 their next poll and replan; {backMinutes > 0 ? "the fleet power above shows" : "the plan comparison below shows"} the response as it arrives.
               </Alert>
             )}
@@ -338,6 +339,7 @@ export function SignalWorkbench({
               event={{ ...lastPublished, id: lastPublished.id, createdDateTime: lastPublished.createdDateTime }}
               nowMs={nowMs}
               testId={`${idPrefix}-comparison-card`}
+              window={window}
             />
           )}
 

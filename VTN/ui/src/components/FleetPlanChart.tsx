@@ -15,6 +15,7 @@ import {
   planRows,
 } from "../utils/fleetPlan";
 import { fleetChartTicks, FLEET_AXIS_WIDTH, FLEET_TICK_INTERVAL } from "./fleetChartWindow";
+import { localTimeTick } from "@lab/ui/localTime";
 
 const AXIS_ID = "plan";
 const PLANNED_IMPORT_COLOR = "#1976d2";
@@ -164,7 +165,7 @@ export function FleetPlanChart({
         xAxisTicks={fleetChartTicks(tMin, tMax, tickMinutes)}
         xAxisInterval={FLEET_TICK_INTERVAL}
         height={CELL_CHART_HEIGHT}
-        xAxisTickFormatter={(ts: number) => new Date(ts).toLocaleTimeString()}
+        xAxisTickFormatter={localTimeTick}
         interactiveLegend
         testId="fleet-plan-chart"
       />
