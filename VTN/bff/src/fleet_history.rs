@@ -52,7 +52,8 @@ pub fn series_source(from: DateTime<Utc>, now: DateTime<Utc>, step: Duration) ->
 ///
 /// From the rollup, the minutes the retention pass has not rolled up yet (its newest bucket
 /// onward, which may itself be incomplete) are read from the raw samples, so the series reaches
-/// up to now.
+/// up to now. Both reads go through time indexes (`fleet_telemetry_ts_idx`,
+/// `fleet_telemetry_1m_bucket_idx`); the primary keys lead with the VEN and cannot serve them.
 pub async fn power_series(
     pool: &PgPool,
     from: DateTime<Utc>,
@@ -61,31 +62,34 @@ pub async fn power_series(
     now: DateTime<Utc>,
 ) -> Result<(&'static str, Vec<(String, TimeSeries)>)> {
     let source = series_source(from, now, step);
-    let rows: Vec<(String, DateTime<Utc>, Option<f64>)> = if source == "raw" {
-        sqlx::query_as(
-            "SELECT ven_name, ts, net_power_kw
-             FROM lab_recorder.fleet_telemetry
-             WHERE ts >= $1 AND ts < $2
-             ORDER BY ven_name, ts",
-        )
+    // Rollup buckets before `cut`, raw samples from it on. Raw only: `cut` is `from`. The cut is
+    // read first and bound as a value: inside the query the planner cannot use the time index
+    // for a bound it does not know, and scans the whole raw table (16 s on Node1 for 24 h).
+    let cut: DateTime<Utc> = if source == "raw" {
+        from
     } else {
-        sqlx::query_as(
-            "WITH cut AS (
-                 SELECT COALESCE(max(bucket), $1) AS at
-                 FROM lab_recorder.fleet_telemetry_1m
-                 WHERE bucket >= $1 AND bucket < $2
-             )
-             SELECT ven_name, bucket AS ts, net_power_kw_mean
-             FROM lab_recorder.fleet_telemetry_1m, cut
-             WHERE bucket >= $1 AND bucket < cut.at
-             UNION ALL
-             SELECT ven_name, ts, net_power_kw
-             FROM lab_recorder.fleet_telemetry, cut
-             WHERE ts >= cut.at AND ts < $2
-             ORDER BY 1, 2",
+        sqlx::query_scalar::<_, Option<DateTime<Utc>>>(
+            "SELECT max(bucket) FROM lab_recorder.fleet_telemetry_1m
+             WHERE bucket >= $1 AND bucket < $2",
         )
-    }
+        .bind(from)
+        .bind(to)
+        .fetch_one(pool)
+        .await?
+        .unwrap_or(from)
+    };
+    let rows: Vec<(String, DateTime<Utc>, Option<f64>)> = sqlx::query_as(
+        "SELECT ven_name, bucket AS ts, net_power_kw_mean
+         FROM lab_recorder.fleet_telemetry_1m
+         WHERE bucket >= $1 AND bucket < $2
+         UNION ALL
+         SELECT ven_name, ts, net_power_kw
+         FROM lab_recorder.fleet_telemetry
+         WHERE ts >= $2 AND ts < $3
+         ORDER BY 1, 2",
+    )
     .bind(from)
+    .bind(cut)
     .bind(to)
     .fetch_all(pool)
     .await?;

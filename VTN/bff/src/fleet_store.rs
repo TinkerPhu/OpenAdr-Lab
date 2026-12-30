@@ -255,12 +255,6 @@ pub async fn init_schema(pool: &PgPool) -> Result<()> {
     )
     .execute(pool)
     .await?;
-    sqlx::query(
-        "CREATE INDEX IF NOT EXISTS fleet_telemetry_ts_idx
-         ON lab_recorder.fleet_telemetry (ts)",
-    )
-    .execute(pool)
-    .await?;
     // `samples` is kept because a bucket built from two readings and one built
     // from twelve are not equally trustworthy, and the mean alone cannot say
     // which it is.
@@ -272,6 +266,12 @@ pub async fn init_schema(pool: &PgPool) -> Result<()> {
             samples INTEGER NOT NULL,
             PRIMARY KEY (ven_name, bucket)
         )",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::raw_sql(
+        "CREATE INDEX IF NOT EXISTS fleet_telemetry_ts_idx ON lab_recorder.fleet_telemetry (ts);
+         CREATE INDEX IF NOT EXISTS fleet_telemetry_1m_bucket_idx ON lab_recorder.fleet_telemetry_1m (bucket);",
     )
     .execute(pool)
     .await?;

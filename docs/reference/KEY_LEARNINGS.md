@@ -4043,4 +4043,7 @@ sorted every version: 6–19 s, and the whole database slowed with it, so pages 
 table were slow too. When a table gains a row per poll, give it a retention rule and an index that
 matches its lookup, and check that the lookup's `ORDER BY` is on an indexed column, not an expression
 over one. Measure with the real data (`\timing` in psql) before guessing which query is slow:
-`pg_stat_user_tables` said 115,000 rows when there were 3.5 million.
+`pg_stat_user_tables` said 115,000 rows when there were 3.5 million. A bound the planner cannot see does not use
+an index either: a time cut computed in a CTE and joined in scanned the whole raw table (16 s), while
+the same cut read first and bound as a parameter used the index (39 ms). Check new queries with
+`EXPLAIN ANALYZE` on the real data.

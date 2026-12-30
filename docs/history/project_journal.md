@@ -18044,3 +18044,9 @@ while they loaded. Measured on Node1's VTN Postgres (`lab_recorder` schema):
 **Tests:** `fleet_history` unit test for `series_source`. The SQL round trip (`steering_sql_tests.rs`)
 now also covers `latest_versions`, `run_retention` and the rollup-plus-raw read. UI chart tests cover the
 loading message.
+
+**Follow-up (fix/power-history-index):** after the deploy the 24 h history still took 14 s. The
+rollup-plus-raw query computed its cut inside the query, so the planner could not use the time
+index for the raw tail and scanned all 2.3 million raw rows. The rollup table also had no index on
+`bucket`. `power_series` now reads the cut first and binds it as a value (raw tail: 39 ms), and
+`fleet_telemetry_1m_bucket_idx` serves the rollup's time range.
