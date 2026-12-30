@@ -18132,3 +18132,15 @@ has one) is a wide line on the limits chart and on the plan chart.
 VEN), `advisorLimits.test.ts`, `fleetTariff.test.ts`, `FleetSignalChart.test.tsx`,
 `SteeringChart.test.tsx`; BDD "A common-limit run writes one cap on one limit event" in
 fleet_steering.feature.
+
+## A chart tooltip on an empty hour blanked the whole UI (fix/chart-tooltip-null)
+
+**Issue:** after 073 deployed, the VTN UI went white with `Cannot read properties of null (reading
+'toFixed')`. The fleet import limit line is null in hours where not every VEN has a limit; the shared
+chart handed that null to the series' formatter on hover, and with no error boundary React unmounted
+the whole app. **Fix:** the shared tooltip resolver (`tooltipValue` in `lab-ui/src/TimeSeriesChart.tsx`)
+shows a dash for a missing value or band edge and never calls a formatter with it, for every chart in
+both UIs; and `PageErrorBoundary`, placed by `AppShell` around the routed page (reset per path), keeps
+the bar and navigation and names the error if a page still fails to draw.
+
+**Tests:** `TimeSeriesTooltip.test.ts`, `PageErrorBoundary.test.tsx` (VTN UI).

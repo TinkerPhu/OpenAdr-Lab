@@ -95,6 +95,34 @@ export interface TimeSeriesBandSpec {
   formatter?: (lower: number, upper: number) => string;
 }
 
+/** What the tooltip shows for one hovered value: the band's or series' own formatter, else the
+ * chart's fallback. A value the hovered row does not have (null, as a line with gaps holds, or a
+ * band with a missing edge) reads as a dash: no formatter ever sees null, so none can crash the
+ * page on it. */
+export function tooltipValue(
+  value: unknown,
+  name: string,
+  series: Pick<TimeSeriesSeriesSpec, "formatter"> | undefined,
+  band: Pick<TimeSeriesBandSpec, "formatter"> | undefined,
+  fallback?: (value: number, name: string) => [string, string],
+): [string, string] {
+  const missing = (v: unknown) => typeof v !== "number" || !Number.isFinite(v);
+  if (band && Array.isArray(value)) {
+    const [lower, upper] = value as unknown[];
+    if (missing(lower) || missing(upper)) return [NO_VALUE, name];
+    const [lo, hi] = [lower as number, upper as number];
+    return [band.formatter ? band.formatter(lo, hi) : `${lo} – ${hi}`, name];
+  }
+  if (missing(value)) return [NO_VALUE, name];
+  const v = value as number;
+  if (series?.formatter) return [series.formatter(v), name];
+  if (fallback) return fallback(v, name);
+  return [String(v), name];
+}
+
+/** The tooltip's text for a value the hovered row does not have. */
+export const NO_VALUE = "–";
+
 interface TimeSeriesChartProps {
   /** Pre-merged, timestamp-keyed rows — build with `mergeTimestampedSeries`/`locfFillKeys`
    * before passing in. This component never accepts a second, independent data array for
@@ -223,17 +251,8 @@ export function TimeSeriesChart({
   }));
   const seriesByName = new Map(visibleSeries.map((s) => [s.key, s]));
   const bandsByName = new Map((bands ?? []).map((b) => [b.key, b]));
-  const resolveTooltipValue = (value: unknown, name: string): [string, string] => {
-    const band = bandsByName.get(name);
-    if (band && Array.isArray(value)) {
-      const [lower, upper] = value as [number, number];
-      return [band.formatter ? band.formatter(lower, upper) : `${lower} – ${upper}`, name];
-    }
-    const own = seriesByName.get(name)?.formatter;
-    if (own) return [own(value as number), name];
-    if (tooltipFormatter) return tooltipFormatter(value as number, name);
-    return [String(value), name];
-  };
+  const resolveTooltipValue = (value: unknown, name: string): [string, string] =>
+    tooltipValue(value, name, seriesByName.get(name), bandsByName.get(name), tooltipFormatter);
   return (
     <div
       data-testid={testId}

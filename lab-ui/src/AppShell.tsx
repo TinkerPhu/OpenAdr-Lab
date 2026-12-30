@@ -6,9 +6,10 @@
  */
 
 import type { ReactNode } from "react";
-import { BrowserRouter } from "react-router-dom";
+import { BrowserRouter, useLocation } from "react-router-dom";
 import { AppBar, Box, Container, Stack, Toolbar, Typography } from "@mui/material";
 import { RefreshControls } from "./RefreshControls";
+import { PageErrorBoundary } from "./PageErrorBoundary";
 
 type AppShellProps = {
   /** The bar's title, e.g. "VEN Dashboard". */
@@ -43,8 +44,14 @@ export function AppShell({ title, toolbar, nav, children }: AppShellProps) {
           {nav}
         </Stack>
 
-        {children}
+        <RoutedPage>{children}</RoutedPage>
       </Container>
     </BrowserRouter>
   );
+}
+
+/** The routed page inside its error boundary, a fresh one per path so leaving a failed page clears it. */
+function RoutedPage({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  return <PageErrorBoundary key={pathname}>{children}</PageErrorBoundary>;
 }
