@@ -29,10 +29,11 @@ use crate::replan_progress::ReplanProgress;
 use crate::steering_advice::{
     stop_reason, suggest, update_gain, AdvisorSettings, StopReason, SuggestedHour,
 };
-use crate::steering_event::{hour_limits, hour_prices, rewrite_limits, rewrite_values};
+use crate::steering_event::{hour_limits, hour_prices, rewrite_values};
 use crate::steering_flexibility::HourFlexibility;
 use crate::steering_gap::{Gap, TargetSlot};
-use crate::steering_limits::{split, unserved_kwh, HourLimits};
+use crate::steering_limits::{unserved_kwh, HourLimits};
+use crate::steering_run_limits::{limit_suggestion_for, limit_vens, publish_limits};
 
 /// How often a waiting round asks whether every VEN has replanned.
 pub const POLL: std::time::Duration = std::time::Duration::from_secs(10);
@@ -75,6 +76,8 @@ pub enum Strategy {
     Prices,
     Limits,
     Both,
+    /// One import-limit event every steered VEN receives, with one cap per hour.
+    CommonLimits,
 }
 
 impl Strategy {
@@ -82,11 +85,16 @@ impl Strategy {
         matches!(self, Self::Prices | Self::Both)
     }
     pub fn limits(self) -> bool {
-        matches!(self, Self::Limits | Self::Both)
+        matches!(self, Self::Limits | Self::Both | Self::CommonLimits)
+    }
+    /// The limits are one cap on one event for every steered VEN, not one event per VEN.
+    pub fn common(self) -> bool {
+        matches!(self, Self::CommonLimits)
     }
 }
 
-/// A VEN's import-limit event, published by the page for the run.
+/// A VEN's import-limit event, published by the page for the run. With `common_limits` the run has
+/// one, for every steered VEN, and its `ven` is empty.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LimitEvent {
@@ -250,46 +258,6 @@ async fn suggestion_for<P: SteeringPorts>(
     Ok(suggestion)
 }
 
-fn limit_vens(run: &Run) -> Vec<String> {
-    run.limit_events.iter().map(|l| l.ven.clone()).collect()
-}
-
-/// The limits the next round would publish (none without the limits lever).
-async fn limit_suggestion_for<P: SteeringPorts>(ports: &P, run: &Run) -> Result<Vec<HourLimits>> {
-    if !run.strategy.limits() {
-        return Ok(vec![]);
-    }
-    let hours = ports.flexibility(&limit_vens(run), &run.target).await?;
-    Ok(split(&hours, &run.target, &run.limits, run.threshold_kw))
-}
-
-/// Write each VEN's new limits onto its event; returns the events changed.
-async fn publish_limits<P: SteeringPorts>(ports: &P, run: &Run) -> Result<Vec<ChangedEvent>> {
-    let mut changed = vec![];
-    for le in &run.limit_events {
-        let values: Vec<_> = run
-            .limit_suggestion
-            .iter()
-            .filter_map(|h| {
-                let kw = h.limit_of(&le.ven)?;
-                let was = run.limits.iter().find(|c| c.start == h.start);
-                (was.and_then(|c| c.limit_of(&le.ven)) != Some(kw)).then_some((h.start, kw))
-            })
-            .collect();
-        if values.is_empty() {
-            continue;
-        }
-        let event = ports.read_event(&le.event_id).await?;
-        let body = rewrite_limits(&event, &values).map_err(|e| anyhow!(e))?;
-        ports.put_event(&le.event_id, body).await?;
-        changed.push(ChangedEvent {
-            event_id: le.event_id.clone(),
-            ven: Some(le.ven.clone()),
-        });
-    }
-    Ok(changed)
-}
-
 /// Store the run; a closed frozen run also releases its VENs' pins (again on a later save: a
 /// release is idempotent, and the one that failed is retried).
 pub async fn save<P: SteeringPorts>(ports: &P, run: &mut Run) -> Result<()> {
@@ -312,6 +280,11 @@ pub async fn start<P: SteeringPorts>(
         if req.limit_events.is_empty() {
             return Err(anyhow!(
                 "a run with limits needs one limit event per steered VEN"
+            ));
+        }
+        if req.strategy.common() && req.limit_events.len() != 1 {
+            return Err(anyhow!(
+                "a run with a common limit needs exactly one limit event"
             ));
         }
         let reader = ports.reader().await;

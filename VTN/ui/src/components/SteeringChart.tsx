@@ -7,6 +7,8 @@ import { CELL_CHART_HEIGHT } from "@lab/ui/chartLayout";
 import type { TimestampedRow } from "@lab/ui/mergeSeries";
 import type { GapRow, PlanHour } from "../api/types";
 import { fleetChartTicks, FLEET_AXIS_WIDTH, FLEET_TICK_INTERVAL } from "./fleetChartWindow";
+import { FLEET_LIMIT_KEY } from "../utils/fleetTariff";
+import { LIMIT_KIND } from "../utils/signalKinds";
 
 /** The steering chart's y axis; the target's drag layer reads its scale by this id. */
 export const STEERING_AXIS_ID = "steering";
@@ -16,6 +18,7 @@ export const LOWEST_KEY = "Lowest reachable";
 const PLANNED_COLOR = "#1976d2";
 const TARGET_COLOR = "#2e7d32";
 const LOWEST_COLOR = "#8d6e63";
+const LIMIT_COLOR = LIMIT_KIND.colors[0];
 
 /** The error band around the plan for one hour: ± this many kW, or nothing known. */
 export type BandHalfWidth = (row: { start: string }) => number | null;
@@ -60,6 +63,7 @@ export function SteeringChart({
   overlay,
   bandKw,
   lowestKw,
+  fleetLimitAt,
   tickMinutes = 180,
 }: {
   rows: GapRow[];
@@ -73,6 +77,8 @@ export function SteeringChart({
   bandKw?: BandHalfWidth;
   /** The fleet's lowest reachable power per hour start (`fleet-cockpit-limits` D6): how far limits could bring the plan down. */
   lowestKw?: Map<string, number>;
+  /** The fleet's import limit at a time (`fleetImportLimitKw` over the steered VENs), read at each hour's middle. */
+  fleetLimitAt?: (atMs: number) => number | null;
   tickMinutes?: number;
 }) {
   const data = useMemo<TimestampedRow[]>(() => {
@@ -86,6 +92,7 @@ export function SteeringChart({
           [PLANNED_KEY]: r.plannedKw,
           [TARGET_SERIES_KEY]: r.targetKw,
           [LOWEST_KEY]: lowestKw?.get(r.start) ?? null,
+          [FLEET_LIMIT_KEY]: fleetLimitAt?.((Date.parse(r.start) + Date.parse(r.end)) / 2) ?? null,
           lower: r.plannedKw !== null && half !== null ? r.plannedKw - half : null,
           upper: r.plannedKw !== null && half !== null ? r.plannedKw + half : null,
         },
@@ -94,7 +101,8 @@ export function SteeringChart({
     // A closing row, so the last hour is held across its whole length.
     const last = hours[hours.length - 1];
     return [...points, { ts: Date.parse(last.end), values: { ...points[points.length - 1].values } }];
-  }, [rows, planHours, bandKw, lowestKw]);
+  }, [rows, planHours, bandKw, lowestKw, fleetLimitAt]);
+  const hasLimit = data.some((r) => r.values?.[FLEET_LIMIT_KEY] != null);
 
   if (data.length === 0) {
     return (
@@ -143,6 +151,7 @@ export function SteeringChart({
         line(PLANNED_KEY, PLANNED_COLOR),
         line(TARGET_SERIES_KEY, TARGET_COLOR, "6 3"),
         ...(lowestKw && lowestKw.size > 0 ? [line(LOWEST_KEY, LOWEST_COLOR, "2 3")] : []),
+        ...(hasLimit ? [{ ...line(FLEET_LIMIT_KEY, LIMIT_COLOR), strokeWidth: 3.5, strokeOpacity: 0.45 }] : []),
       ]}
       bands={bands}
       nowMs={nowMs}

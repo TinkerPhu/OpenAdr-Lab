@@ -4,7 +4,7 @@ import type { TimeSeriesSeriesSpec } from "@lab/ui/TimeSeriesChart";
 import { EmptyState } from "@lab/ui/EmptyState";
 import { TARIFF_LINE_STYLE } from "@lab/ui/types";
 import type { FleetSignals, SignalBand } from "../api/types";
-import { tariffGroups, tariffRows } from "../utils/fleetTariff";
+import { fleetImportLimitBands, FLEET_LIMIT_KEY, tariffGroups, tariffRows } from "../utils/fleetTariff";
 import { TARIFF_KIND, type SignalKind } from "../utils/signalKinds";
 import { fleetChartWindow } from "./fleetChartWindow";
 import {
@@ -46,6 +46,7 @@ export function FleetSignalChart({
   kind = TARIFF_KIND,
   assumed,
   loading = false,
+  envelopeVens,
 }: {
   signals?: FleetSignals;
   windowMinutes: number;
@@ -64,11 +65,18 @@ export function FleetSignalChart({
   assumed?: FleetSignals;
   /** True while the first answer is still on the way: the chart says so instead of "none". */
   loading?: boolean;
+  /**
+   * For the limits: draw the fleet envelope of these VENs (empty: every VEN), the sum of their
+   * import limits where every one has one (`fleetImportLimitBands`).
+   */
+  envelopeVens?: string[];
 }) {
   const { tMin, tMax } = fleetChartWindow(nowMs, windowMinutes, aheadMinutes);
 
-  const { rows, live, assumedGroup, otherGroups, knownVens } = useMemo(() => {
+  const { rows, live, assumedGroup, otherGroups, knownVens, envelope } = useMemo(() => {
     const { groups, knownVens } = tariffGroups(signals, nowMs, kind);
+    const envelope =
+      envelopeVens && kind.holds === "within-band" ? fleetImportLimitBands(signals, envelopeVens, tMin, tMax) : [];
     const live = groups[0];
     const assumedGroup = kind.assumedKeys
       ? tariffGroups(assumed, nowMs, kind).groups[0]
@@ -81,13 +89,15 @@ export function FleetSignalChart({
         draftBands,
         kind,
         assumedGroup?.bands ?? [],
+        envelope.length > 0 ? [{ key: FLEET_LIMIT_KEY, bands: envelope }] : [],
       ),
       live,
       assumedGroup,
       otherGroups: groups.length - 1,
       knownVens,
+      envelope,
     };
-  }, [signals, assumed, nowMs, tMin, tMax, draftBands, kind]);
+  }, [signals, assumed, nowMs, tMin, tMax, draftBands, kind, envelopeVens]);
 
   const style =
     kind.holds === "until-next" ? TARIFF_LINE_STYLE : LIMIT_LINE_STYLE;
@@ -129,6 +139,9 @@ export function FleetSignalChart({
           color: kind.colors[i],
           ...ASSUMED_LINE_STYLE,
         }))
+      : []),
+    ...(envelope.length > 0
+      ? [{ ...line(FLEET_LIMIT_KEY, kind.colors[0], true), strokeWidth: 3.5, strokeOpacity: 0.45 }]
       : []),
   ];
 
@@ -192,6 +205,12 @@ export function FleetSignalChart({
         data-testid={`fleet-${kind.id}-source`}
       >
         VTN events as of now · {live?.label ?? `no ${kind.id} announced`} ·{" "}
+        {envelope.length > 0 && (
+          <span data-testid={`fleet-${kind.id}-envelope`}>
+            wide line: the fleet&apos;s import limit, the sum of{" "}
+            {envelopeVens?.length ? `the ${envelopeVens.length} chosen VENs'` : "every VEN's"} limits ·{" "}
+          </span>
+        )}
         {knownVens} VENs known
         {assumedGroup && (
           <>

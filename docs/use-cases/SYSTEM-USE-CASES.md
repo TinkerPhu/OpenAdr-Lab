@@ -567,7 +567,17 @@ above the plan change it causes. What already happened is on the Fleet page.
   limited below what it can reach, and what no VEN has room for is shown as "No room for". Limits only
   tighten within a run. After the round the run shows the unserved energy: the planned import above
   each VEN's limit, in kWh. With limits only the tariff event is published but never changed. Undo
-  deletes the tariff event and every limit event. The VENs' reach comes from their fleet telemetry
+  deletes the tariff event and every limit event.
+- **Common import limit** is the fourth choice: one import-limit event for every steered VEN, with
+  one cap per hour instead of a share per VEN. Start publishes it at the most any of them could
+  import; each round sets the highest cap (0.1 kW steps) under which the VENs' imports, each its plan
+  held to the cap but never below what it can reach, add up to the target, and never below the lowest
+  reach among them. A VEN that cannot come down to the cap is "No room for" and unserved energy. It is
+  one line on the charts and the same rule for every site; the per-VEN split meets the target more
+  exactly and leaves VENs without flexibility alone.
+- **Fleet envelope.** The limits chart and the plan chart draw the fleet's import limit as a wide
+  line: the sum of the chosen VENs' import limits, only where every one of them has one (a VEN with
+  no limit is not capped, so a partial sum is no fleet limit). The VENs' reach comes from their fleet telemetry
   (each VEN publishes its headroom along its plan on a new plan and every 5 minutes), and the target
   chart draws it as the fleet's "Lowest reachable" line under the plan. A VEN that has not reported
   its reach cannot be limited, and Start says so.

@@ -85,6 +85,25 @@ describe("FleetSignalChart", () => {
     expect(chartProps[0].testId).toBe("fleet-limit-chart");
   });
 
+  it("FleetSignalChart_draws_the_fleet_envelope_of_the_chosen_VENs_limits", () => {
+    const limit = band({ payloadType: "IMPORT_CAPACITY_LIMIT", value: 30, eventName: "cap" });
+    render(
+      <FleetSignalChart
+        signals={fleet(3, [limit])}
+        windowMinutes={120}
+        tickMinutes={10}
+        nowMs={NOW}
+        kind={LIMIT_KIND}
+        envelopeVens={["ven-1", "ven-2"]}
+      />,
+    );
+    const keys = (chartProps[0].series as Series[]).map((s) => s.key);
+    expect(keys).toContain("Fleet import limit (sum)");
+    const rows = chartProps[0].data as { values: Record<string, number | null> }[];
+    expect(rows.some((r) => r.values["Fleet import limit (sum)"] === 60)).toBe(true);
+    expect(screen.getByTestId("fleet-limit-envelope")).toHaveTextContent("the 2 chosen VENs'");
+  });
+
   it("draws one tariff for the whole fleet, not one per VEN", () => {
     renderChart(fleet(20));
     const keys = (chartProps[0].series as Series[]).map((s) => s.key);

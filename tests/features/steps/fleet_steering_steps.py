@@ -277,6 +277,12 @@ def step_start_advisor_limits(context, ven, kw):
     _start_advisor(context, ven, kw, freeze=False, strategy="limits")
 
 
+@when('I start the advisor on those events for "{ven}" with a threshold of {kw:g} kW, steering with one common limit')
+def step_start_advisor_common_limit(context, ven, kw):
+    _start_advisor(context, ven, kw, freeze=False, strategy="common_limits")
+    assert context.run["strategy"] == "common_limits", context.run
+
+
 @then("within {seconds:d} seconds the advisor's round {n:d} is measured with its limits and their unserved energy")
 def step_limit_round_measured(context, seconds, n):
     context.run = poll_until(
@@ -319,7 +325,9 @@ def step_start_advisor_frozen(context, ven, kw):
 
 def _start_advisor(context, ven, kw, freeze, strategy="prices"):
     context.add_cleanup(_undo_if_open)
-    limit_events = [{"ven": ven, "eventId": context.limit_event_id}] if strategy != "prices" else []
+    # A common limit is one event for every steered VEN: its `ven` is empty (`steering_run::LimitEvent`).
+    limit_ven = "" if strategy == "common_limits" else ven
+    limit_events = [{"ven": limit_ven, "eventId": context.limit_event_id}] if strategy != "prices" else []
     r = bff_post(
         "/api/steering/runs",
         json={

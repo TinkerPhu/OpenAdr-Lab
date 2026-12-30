@@ -29,6 +29,16 @@ describe("limitDrafts", () => {
     expect(d.intervals.map((i) => i.values[IMPORT_LIMIT])).toEqual([11.1, 11.1]);
   });
 
+  it("limitDrafts_drafts_one_common_event_for_every_steered_VEN_at_the_most_any_could_import", () => {
+    const got = limitDrafts({ target, vens: [], hours, programID: "p", nowMs: 0, common: true });
+    if (!got.ok) throw new Error(got.reason);
+    expect(got.drafts).toHaveLength(1);
+    expect(got.drafts[0].ven).toBe("");
+    expect(got.drafts[0].draft.targets).toEqual([]);
+    expect(got.drafts[0].draft.eventName).toContain("common limit");
+    expect(got.drafts[0].draft.intervals.map((i) => i.values[IMPORT_LIMIT])).toEqual([11.1, 11.1]);
+  });
+
   it("drafts for every VEN the flexibility names when no VEN is picked", () => {
     const got = limitDrafts({ target, vens: [], hours, programID: "p", nowMs: 0 });
     expect(got.ok && got.drafts.map((d) => d.ven)).toEqual(["ven-4", "ven-5"]);

@@ -286,6 +286,42 @@ async fn a_limits_run_holds_the_ven_to_the_target_and_leaves_the_prices_alone() 
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_common_limits_run_writes_one_cap_on_one_event_for_every_steered_ven() {
+    let fake = Fake::new(Some(chrono::Duration::seconds(30))).with_limit_event();
+    let req = StartRequest {
+        vens: vec!["ven-4".into()],
+        limit_events: vec![LimitEvent {
+            ven: String::new(),
+            event_id: LIMIT_ID.into(),
+        }],
+        ..limits_request(Strategy::CommonLimits)
+    };
+    let two = StartRequest {
+        limit_events: vec![req.limit_events[0].clone(), req.limit_events[0].clone()],
+        ..req.clone()
+    };
+    assert!(
+        start(&fake, two, target(30.0)).await.is_err(),
+        "one event, not one per VEN"
+    );
+
+    let run = start(&fake, req, target(30.0)).await.unwrap();
+    let run = run_rounds(&fake, run, 1, Arc::new(AtomicBool::new(false)))
+        .await
+        .unwrap();
+    assert_eq!(fake.limit_kw(), Some(30.0));
+    assert_eq!(
+        fake.changed.lock().unwrap()[0],
+        vec![ChangedEvent {
+            event_id: LIMIT_ID.into(),
+            ven: None,
+        }],
+        "the round waits for every steered VEN"
+    );
+    assert_eq!(run.rounds[0].limits[0].limit_of("ven-4"), Some(30.0));
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_limit_the_site_cannot_keep_is_reported_as_unserved_energy() {
     // ven-4 says it can go down to 10 kW but cannot go below 40 kW.
     let fake = Fake {

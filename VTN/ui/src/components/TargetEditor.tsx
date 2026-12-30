@@ -58,9 +58,12 @@ export function TargetEditor({
   bandKw,
   window,
   tickMinutes,
+  fleetLimitAt,
 }: {
   /** The steered VENs; empty is every VEN. */
   vens: string[];
+  /** The steered VENs' summed import limit at a time, drawn beside the plan (`SteeringChart`). */
+  fleetLimitAt?: (atMs: number) => number | null;
   nowMs: number;
   bandKw?: BandHalfWidth;
   /** The cockpit's time axis, shared with the tariff and limit charts above the chart. */
@@ -231,6 +234,7 @@ export function TargetEditor({
         nowMs={nowMs}
         bandKw={bandKw}
         lowestKw={lowestKw}
+        fleetLimitAt={fleetLimitAt}
         overlay={
           series.intervals.length > 0 ? (
             <Customized

@@ -19,6 +19,7 @@ import { errorHalfWidth } from "../utils/planAccuracy";
 import { AdvisorPanel } from "../components/AdvisorPanel";
 import { AdvisorRunLog } from "../components/AdvisorRunLog";
 import { COCKPIT_WINDOW, fleetChartWindow } from "../components/fleetChartWindow";
+import { fleetImportLimitKw } from "../utils/fleetTariff";
 import { FleetSignalChart } from "../components/FleetSignalChart";
 import { ObjectiveControl } from "../components/ObjectiveControl";
 import { SignalEffectPicker } from "../components/SignalEffectCard";
@@ -101,9 +102,12 @@ export function SteeringPage() {
   const assumedTariffs = useAssumedTariffs(COCKPIT_WINDOW.aheadMinutes);
   const [lever, setLever] = useLever();
   const window = fleetChartWindow(nowMs, COCKPIT_WINDOW.backMinutes, COCKPIT_WINDOW.aheadMinutes);
+  // Cheap (48 hours × the VENs), so not memoised: the plan chart reads it per hour each render.
+  const fleetLimitAt = (atMs: number) => fleetImportLimitKw(signals.data, selected, atMs);
   const signalChart = (kind: typeof TARIFF_KIND) => (
     <FleetSignalChart
       kind={kind}
+      envelopeVens={kind === LIMIT_KIND ? selected : undefined}
       signals={signals.data}
       assumed={assumedTariffs.data}
       loading={signals.isLoading || assumedTariffs.isLoading}
@@ -165,6 +169,7 @@ export function SteeringPage() {
           bandKw={accuracy.data ? errorHalfWidth(accuracy.data, nowMs) : undefined}
           window={window}
           tickMinutes={COCKPIT_WINDOW.tickMinutes}
+          fleetLimitAt={fleetLimitAt}
         />
       </Paper>
 

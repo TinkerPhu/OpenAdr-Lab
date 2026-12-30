@@ -493,7 +493,7 @@ export type RunState = "suggesting" | "waiting" | "done" | "stopped" | "undone" 
 export type StopReason = "target_reached" | "no_improvement" | "rounds_used" | "nothing_to_steer";
 
 /** The levers an advisor run moves (`steering_run::Strategy`). */
-export type AdvisorStrategy = "prices" | "limits" | "both";
+export type AdvisorStrategy = "prices" | "limits" | "both" | "common_limits";
 
 /** The import limits of one hour (`steering_limits::HourLimits`). */
 export type HourLimits = {

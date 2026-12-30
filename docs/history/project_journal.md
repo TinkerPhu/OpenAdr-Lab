@@ -18111,3 +18111,24 @@ every 48 h. Nothing let the operator change the row count.
 **Built:** `signalDraft::withPatternHours` cuts or extends a draft to n hours (new hours empty; a
 span's duration read again against the new pattern), and the workbench has a "Pattern (hours)" field
 beside Repeats. Tests: `signalDraft.test.ts`, `Tariff.test.tsx`.
+
+## A common import limit for the advisor, and the fleet envelope on the charts (073-common-import-limit)
+
+**What:** the operator asked whether the advisor can set one limit for all VENs, as one tariff goes to
+all of them, and whether its limits can be seen. A limit is a cap on each site, never on the fleet
+total, so a fleet target has to become per-site numbers; until now the advisor split it by each VEN's
+room, one event per VEN, and the limits chart drew only one VEN's line.
+
+**Built:** strategy `common_limits` (BFF `steering_run::Strategy::CommonLimits`, UI "Common import
+limit"): one limit event for every steered VEN, each hour the highest cap whose resulting imports sum
+to the target (`steering_limits::split` with `SplitRule::Common`, a bisection, since the import under
+a cap rises with the cap). The per-VEN split and the common one are one function with the rule as a
+parameter; the run's limit helpers moved to `steering_run_limits.rs` (the file-size cap). The UI reads each strategy's
+levers from one table, `advisorLimits.STRATEGIES`, instead of comparing strategy names in six places.
+The fleet envelope (`fleetTariff.fleetImportLimitKw`, the summed import limits where every VEN in scope
+has one) is a wide line on the limits chart and on the plan chart.
+
+**Tests:** `steering_limits_tests.rs`, `steering_run_tests.rs` (one event, the round waits for every
+VEN), `advisorLimits.test.ts`, `fleetTariff.test.ts`, `FleetSignalChart.test.tsx`,
+`SteeringChart.test.tsx`; BDD "A common-limit run writes one cap on one limit event" in
+fleet_steering.feature.

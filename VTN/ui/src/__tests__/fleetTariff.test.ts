@@ -10,6 +10,8 @@ import {
   DRAFT_IMPORT_KEY,
   DRAFT_EXPORT_KEY,
   bandLineRows,
+  fleetImportLimitKw,
+  fleetImportLimitBands,
 } from "../utils/fleetTariff";
 import { LIMIT_KIND } from "../utils/signalKinds";
 import type { FleetSignals, SignalBand } from "../api/types";
@@ -309,3 +311,30 @@ describe("limits", () => {
   });
 });
 
+describe("fleetImportLimitKw", () => {
+  const cap = (value: number, h0 = 0, h1 = 1) =>
+    band({
+      payloadType: "IMPORT_CAPACITY_LIMIT",
+      value,
+      from: new Date(T0 + h0 * HOUR).toISOString(),
+      to: new Date(T0 + h1 * HOUR).toISOString(),
+    });
+  const fleet = signals([
+    { venName: "ven-1", bands: [cap(5, 0, 2)] },
+    { venName: "ven-2", bands: [cap(3, 0, 1)] },
+    { venName: "ven-3", bands: LAB_BANDS },
+  ]);
+
+  it("fleetImportLimitKw_sums_the_limits_only_where_every_VEN_in_scope_has_one", () => {
+    expect(fleetImportLimitKw(fleet, ["ven-1", "ven-2"], T0 + HOUR / 2)).toBe(8);
+    expect(fleetImportLimitKw(fleet, ["ven-1", "ven-2"], T0 + 1.5 * HOUR)).toBeNull();
+    expect(fleetImportLimitKw(fleet, [], T0 + HOUR / 2)).toBeNull();
+    expect(fleetImportLimitKw(fleet, ["ven-1", "ven-9"], T0 + HOUR / 2)).toBeNull();
+  });
+
+  it("fleetImportLimitBands_draws_one_band_per_stretch_between_the_VENs_edges", () => {
+    const got = fleetImportLimitBands(fleet, ["ven-1", "ven-2"], T0, T0 + 2 * HOUR);
+    expect(got.map((b) => [b.from, b.value])).toEqual([[new Date(T0).toISOString(), 8]]);
+    expect(got[0].to).toBe(new Date(T0 + HOUR).toISOString());
+  });
+});

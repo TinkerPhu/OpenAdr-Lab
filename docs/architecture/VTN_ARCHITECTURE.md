@@ -267,7 +267,10 @@ The advisor is a feedback loop on the real fleet:
 - **Measure.** It measures the gap and re-estimates each hour's gain (`update_gain`, damped inverse of the
   answer, clamped to k0/10..10·k0).
 - **Stop.** It stops by `stop_reason`.
-- **Limits.** A run's `strategy` is prices, limits or both. With limits the page also publishes one
+- **Limits.** A run's `strategy` is prices, limits, both, or common_limits (one event for every
+  steered VEN, its `LimitEvent.ven` empty; `steering_limits::split` with `SplitRule::Common` bisects for
+  the one cap per hour; `SplitRule::ByRoom` is the per-VEN split). The UI reads each strategy's levers from
+  `advisorLimits.STRATEGIES`, and the fleet envelope from `fleetTariff.fleetImportLimitKw`. With limits the page also publishes one
   `IMPORT_CAPACITY_LIMIT` event per steered VEN (`utils/advisorLimits.ts`, at the VEN's highest
   reachable import), the BFF confirms each declares its unit (`hour_limits`), and every round
   `steering_limits::split` shares each hour's excess over the target by room, which

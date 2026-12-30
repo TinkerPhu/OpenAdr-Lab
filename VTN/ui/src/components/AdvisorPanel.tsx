@@ -29,7 +29,7 @@ import {
 } from "../api/hooks";
 import type { AdvisorRun, AdvisorStrategy, FleetVenLive, StopReason, SuggestedHour, VtnEvent } from "../api/types";
 import { advisorDraft } from "../utils/advisorDraft";
-import { IMPORT_LIMIT, limitDrafts, STRATEGY_LABELS } from "../utils/advisorLimits";
+import { IMPORT_LIMIT, limitDrafts, STRATEGIES, STRATEGY_LABELS } from "../utils/advisorLimits";
 import { LimitsTable } from "./AdvisorLimits";
 import { HourStrip } from "./HourStrip";
 import { replacedPriorities, toEventInput } from "../utils/signalDraft";
@@ -103,7 +103,7 @@ function RoundsTable({ run }: { run: AdvisorRun }) {
               <TableCell>Hours changed</TableCell>
               <TableCell>Replans</TableCell>
               <TableCell>Mean gap</TableCell>
-              {run.strategy !== "prices" && <TableCell>Unserved</TableCell>}
+              {STRATEGIES[run.strategy].limits && <TableCell>Unserved</TableCell>}
             </TableRow>
           </TableHead>
           <TableBody>
@@ -117,7 +117,7 @@ function RoundsTable({ run }: { run: AdvisorRun }) {
                   {r.partial && <Chip size="small" color="warning" label="partial" sx={{ ml: 1 }} />}
                 </TableCell>
                 <TableCell>{r.gap ? kw(r.gap.meanAbsGapKw) : "—"}</TableCell>
-                {run.strategy !== "prices" && (
+                {STRATEGIES[run.strategy].limits && (
                   <TableCell data-testid={`advisor-round-${r.n}-unserved`}>
                     {r.unservedKwh === null ? "—" : `${r.unservedKwh.toFixed(1)} kWh`}
                   </TableCell>
@@ -197,7 +197,8 @@ export function AdvisorPanel({ vens, nowMs }: { vens: string[]; nowMs: number })
   const [strategy, setStrategy] = useState<AdvisorStrategy>("prices");
   const fleet = useFleetPower();
   const flexibility = useSteeringFlexibility(vens);
-  const withLimits = strategy !== "prices";
+  const withLimits = STRATEGIES[strategy].limits;
+  const common = STRATEGIES[strategy].common;
 
   const run = runQuery.data?.run ?? null;
   const busy = runQuery.data?.busy ?? false;
@@ -225,8 +226,9 @@ export function AdvisorPanel({ vens, nowMs }: { vens: string[]; nowMs: number })
         hours: flexibility.data?.hours,
         programID: draft.ok ? draft.draft.programID : (programs.data?.[0]?.id ?? ""),
         nowMs,
+        common,
       }),
-    [gap.data, vens, flexibility.data, draft, programs.data, nowMs],
+    [gap.data, vens, flexibility.data, draft, programs.data, nowMs, common],
   );
   const canStart = draft.ok && (!withLimits || limits.ok);
 
@@ -364,7 +366,9 @@ export function AdvisorPanel({ vens, nowMs }: { vens: string[]; nowMs: number })
               {draft.mixed && " The steered VENs are on more than one tariff; all start from this one."}
               {withLimits &&
                 limits.ok &&
-                ` Each VEN also gets an import-limit event, starting at the most it could import (${limits.drafts.length} events).`}
+                (common
+                  ? " They also get one import-limit event together, starting at the most any of them could import."
+                  : ` Each VEN also gets an import-limit event, starting at the most it could import (${limits.drafts.length} events).`)}
             </Typography>
           )}
         </Stack>
@@ -397,8 +401,14 @@ export function AdvisorPanel({ vens, nowMs }: { vens: string[]; nowMs: number })
 
           {run.state === "suggesting" && !busy && (
             <>
-              {run.strategy !== "limits" && <SuggestionTable hours={run.suggestion} />}
-              {run.strategy !== "prices" && <LimitsTable hours={run.limitSuggestion} testId="advisor-limit-suggestion" />}
+              {STRATEGIES[run.strategy].prices && <SuggestionTable hours={run.suggestion} />}
+              {STRATEGIES[run.strategy].limits && (
+                <LimitsTable
+                  hours={run.limitSuggestion}
+                  common={STRATEGIES[run.strategy].common}
+                  testId="advisor-limit-suggestion"
+                />
+              )}
               <Stack direction="row" spacing={1} alignItems="center">
                 <Button variant="contained" onClick={() => post("/current/accept")} data-testid="advisor-accept">
                   Accept and publish

@@ -39,6 +39,22 @@ describe("SteeringChart", () => {
     expect([props[0].tMin, props[0].tMax]).toEqual([window.tMin, window.tMax]);
   });
 
+  it("SteeringChart_draws_the_fleet_import_limit_beside_the_plan_where_one_is_known", () => {
+    props.length = 0;
+    const at18 = Date.parse("2026-12-24T18:30:00.000Z");
+    render(
+      <SteeringChart
+        rows={[]}
+        planHours={[hour(17, 50), hour(18, 52)]}
+        nowMs={0}
+        fleetLimitAt={(ms) => (ms === at18 ? 45 : null)}
+      />,
+    );
+    const data = props[0].data as { values: Record<string, number | null> }[];
+    expect(data.map((d) => d.values["Fleet import limit (sum)"])).toEqual([null, 45, 45]);
+    expect((props[0].series as { key: string }[]).map((s) => s.key)).toContain("Fleet import limit (sum)");
+  });
+
   it("puts a target hour beside the plan hour that starts with it", () => {
     props.length = 0;
     render(<SteeringChart rows={[row(18, 52, 40)]} planHours={[hour(17, 50), hour(18, 52)]} nowMs={0} />);
