@@ -18,6 +18,36 @@ needs are in [phase-0-foundation.md](phase-0-foundation.md).
 
 ---
 
+## Steering experiments: goals (operator, interview 2026-12-28)
+
+The Steering page (UC 13, UC 16 in `docs/use-cases/SYSTEM-USE-CASES.md`) is the cockpit for these.
+The hour-by-hour advisor was built and removed (2026-12-31); "who designs the signal" stays a goal
+for a holistic 48 h optimiser.
+
+- **Purpose, in priority order:** (1) learn how the fleet answers signals: publish, watch how and why
+  the VENs replan; (2) hit a fleet target; (3) show it to others. A designer of signals is one tool, not
+  the point.
+- **An experiment, in priority order:** (1) one signal, the plans before and after side by side, per
+  VEN and in total; (2) the same situation under two strategies; (3) a signal pattern left in place for
+  days.
+- **What an experiment answers (all of them):** how much each VEN moves; why a VEN planned as it did;
+  cost and side effects; whether the fleet hit the target; and above all how to design tariffs and
+  envelopes that reach a goal (for example keep the maximum power below a threshold) while leaving
+  the VENs as much freedom as possible.
+- **Repeatability, in order:** what-if planning next; replaying a recorded day last (the freeze switch
+  went with the advisor, 2026-12-31).
+- **The headline goal:** keep the fleet total (the sum over the steered VENs) below a threshold.
+- **"Freedom" is scored, in order, as:** (1) the widest envelope (limits as high as possible, only in
+  the hours that need them); (2) the fewest hours and VENs touched; (3) the least extra cost to the
+  VENs against the plan they would make without the signal.
+- **Who designs the signal:** both modes. The cockpit proposes and the operator decides, and a fully
+  automatic mode searches on its own.
+- **Before/after details (operator, 2026-12-28, as recommended):** "before" is the plan each VEN
+  published last before it saw the signal; "why" is the kW and kWh each asset moved, per VEN and hour;
+  a tariff is scored by the VEN-hours it touches (hours × VENs), extra cost breaking ties.
+
+---
+
 ## Decisions already taken
 
 - **Two MQTT brokers, split by direction of travel** *(revised 2026-09-19; this decision

@@ -66,3 +66,14 @@ export function inForceValue(g: InForce, type: string, atMs: number, kind: Signa
   const of = (bands: SignalBand[]) => heldValue(bands.filter((b) => b.payloadType === type), atMs, kind);
   return of(g.bands) ?? of(g.plannedBands);
 }
+
+const DAY_MS = 24 * 3_600_000;
+
+/**
+ * The value a 24 h pattern takes at `atMs` from an entry: what it gives then, else what it gives at
+ * the same time tomorrow. A tariff that begins at the next hour leaves the current hour open today,
+ * but a daily pattern holds that time of day too, so the editor opens with no empty row.
+ */
+export function inForcePatternValue(g: InForce, type: string, atMs: number, kind: SignalKind): number | null {
+  return inForceValue(g, type, atMs, kind) ?? inForceValue(g, type, atMs + DAY_MS, kind);
+}

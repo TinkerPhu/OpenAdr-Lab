@@ -18218,3 +18218,19 @@ is 2000 intervals from the first (20 d 20 h at 15 min), not 21 days.
 `fleet_plan.rs`, `steering_sql_tests.rs`; the VEN's `telemetry_port.rs`;
 `tests/features/fleet_steering.feature` (publish replaces, saved drafts) and `tariff_editor.feature`.
 
+## Steering page: open points after the editor (interview, 2026-12-31)
+
+Decided by the user:
+- the 22 whole-fleet tariff events still live on the production VTN (20 "Copy of steering 2026-12-30
+  20:13 UTC" from the old editor, the advisor's two) are removed by the first whole-fleet Publish from
+  the new editor, not by hand;
+- the advisor's tables `lab_recorder.steering_run` and `steering_target` are dropped, without an export;
+- the BDD step "the planned signals give the VEN the limit it planned with" comes on a follow-up
+  branch, not into 074;
+- the wiki is synced after 074 merges;
+- GB-65 (assign a tariff to VENs in the UI) is done: tags are the named groups, the picker the
+  ad-hoc ones, and the page shows each tariff group with its VENs; the row is removed;
+- GB-79 (the 2000-interval cap counted from the event's start) is fixed next;
+- the cockpit plan is folded and deleted: its goals moved to `docs/plans/fleet-monitor/vision.md`,
+  its "later" ideas became GB-80 (what-if planning) and GB-81 (what held an asset back).
+

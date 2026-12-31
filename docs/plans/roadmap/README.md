@@ -8,7 +8,6 @@
 |-------|------|------|--------------------|
 | 5 | [phase-5-forecast-and-baseline.md](phase-5-forecast-and-baseline.md) | Heuristics from history, external feeds, baselines | Heuristic forecast beats last-known on a held-out week |
 | 6 | [phase-6-fidelity-and-cert.md](phase-6-fidelity-and-cert.md) | Transport modernisation (certification cluster); not scheduled | Cert-readiness re-audit |
-| — | [fleet_cockpit.md](fleet_cockpit.md) | The Steering page as a 48 h cockpit for experiments with tariffs and limits | A capped peak reached by the advisor, its run logged and repeatable |
 
 Phases 0–4 (quick wins, data foundation, fleet enablement, control-method lab,
 comfort & personas) are fully implemented; their plan documents were removed.

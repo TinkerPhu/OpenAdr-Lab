@@ -278,11 +278,11 @@ def step_open_fleet_page(context):
 
 
 def _replan_progress(page):
-    """(replanned, total) from the comparison card's label, or None until the card shows."""
+    """(replanned, total) from the comparison card's count ("2 / 3"), or None until the card shows."""
     label = page.locator(tid("plan-replan-progress"))
     if label.count() == 0:
         return None
-    m = re.search(r"(\d+) of (\d+) VENs replanned", label.first.text_content())
+    m = re.search(r"(\d+) / (\d+)", label.first.text_content())
     return (int(m.group(1)), int(m.group(2))) if m else None
 
 
@@ -295,7 +295,7 @@ def step_fleet_page_replanned(context, seconds):
         lambda p: p is not None and p[1] > 0 and p[0] == p[1],
         timeout=seconds,
         interval=5,
-        description="the Fleet page's replan progress reading 'n of n VENs replanned'",
+        description="the Fleet page's replan progress reading 'n / n'",
     )
 
 

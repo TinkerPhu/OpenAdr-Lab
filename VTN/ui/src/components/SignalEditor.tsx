@@ -47,7 +47,7 @@ import {
   type SelectMode,
   type Slices,
 } from "../utils/dayPattern";
-import { inForceGroups, inForceValue, type InForce } from "../utils/currentSignals";
+import { inForceGroups, inForcePatternValue, type InForce } from "../utils/currentSignals";
 import { replacedPriorities, toEventInput, validateDraft, type DraftIssue, type SignalDraft } from "../utils/signalDraft";
 import type { SignalKind } from "../utils/signalKinds";
 import type { SignalRegistry } from "../utils/signalRegistry";
@@ -78,7 +78,7 @@ function onStep(registry: SignalRegistry, kind: SignalKind, step: number): Signa
 
 /** The pattern an entry of "Load current…" gives, from the interval holding now. */
 export function patternOf(g: InForce | undefined, types: string[], kind: SignalKind, nowMs: number, minutes: number, programID: string): SignalDraft {
-  return dayPattern(types, nowMs, minutes, (type, at) => (g ? inForceValue(g, type, at, kind) : null), programID);
+  return dayPattern(types, nowMs, minutes, (type, at) => (g ? inForcePatternValue(g, type, at, kind) : null), programID);
 }
 
 /**

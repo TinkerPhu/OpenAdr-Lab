@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FleetSignals, SignalBand } from "../api/types";
 import { planSignals, vensLabel } from "../utils/planSignals";
-import { inForceGroups, inForceValue } from "../utils/currentSignals";
+import { inForceGroups, inForcePatternValue, inForceValue } from "../utils/currentSignals";
 import { TARIFF_KIND } from "../utils/signalKinds";
 
 const T0 = Date.parse("2026-12-31T12:00:00Z");
@@ -70,6 +70,19 @@ describe("planSignals", () => {
   it("vensLabel_names_up_to_three_VENs_then_counts", () => {
     expect(vensLabel(["a", "b"])).toBe("a, b");
     expect(vensLabel(["a", "b", "c", "d"])).toBe("a, … (4 VENs)");
+  });
+});
+
+describe("inForcePatternValue", () => {
+  it("inForcePatternValue_fills_an_hour_nothing_holds_today_from_the_same_time_tomorrow", () => {
+    // A daily tariff that begins in two hours, as the VENs receive it: today's first hours are open.
+    const announced = signals([
+      { venName: "ven-1", bands: [band("PRICE", 0.3, 2, 24, "a"), band("PRICE", 0.4, 24, 26, "a")] },
+    ]);
+    const [g] = inForceGroups(announced, undefined, [], T0, TARIFF_KIND);
+    expect(inForceValue(g, "PRICE", T0 + 0.5 * HOUR, TARIFF_KIND)).toBeNull();
+    expect(inForcePatternValue(g, "PRICE", T0 + 0.5 * HOUR, TARIFF_KIND)).toBe(0.4);
+    expect(inForcePatternValue(g, "PRICE", T0 + 3 * HOUR, TARIFF_KIND)).toBe(0.3);
   });
 });
 

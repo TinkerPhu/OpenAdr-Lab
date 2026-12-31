@@ -41,11 +41,11 @@ Feature: Steering the fleet from one page (fleet steering)
 
   Scenario: Publishing from the Steering editor replaces the tariff in force for the chosen VENs and keeps their limits
     Given I create a rate-system program and save its ID
-    When I publish a tariff of 0.61 EUR/kWh for "ven-3" over the next 3 hours, as the workbench does
-    And I publish a 30 kW import limit for "ven-3" over the next hour, as the workbench does
-    And the Steering editor publishes a daily tariff of 0.42 EUR/kWh to "ven-3"
-    Then the publish removed the earlier tariff for "ven-3" and kept the limit
-    And the published tariffs list that publish first, for "ven-3"
+    When I publish a tariff of 0.61 EUR/kWh for "ven-2" over the next 3 hours, as the workbench does
+    And I publish a 30 kW import limit for "ven-2" over the next hour, as the workbench does
+    And the Steering editor publishes a daily tariff of 0.42 EUR/kWh to "ven-2"
+    Then the publish removed the earlier tariff for "ven-2" and kept the limit
+    And the published tariffs list that publish first, for "ven-2"
 
   Scenario: A tariff draft saved by name is listed with its pattern and can be deleted
     When I save a tariff draft named "bdd evening" through the BFF

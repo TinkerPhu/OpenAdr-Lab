@@ -272,7 +272,7 @@ export type VenSignalEffect = {
   extraCostEur: number | null;
 };
 
-/** The freedom score, in the operator's order (docs/plans/roadmap/fleet_cockpit.md). */
+/** The freedom score, in the operator's order (docs/plans/fleet-monitor/vision.md, steering goals). */
 export type SignalFreedom = {
   /** For limits: the reachable import the limits take away; null for a tariff. */
   envelopeCutKwh: number | null;

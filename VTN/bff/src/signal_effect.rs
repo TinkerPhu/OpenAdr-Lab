@@ -1,5 +1,5 @@
 //! What one published signal did to the plans, per VEN and asset, and how much freedom it took from
-//! the VENs (fleet cockpit step 5; operator decisions 2026-12-28 in docs/plans/roadmap/fleet_cockpit.md).
+//! the VENs (operator decisions 2026-12-28, UC 16 in docs/use-cases/SYSTEM-USE-CASES.md).
 //!
 //! "Before" is the plan each VEN had stored just before the signal, "after" the plan it works to
 //! now (`fleet_plan::latest_plans_at`, the same reading as the fleet plan comparison). An hour is
