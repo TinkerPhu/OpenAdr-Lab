@@ -15,16 +15,17 @@ Feature: Steering the fleet from one page (fleet steering)
     Given I wait for the fleet plan to carry the plan the VEN is working to
     Then the fleet's assumed tariffs give "ven-1" an import price from now on
 
-  Scenario: A capacity limit published as the workbench publishes it reaches the VEN declared
+  Scenario: A capacity limit published through the BFF reaches the VEN declared and is the limit it plans with
     Given I create a rate-system program and save its ID
-    When I publish a 30 kW import limit for "ven-1" over the next hour, as the workbench does
+    When I publish a 30 kW import limit for "ven-1" over the next hour through the BFF
     Then within 60 seconds the fleet signals show "ven-1" an import limit of 30 kW declared by the event
+    And within 120 seconds the planned signals give "ven-1" the import limit of 30 kW it planned with
 
   Scenario: A tariff published to a tag reaches the VENs carrying the tag and no other
     Given I create a rate-system program and save its ID
     And "ven-1" carries the tag "bdd-feeder"
     Then tagging "ven-1" with the name "ven-2" is refused
-    When I publish a tariff of 0.77 EUR/kWh to the tag "bdd-feeder" over the next 2 hours, as the workbench does
+    When I publish a tariff of 0.77 EUR/kWh to the tag "bdd-feeder" over the next 2 hours through the BFF
     Then the VTN gives "ven-1" that tariff event and not "ven-2"
     And within 60 seconds the fleet signals show "ven-1" that tariff and not "ven-2"
 
@@ -35,14 +36,14 @@ Feature: Steering the fleet from one page (fleet steering)
 
   Scenario: A published tariff's effect shows how the targeted VEN replanned and the freedom it took
     Given I create a rate-system program and save its ID
-    When I publish a tariff of 0.95 EUR/kWh for "ven-1" over the next 3 hours, as the workbench does
+    When I publish a tariff of 0.95 EUR/kWh for "ven-1" over the next 3 hours through the BFF
     Then within 120 seconds the signal's effect shows "ven-1" replanned against its plan from before
     And the signal's effect counts 3 VEN-hours touched and no envelope
 
   Scenario: Publishing from the Steering editor replaces the tariff in force for the chosen VENs and keeps their limits
     Given I create a rate-system program and save its ID
-    When I publish a tariff of 0.61 EUR/kWh for "ven-2" over the next 3 hours, as the workbench does
-    And I publish a 30 kW import limit for "ven-2" over the next hour, as the workbench does
+    When I publish a tariff of 0.61 EUR/kWh for "ven-2" over the next 3 hours through the BFF
+    And I publish a 30 kW import limit for "ven-2" over the next hour through the BFF
     And the Steering editor publishes a daily tariff of 0.42 EUR/kWh to "ven-2"
     Then the publish removed the earlier tariff for "ven-2" and kept the limit
     And the published tariffs list that publish first, for "ven-2"

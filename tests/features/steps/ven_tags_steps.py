@@ -47,7 +47,7 @@ def step_tag_with_ven_name_refused(context, ven, other):
     assert r.status_code == 400, r.text
 
 
-@when('I publish a tariff of {price:g} EUR/kWh to the tag "{tag}" over the next {hours:d} hours, as the workbench does')
+@when('I publish a tariff of {price:g} EUR/kWh to the tag "{tag}" over the next {hours:d} hours through the BFF')
 def step_publish_tariff_to_tag(context, price, tag, hours):
     first = _next_hour()
     rows = [((first + timedelta(hours=h)).strftime(ISO), price) for h in range(hours)]

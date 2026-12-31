@@ -18252,3 +18252,13 @@ Decided by the user:
 - the cockpit plan is folded and deleted: its goals moved to `docs/plans/fleet-monitor/vision.md`,
   its "later" ideas became GB-80 (what-if planning) and GB-81 (what held an asset back).
 
+## Planned signals carry the limit the VEN planned with: BDD (test/planned-signals-limits)
+
+**Why:** the Steering editor's plan card draws the limits each plan was made with from
+`/api/fleet/planned-signals`; that the VEN's plan message carries the published limit was pinned only
+by unit tests (decided in the 2026-12-31 interview: a follow-up branch).
+
+**What:** the capacity-limit scenario of `tests/features/fleet_steering.feature` now also waits for
+ven-1's plan to hold the published 30 kW in the event's hour (a limit event replaces the physical cap,
+`tightest_capacity_limit` in `input_stages.rs`). The steps that post events straight to `/api/events`
+said "as the workbench does"; the workbench is retired, they now say "through the BFF".

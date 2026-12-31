@@ -63,9 +63,10 @@ def step_group_switch_targets(context, vens):
     assert context.response.json()["vens"] == [v.strip() for v in vens.split(",")], context.response.text
 
 
-@when('I publish a {kw:g} kW import limit for "{ven}" over the next hour, as the workbench does')
+@when('I publish a {kw:g} kW import limit for "{ven}" over the next hour through the BFF')
 def step_publish_limit(context, kw, ven):
-    start = _next_hour().strftime(ISO)
+    context.limit_start = _next_hour()
+    start = context.limit_start.strftime(ISO)
     body = _event_body(
         context.saved_program_id, "steering-limit", [ven], "IMPORT_CAPACITY_LIMIT", "KW", None, [(start, kw)]
     )
@@ -90,7 +91,7 @@ def step_limit_in_signals(context, seconds, ven, kw):
     assert found[0]["unitsDeclaredBy"] == "EVENT", found
 
 
-@when('I publish a tariff of {price:g} EUR/kWh for "{ven}" over the next {hours:d} hours, as the workbench does')
+@when('I publish a tariff of {price:g} EUR/kWh for "{ven}" over the next {hours:d} hours through the BFF')
 def step_publish_tariff(context, price, ven, hours):
     first = _next_hour()
     rows = [((first + timedelta(hours=h)).strftime(ISO), price) for h in range(hours)]
@@ -131,8 +132,10 @@ def step_effect_freedom(context, hours):
     assert freedom["envelopeCutKwh"] is None, freedom
 
 
-@then('the fleet\'s assumed tariffs give "{ven}" an import price from now on')
-def step_assumed_tariff(context, ven):
+def _planned_at(ven, payload_type, at):
+    """The bands of `payload_type` the VEN's plan in force assumed at the instant `at`
+    (`/api/fleet/planned-signals`, asked from now: the plan's first slot may have begun a little
+    before now, and its band is clipped to `from`)."""
     now = datetime.now(timezone.utc)
     r = bff_get(
         "/api/fleet/planned-signals",
@@ -140,15 +143,35 @@ def step_assumed_tariff(context, ven):
     )
     assert r.status_code == 200, r.text
     mine = next((v for v in r.json()["vens"] if v["venName"] == ven), None)
-    assert mine is not None, r.json()
-    def at(iso):
+    if mine is None:
+        return []
+
+    def t(iso):
         return datetime.fromisoformat(iso.replace("Z", "+00:00"))
 
-    # The plan's first slot may have begun a little before `now`; its band is clipped to `from`.
-    soon = now + timedelta(minutes=10)
-    covering = [b for b in mine["bands"] if b["payloadType"] == "PRICE" and at(b["from"]) <= soon < at(b["to"])]
-    assert covering, mine
+    return [b for b in mine["bands"] if b["payloadType"] == payload_type and t(b["from"]) <= at < t(b["to"])]
+
+
+@then('the fleet\'s assumed tariffs give "{ven}" an import price from now on')
+def step_assumed_tariff(context, ven):
+    covering = _planned_at(ven, "PRICE", datetime.now(timezone.utc) + timedelta(minutes=10))
+    assert covering, f"no planned PRICE band for {ven} now"
     assert all(b["eventName"] == "assumed by the VEN" and isinstance(b["value"], (int, float)) for b in covering), covering
+
+
+@then('within {seconds:d} seconds the planned signals give "{ven}" the import limit of {kw:g} kW it planned with')
+def step_planned_limit(context, ven, seconds, kw):
+    # The VEN's plan carries each slot's import cap; a capacity limit event replaces the
+    # physical cap there, so the plan made after the publish holds the published value
+    # inside the event's hour.
+    inside = context.limit_start + timedelta(minutes=10)
+    poll_until(
+        lambda: _planned_at(ven, "IMPORT_CAPACITY_LIMIT", inside),
+        lambda bands: bool(bands) and all(abs(b["value"] - kw) < 1e-9 for b in bands),
+        timeout=seconds,
+        interval=5,
+        description=f"{ven}'s plan holds the {kw:g} kW import limit",
+    )
 
 
 # -- the Steering editor: publish replaces, drafts and published patterns kept by the BFF --
