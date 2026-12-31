@@ -27,14 +27,18 @@ Feature: Shiftable Load Lifecycle — isolated scenarios
     When I poll the VEN /sim until asset "wm-3" disappears
     Then the polled sim does not have asset "wm-3"
 
-  # ── AC#5: Delete mid-run removes from /sim ──────────────────────────────
+  # ── AC#5: Delete before the start removes from /sim ─────────────────────
+  # The window opens two hours out, so the load is in the roster but cannot start during the
+  # scenario. A window open now let the planner start it at once (CI, 2026-12-31 19:01 local),
+  # and a started load is not cancellable (next scenario).
 
   @isolated
-  Scenario: Deleting a running shiftable load removes it from GET /sim
-    Given I POST a shiftable load for asset "wm-4" at 2.0 kW for 60 minutes within 80 minutes
+  Scenario: Deleting a shiftable load that has not started removes it from GET /sim
+    Given I POST a shiftable load for asset "wm-4" at 2.0 kW for 60 minutes opening in 2 hours for 4 hours
     And I poll the VEN /sim until asset "wm-4" appears
     When I DELETE shiftable load with saved id
-    And I poll the VEN /sim until asset "wm-4" disappears
+    Then the response status is 204
+    When I poll the VEN /sim until asset "wm-4" disappears
     Then the polled sim does not have asset "wm-4"
 
   # ── A started load is non-interruptible: cancelling it is refused ──────────
