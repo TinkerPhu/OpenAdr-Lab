@@ -18221,7 +18221,12 @@ outside the viewport, where `elementFromPoint` finds nothing. Then the drag itse
 pressing a handle selects its hour, the selection band is drawn in front of the edit layer, and recharts
 names a `<Customized>` layer by its position (`recharts-customized-<index>`, any key we give it is
 overridden), so the layer was rebuilt and its drag state lost. The editor now holds the drag
-(`DraftDrag`), and the layer follows the pointer on the window instead of on the pressed line.
+(`DraftDrag`), and the layer follows the pointer on the window instead of on the pressed line. The drag then ran but
+moved no price: pressing a handle reveals its row with `scrollIntoView`, which also scrolled the page,
+so the chart slid under the pointer (inferred from the readout appearing with no row changed; not
+seen in a browser). The rows now scroll only their own strip, sideways. The isolated shiftable-load
+delete scenario posted a load the planner could start at once, and a started load is not cancellable;
+its window now opens two hours out.
 
 **Tests:** `dayPattern.test.ts`, `PatternRows.test.tsx`, `SignalEditor.test.tsx`,
 `PublishedTiles.test.tsx`, `planSignals.test.ts`, `PlanComparison.test.tsx`, `Steering.test.tsx`;

@@ -113,9 +113,14 @@ export function PatternRows({
 
   useEffect(() => {
     if (revealRow === null || revealRow === undefined) return;
-    const el = box.current?.querySelector(`[data-testid="${idPrefix}-col-${revealRow}"]`);
-    // jsdom has no scrollIntoView; a browser scrolls the strip sideways to the column.
-    (el as HTMLElement | null)?.scrollIntoView?.({ block: "nearest", inline: "center" });
+    const strip = box.current?.querySelector<HTMLElement>(`[data-testid="${idPrefix}-rows"]`);
+    const col = box.current?.querySelector<HTMLElement>(`[data-testid="${idPrefix}-col-${revealRow}"]`);
+    if (!strip || !col) return;
+    // Only the strip scrolls, sideways: scrollIntoView would also scroll the page, and a row is
+    // revealed when a chart handle is pressed, so the chart would move under the pointer mid-drag.
+    const s = strip.getBoundingClientRect();
+    const c = col.getBoundingClientRect();
+    strip.scrollLeft += c.left + c.width / 2 - (s.left + s.width / 2);
   }, [revealRow, idPrefix]);
 
   function select(row: number, mode: SelectMode) {

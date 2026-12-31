@@ -176,7 +176,6 @@ def step_drag_handle(context):
     page.locator(f'{tid(f"{PREFIX}-editor")} .recharts-cartesian-grid').first.scroll_into_view_if_needed()
     box = handle.bounding_box()
     x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-    top = page.locator(f'{tid(f"{PREFIX}-editor")} .recharts-cartesian-grid').first.bounding_box()["y"] + 1
     covering = page.evaluate(
         "([x, y]) => document.elementFromPoint(x, y)?.dataset?.testid ?? document.elementFromPoint(x, y)?.tagName",
         [x, y],
@@ -186,6 +185,8 @@ def step_drag_handle(context):
     )
     page.mouse.move(x, y)
     page.mouse.down()
+    # Measured after the press: pressing selects the row, and nothing may have moved the chart.
+    top = page.locator(f'{tid(f"{PREFIX}-editor")} .recharts-cartesian-grid').first.bounding_box()["y"] + 1
     page.mouse.move(x, top, steps=12)
     page.wait_for_selector(tid("drag-readout"), timeout=5000)
     context.drag_readout = page.locator(tid("drag-readout")).text_content()
@@ -199,7 +200,7 @@ def step_one_price_changed(context):
         lambda: {k: v for k, v in _price_cells(page).items() if context.cells_before.get(k) != v},
         lambda c: len(c) >= 1,
         timeout=10,
-        description="the dragged price reaches the rows",
+        description=f"the dragged price reaches the rows (readout {context.drag_readout!r})",
     )
     assert len(changed) == 1, f"a drag edits one interval, the rows changed {changed}"
     (cell, text), = changed.items()

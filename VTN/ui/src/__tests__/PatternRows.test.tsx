@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { useEffect, useState } from "react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { PatternRows, type SelectMode } from "../components/PatternRows";
 import { dayPattern, withSlices, type Slices } from "../utils/dayPattern";
 import { buildSignalRegistry } from "../utils/signalRegistry";
@@ -35,6 +35,48 @@ function Harness({ initial = start(), seen }: { initial?: SignalDraft; seen: { d
 }
 const cell = (type: string, i: number) => screen.getByTestId(`t-cell-${type}-${i}`) as HTMLInputElement;
 describe("PatternRows", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("PatternRows_reveals_a_row_by_scrolling_only_the_strip_not_the_page", () => {
+    // A handle pressed on the chart reveals its row. Scrolling the page would move the chart
+    // under the pointer in the middle of the drag.
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scrollIntoView });
+    const left = new Map<HTMLElement, number>();
+    Object.defineProperty(HTMLElement.prototype, "scrollLeft", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return left.get(this) ?? 0;
+      },
+      set(this: HTMLElement, v: number) {
+        left.set(this, v);
+      },
+    });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const id = this.dataset.testid ?? "";
+      // The strip is 400 px wide from x = 0; column 10 sits at 1000..1056 px.
+      const [x, w] = id === "t-rows" ? [0, 400] : id === "t-col-10" ? [1000, 56] : [0, 0];
+      return { left: x, width: w, right: x + w, top: 0, bottom: 0, height: 0, x, y: 0, toJSON: () => ({}) } as DOMRect;
+    });
+    const draft = start();
+    render(
+      <PatternRows
+        draft={draft}
+        entries={REGISTRY}
+        issues={[]}
+        onChange={() => {}}
+        selection={new Set()}
+        onSelect={() => {}}
+        idPrefix="t"
+        revealRow={10}
+      />,
+    );
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    // The column's centre (1028) is brought to the strip's centre (200).
+    expect(screen.getByTestId("t-rows").scrollLeft).toBe(828);
+    delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    delete (HTMLElement.prototype as { scrollLeft?: unknown }).scrollLeft;
+  });
   it("PatternRows_shows_the_day_from_now_once_with_a_row_per_signal", () => {
     render(<Harness seen={{}} />);
     expect(screen.getByTestId("t-col-0")).toHaveTextContent(new Date("2026-12-31T14:00:00Z").getHours().toString().padStart(2, "0"));
