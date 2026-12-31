@@ -62,6 +62,24 @@ pub fn event_targets(ev: &OadrEvent) -> Vec<String> {
     ev.content.targets.iter().map(|t| t.to_string()).collect()
 }
 
+/// The payload types an event's intervals carry, each once, sorted.
+pub fn event_payload_types(ev: &OadrEvent) -> Vec<String> {
+    let mut types: Vec<String> = ev
+        .content
+        .intervals
+        .iter()
+        .flatten()
+        .flat_map(|i| {
+            i.payloads
+                .iter()
+                .map(|p| lab_core::event_timing::wire_name(&p.value_type))
+        })
+        .collect();
+    types.sort();
+    types.dedup();
+    types
+}
+
 /// An event whose repetition a receiver stops early (`lab_core::event_timing::repetition_cut_at`):
 /// past `ended_at` it applies to no VEN although its `duration` says it should.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -84,24 +102,11 @@ pub fn repetitions_ended(events: &[OadrEvent], to: DateTime<Utc>) -> Vec<Repetit
             if ended_at >= to {
                 return None;
             }
-            let mut payload_types: Vec<String> = ev
-                .content
-                .intervals
-                .iter()
-                .flatten()
-                .flat_map(|i| {
-                    i.payloads
-                        .iter()
-                        .map(|p| lab_core::event_timing::wire_name(&p.value_type))
-                })
-                .collect();
-            payload_types.sort();
-            payload_types.dedup();
             Some(RepetitionEnded {
                 event_id: ev.id.to_string(),
                 event_name: ev.content.event_name.clone(),
                 ended_at,
-                payload_types,
+                payload_types: event_payload_types(ev),
             })
         })
         .collect()

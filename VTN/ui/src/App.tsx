@@ -9,7 +9,6 @@ import { EventsPage } from "./pages/Events";
 import { VensPage } from "./pages/Vens";
 import { FleetPage } from "./pages/Fleet";
 import { SignalsPage } from "./pages/Signals";
-import { TariffPage } from "./pages/Tariff";
 import { SteeringPage } from "./pages/Steering";
 import { ReportsPage } from "./pages/Reports";
 import { MetricsPage } from "./pages/Metrics";
@@ -75,9 +74,6 @@ export default function App() {
             <Button component={Link} to="/signals" data-testid="nav-signals">
               Signals
             </Button>
-            <Button component={Link} to="/tariff" data-testid="nav-tariff">
-              Tariff
-            </Button>
             <Button component={Link} to="/steering" data-testid="nav-steering">
               Steering
             </Button>
@@ -97,7 +93,6 @@ export default function App() {
           <Route path="/vens" element={<VensPage />} />
           <Route path="/fleet" element={<FleetPage />} />
           <Route path="/signals" element={<SignalsPage />} />
-          <Route path="/tariff" element={<TariffPage />} />
           <Route path="/steering" element={<SteeringPage />} />
           <Route path="/reports" element={<ReportsPage />} />
           <Route path="/metrics" element={<MetricsPage />} />

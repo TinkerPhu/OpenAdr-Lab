@@ -27,12 +27,9 @@ pub async fn registry() -> Json<Vec<WireSignalFacts>> {
 pub struct PreviewRequest {
     /// The event as it would be posted to `/api/events`, or as `/api/events` lists it.
     pub event: serde_json::Value,
-    /// With `pattern`, the declared intervals timed but not repeated; otherwise the
-    /// expansion over `[from, to)`, which are then required.
-    #[serde(default)]
-    pub pattern: bool,
-    pub from: Option<DateTime<Utc>>,
-    pub to: Option<DateTime<Utc>>,
+    /// The expansion is over `[from, to)`.
+    pub from: DateTime<Utc>,
+    pub to: DateTime<Utc>,
 }
 
 /// `POST /api/signals/preview` — a draft or stored event resolved by the rule receivers use.
@@ -42,17 +39,7 @@ pub async fn preview(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let event = signal_workbench::draft_event(&req.event).map_err(bad_request)?;
     let reader = crate::fleet_signals::payload_reader(&ctx.business).await;
-
-    if req.pattern {
-        let pattern = signal_workbench::pattern(&event, &reader).map_err(bad_request)?;
-        return Ok(Json(json!({ "pattern": pattern })));
-    }
-
-    let (Some(from), Some(to)) = (req.from, req.to) else {
-        return Err(bad_request(
-            "`from` and `to` are required unless `pattern` is true",
-        ));
-    };
+    let (from, to) = (req.from, req.to);
     if to <= from {
         return Err(bad_request("`to` must be after `from`"));
     }

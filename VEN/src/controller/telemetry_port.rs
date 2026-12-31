@@ -166,8 +166,9 @@ pub fn trace_body<'a>(ven_name: &'a str, event: &'a ControllerEvent) -> TraceBod
     TraceBody { event, ven_name }
 }
 
-/// One slot of an adopted plan as the fleet channel carries it: the six fields a fleet view sums or
-/// prices, and each asset's planned kW for the Fleet page's per-VEN plan, named exactly as
+/// One slot of an adopted plan as the fleet channel carries it: the fields a fleet view sums, prices
+/// or draws as the signals the plan was made with (the tariff and the effective capacity limits),
+/// and each asset's planned kW for the Fleet page's per-VEN plan, named exactly as
 /// `GET /plan` names them (`dto`). Power is kW, import and export apart.
 #[derive(Debug, Serialize, PartialEq)]
 pub struct PlanSlotBody<'a> {
@@ -177,6 +178,8 @@ pub struct PlanSlotBody<'a> {
     pub net_export_kw: f64,
     pub import_tariff_eur_kwh: f64,
     pub export_tariff_eur_kwh: f64,
+    pub import_cap_kw: f64,
+    pub export_cap_kw: f64,
     pub planned_kw_by_asset: &'a std::collections::HashMap<String, f64>,
 }
 
@@ -213,6 +216,8 @@ pub fn plan_body<'a>(ven_name: &'a str, plan: &'a crate::entities::plan::Plan) -
                 net_export_kw: s.net_export_kw,
                 import_tariff_eur_kwh: s.import_tariff_eur_kwh,
                 export_tariff_eur_kwh: s.export_tariff_eur_kwh,
+                import_cap_kw: s.import_cap_kw,
+                export_cap_kw: s.export_cap_kw,
                 planned_kw_by_asset: &s.planned_kw_by_asset,
             })
             .collect(),
@@ -354,6 +359,8 @@ mod tests {
             assert_eq!(wire["net_export_kw"], slot.net_export_kw);
             assert_eq!(wire["import_tariff_eur_kwh"], slot.import_tariff_eur_kwh);
             assert_eq!(wire["export_tariff_eur_kwh"], slot.export_tariff_eur_kwh);
+            assert_eq!(wire["import_cap_kw"], slot.import_cap_kw);
+            assert_eq!(wire["export_cap_kw"], slot.export_cap_kw);
         }
     }
 
@@ -369,7 +376,9 @@ mod tests {
             keys,
             [
                 "end",
+                "export_cap_kw",
                 "export_tariff_eur_kwh",
+                "import_cap_kw",
                 "import_tariff_eur_kwh",
                 "net_export_kw",
                 "net_import_kw",

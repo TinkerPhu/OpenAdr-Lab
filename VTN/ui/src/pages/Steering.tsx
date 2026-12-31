@@ -1,22 +1,17 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import {
-  Alert,
-  Box,
-  Paper,
-  Stack,
-  Tab,
-  Tabs,
-  Typography,
-} from "@mui/material";
-import { useAssumedTariffs, useFleetPower, useFleetSignals } from "../api/hooks";
+import { Alert, Box, Paper, Stack, Tab, Tabs, Typography } from "@mui/material";
+import { useFleetPower, useFleetSignals, usePlannedSignals } from "../api/hooks";
+import type { FleetSignals } from "../api/types";
 import { COCKPIT_WINDOW } from "../components/fleetChartWindow";
-import { FleetSignalChart } from "../components/FleetSignalChart";
 import { ObjectiveControl } from "../components/ObjectiveControl";
+import { PublishedTiles } from "../components/PublishedTiles";
+import { SignalEditor } from "../components/SignalEditor";
 import { SignalEffectPicker } from "../components/SignalEffectCard";
-import { SignalWorkbench } from "../components/SignalWorkbench";
 import { VenPicker } from "../components/VenPicker";
-import { LIMIT_KIND, TARIFF_KIND } from "../utils/signalKinds";
+import { rotateToNow, withSlices, type SelectMode, type Slices } from "../utils/dayPattern";
+import type { SignalDraft } from "../utils/signalDraft";
+import { LIMIT_KIND, TARIFF_KIND, type SignalKind } from "../utils/signalKinds";
 import { useSteeringScope } from "../utils/useSteeringScope";
 
 /** The clock, refreshed each minute. */
@@ -29,10 +24,10 @@ function useMinuteClock(): number {
   return now;
 }
 
-/** The levers of the "Act" section, as tabs; the chosen one is kept in the URL (`?lever=`). */
+/** The editor's tabs; the chosen one is kept in the URL (`?lever=`). */
 const LEVERS = [
-  { id: "tariff", label: "Tariff" },
-  { id: "limits", label: "Limits" },
+  { id: "tariff", label: "Tariff", kind: TARIFF_KIND },
+  { id: "limits", label: "Limits", kind: LIMIT_KIND },
 ] as const;
 type Lever = (typeof LEVERS)[number]["id"];
 
@@ -40,45 +35,42 @@ function useLever(): [Lever, (l: Lever) => void] {
   const [params, setParams] = useSearchParams();
   const raw = params.get("lever");
   const lever: Lever = LEVERS.some((l) => l.id === raw) ? (raw as Lever) : "tariff";
-  const setLever = (l: Lever) =>
-    setParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        if (l === "tariff") next.delete("lever");
-        else next.set("lever", l);
-        return next;
-      },
-      { replace: true },
-    );
+  const setLever = useCallback(
+    (l: Lever) =>
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (l === "tariff") next.delete("lever");
+          else next.set("lever", l);
+          return next;
+        },
+        { replace: true },
+      ),
+    [setParams],
+  );
   return [lever, setLever];
 }
 
-/** A numbered section heading: the page reads top to bottom in the order of the stories (UC 16). */
-function SectionTitle({ n, title }: { n: number; title: string }) {
-  return (
-    <Typography variant="h6" sx={{ whiteSpace: "nowrap" }}>
-      {n} · {title}
-    </Typography>
-  );
-}
+/** The signals of the chosen VENs only (empty: every VEN). */
+const scoped = (signals: FleetSignals | undefined, vens: string[]): FleetSignals | undefined =>
+  signals && vens.length > 0 ? { ...signals, vens: signals.vens.filter((v) => vens.includes(v.venName)) } : signals;
 
 /**
- * Steering the lab fleet from one page, the fleet cockpit (openspec `fleet-steering-page`,
- * docs/plans/roadmap/fleet_cockpit.md): choose the VENs, set their objective, shape the signals
- * they plan under (tariff and site limits), and see how each VEN replanned.
+ * Steering the lab fleet from one page, the fleet cockpit (UC 16): choose the VENs and their
+ * objective, edit the tariff or the limits they plan under as a 24 h pattern that repeats every
+ * day, publish it in place of what is in force, and see how each VEN replanned.
  *
- * The cockpit looks ahead only: every chart on the page draws one window, the next 48 h
- * (`COCKPIT_WINDOW`), so a price or limit step sits above the plan change it causes. What already
- * happened is the Fleet page's.
+ * Four cards, top to bottom: the VENs (kept in view), the last published patterns of the open tab
+ * (a click loads one into the editor), the editor (Tariff and Limits tabs, which switch only this card), and the
+ * fleet plan before the last publish against now, with the signals each plan was made with and
+ * what each VEN changed, per hour and asset.
  *
- * Every part is a shared component, also used where it first lived (the Tariff and Fleet pages);
- * this page only puts them side by side and hands them the chosen VENs and the window. It reads in
- * the order a visit needs (UC 16's stories): 1 whom (kept in view), 2 the signals of the next 48 h,
- * 3 act (a tariff or a limit, one lever at a time), 4 the outcome.
+ * One clock and one time axis: every chart draws the next 48 h (`COCKPIT_WINDOW`) in local time.
+ * One selection of time for the page (`dayPattern`'s slices): a cell or a drag in the editor, an
+ * hour on the plan or in the analysis selects that time of day everywhere, on both days.
  *
  * Whom the page steers is one value, the scope (`steeringScope`): the whole fleet, a tag, or VENs
- * ticked one by one. It lives in the URL (`?scope=`), so a reload or a shared link keeps it, and
- * the workbenches publish to its targets.
+ * ticked one by one. It lives in the URL (`?scope=`), and the editor publishes to its targets.
  */
 export function SteeringPage() {
   const live = useFleetPower();
@@ -86,21 +78,22 @@ export function SteeringPage() {
   const vens = live.data?.vens ?? [];
   const { scope, setScope, tagged, selected, audience } = useSteeringScope(vens.map((v) => v.venName));
   const signals = useFleetSignals(COCKPIT_WINDOW.backMinutes, COCKPIT_WINDOW.aheadMinutes);
-  const assumedTariffs = useAssumedTariffs(COCKPIT_WINDOW.aheadMinutes);
+  const planned = usePlannedSignals(COCKPIT_WINDOW.aheadMinutes);
   const [lever, setLever] = useLever();
-  const signalChart = (kind: typeof TARIFF_KIND) => (
-    <FleetSignalChart
-      kind={kind}
-      envelopeVens={kind === LIMIT_KIND ? selected : undefined}
-      signals={signals.data}
-      assumed={assumedTariffs.data}
-      loading={signals.isLoading || assumedTariffs.isLoading}
-      windowMinutes={COCKPIT_WINDOW.backMinutes}
-      aheadMinutes={COCKPIT_WINDOW.aheadMinutes}
-      tickMinutes={COCKPIT_WINDOW.tickMinutes}
-      nowMs={nowMs}
-    />
+  const openKind = LEVERS.find((l) => l.id === lever)!.kind;
+  const [selection, setSelection] = useState<Slices>(new Set());
+  const onSelect = useCallback(
+    (add: number[], mode: SelectMode) => setSelection((s) => withSlices(s, add, mode)),
+    [],
   );
+  // The drafts are the page's, one per kind, so a published tile can load into either.
+  const [drafts, setDrafts] = useState<Record<SignalKind["id"], SignalDraft | null>>({ tariff: null, limit: null });
+  const onDraft = useMemo(() => {
+    const of = (id: SignalKind["id"]) => (d: SignalDraft) => setDrafts((all) => ({ ...all, [id]: d }));
+    return { tariff: of("tariff"), limit: of("limit") };
+  }, []);
+  const mine = useMemo(() => scoped(signals.data, selected), [signals.data, selected]);
+  const minePlanned = useMemo(() => scoped(planned.data, selected), [planned.data, selected]);
 
   return (
     <Stack spacing={2}>
@@ -108,76 +101,54 @@ export function SteeringPage() {
         Steering
       </Typography>
 
-      <Paper
-        sx={{ p: 1.5, position: "sticky", top: 0, zIndex: 3 }}
-        elevation={3}
-        data-testid="steering-vens-card"
-      >
-        <Stack direction="row" spacing={2} alignItems="flex-start" flexWrap="wrap" useFlexGap>
-          <SectionTitle n={1} title="Whom" />
-          <Stack spacing={1} sx={{ flex: 1, minWidth: 320 }}>
-            {live.isError && (
-              <Alert severity="error" data-testid="steering-live-error">
-                The fleet feed could not be read.
-              </Alert>
-            )}
-            <VenPicker vens={tagged} scope={scope} onChange={setScope} />
-            <ObjectiveControl vens={vens} selected={selected} />
-          </Stack>
+      <Paper sx={{ p: 1.5, position: "sticky", top: 0, zIndex: 3 }} elevation={3} data-testid="steering-vens-card">
+        <Stack spacing={1}>
+          {live.isError && (
+            <Alert severity="error" data-testid="steering-live-error">
+              The fleet feed could not be read.
+            </Alert>
+          )}
+          <VenPicker vens={tagged} scope={scope} onChange={setScope} />
+          <ObjectiveControl vens={vens} selected={selected} />
         </Stack>
       </Paper>
 
-      <Paper sx={{ p: 2 }} data-testid="steering-target-card">
-        <SectionTitle n={2} title="The next 48 h: signals" />
-        <Typography variant="caption" color="text.secondary">
-          The signals in force for {selected.length === 0 ? "every VEN" : "the chosen VENs"}, on one time axis.
-        </Typography>
-        <Typography variant="subtitle2" color="text.secondary" sx={{ mt: 1 }}>
-          Tariff
-        </Typography>
-        {signalChart(TARIFF_KIND)}
-        <Typography variant="subtitle2" color="text.secondary" sx={{ mt: 1 }}>
-          Limits
-        </Typography>
-        {signalChart(LIMIT_KIND)}
-      </Paper>
+      <PublishedTiles
+        kind={openKind}
+        signals={signals.data}
+        nowMs={nowMs}
+        onLoad={(d) => onDraft[openKind.id](rotateToNow(d, nowMs))}
+      />
 
       <Paper sx={{ p: 2 }} data-testid="steering-act-card">
-        <SectionTitle n={3} title="Act: publish a tariff or a limit" />
         <Tabs value={lever} onChange={(_, v: Lever) => setLever(v)} sx={{ mb: 1 }}>
           {LEVERS.map((l) => (
             <Tab key={l.id} value={l.id} label={l.label} data-testid={`steering-lever-${l.id}`} />
           ))}
         </Tabs>
-        <Box hidden={lever !== "tariff"}>
-          <SignalWorkbench
-            kind={TARIFF_KIND}
-            idPrefix="steer-tariff"
-            window={COCKPIT_WINDOW}
-            newDraftHours={48}
-            audience={audience}
-          />
-        </Box>
-        <Box hidden={lever !== "limits"}>
-          <SignalWorkbench
-            kind={LIMIT_KIND}
-            idPrefix="steer-limit"
-            window={COCKPIT_WINDOW}
-            newDraftHours={48}
-            audience={audience}
-          />
-        </Box>
+        {LEVERS.map((l) => (
+          <Box key={l.id} hidden={lever !== l.id}>
+            <SignalEditor
+              kind={l.kind}
+              idPrefix={`steer-${l.kind.id}`}
+              audience={audience}
+              vens={selected}
+              nowMs={nowMs}
+              window={COCKPIT_WINDOW}
+              draft={drafts[l.kind.id]}
+              onDraft={onDraft[l.kind.id]}
+              selection={selection}
+              onSelect={onSelect}
+              signals={mine}
+              planned={minePlanned}
+            />
+          </Box>
+        ))}
       </Paper>
 
       <Paper sx={{ p: 2 }} data-testid="steering-effect-card">
-        <SectionTitle n={4} title="Outcome: a signal's effect" />
-        <Typography variant="caption" color="text.secondary">
-          Opens on the newest event of the last day; pick any other. What each targeted VEN planned just
-          before the event was created, against its plan now, per hour and asset.
-        </Typography>
-        <SignalEffectPicker nowMs={nowMs} window={COCKPIT_WINDOW} />
+        <SignalEffectPicker nowMs={nowMs} window={COCKPIT_WINDOW} vens={selected} selection={selection} onSelect={onSelect} />
       </Paper>
-
     </Stack>
   );
 }

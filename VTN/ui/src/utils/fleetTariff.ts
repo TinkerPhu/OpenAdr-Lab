@@ -257,44 +257,47 @@ export function tariffRows(
 export const FLEET_LIMIT_KEY = "Fleet import limit (sum)";
 
 /**
- * The fleet's import limit at `atMs`: the sum of the import limits in force for `vens` (empty:
- * every VEN the signals name), or null unless every one of them has one, because a VEN without a
- * limit is not capped and a partial sum is no fleet limit. Per-VEN and common limits read alike.
+ * The fleet's limit at `atMs`: the sum of the limits of `payloadType` (import by default) in force
+ * for `vens` (empty: every VEN the signals name), or null unless every one of them has one,
+ * because a VEN without a limit is not capped and a partial sum is no fleet limit. Per-VEN and
+ * common limits read alike.
  */
-export function fleetImportLimitKw(
+export function fleetLimitKw(
   signals: FleetSignals | undefined,
   vens: string[],
   atMs: number,
+  payloadType: string = LIMIT_KIND.types[0],
 ): number | null {
   const scoped = (signals?.vens ?? []).filter((v) => vens.length === 0 || vens.includes(v.venName));
   if (scoped.length === 0 || (vens.length > 0 && scoped.length < vens.length)) return null;
   let sum = 0;
   for (const v of scoped) {
-    const kw = heldValue(kindBands(v.bands, LIMIT_KIND).filter((b) => b.payloadType === LIMIT_KIND.types[0]), atMs, LIMIT_KIND);
+    const kw = heldValue(kindBands(v.bands, LIMIT_KIND).filter((b) => b.payloadType === payloadType), atMs, LIMIT_KIND);
     if (kw === null) return null;
     sum += kw;
   }
   return sum;
 }
 
-/** `fleetImportLimitKw` over `[tMin, tMax)` as bands: one per stretch between the scoped VENs' band edges. */
-export function fleetImportLimitBands(
+/** `fleetLimitKw` over `[tMin, tMax)` as bands: one per stretch between the scoped VENs' band edges. */
+export function fleetLimitBands(
   signals: FleetSignals | undefined,
   vens: string[],
   tMin: number,
   tMax: number,
+  payloadType: string = LIMIT_KIND.types[0],
 ): SignalBand[] {
   const edges = new Set<number>([tMin, tMax]);
   for (const v of signals?.vens ?? []) {
     if (vens.length > 0 && !vens.includes(v.venName)) continue;
     for (const b of v.bands) {
-      if (b.payloadType !== LIMIT_KIND.types[0]) continue;
+      if (b.payloadType !== payloadType) continue;
       for (const t of [Date.parse(b.from), Date.parse(b.to)]) if (t > tMin && t < tMax) edges.add(t);
     }
   }
   const sorted = [...edges].sort((a, b) => a - b);
   return sorted.slice(0, -1).flatMap((from, i) => {
-    const value = fleetImportLimitKw(signals, vens, from);
+    const value = fleetLimitKw(signals, vens, from, payloadType);
     if (value === null) return [];
     return [
       {
@@ -302,7 +305,7 @@ export function fleetImportLimitBands(
         to: new Date(sorted[i + 1]).toISOString(),
         eventID: "",
         eventName: FLEET_LIMIT_KEY,
-        payloadType: LIMIT_KIND.types[0],
+        payloadType,
         value,
       },
     ];

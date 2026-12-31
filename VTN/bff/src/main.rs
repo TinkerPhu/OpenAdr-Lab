@@ -1,4 +1,3 @@
-mod assumed_tariff;
 mod cache;
 mod config;
 mod db;
@@ -12,12 +11,15 @@ mod fleet_service;
 mod fleet_signals;
 mod fleet_store;
 mod plan_accuracy;
+mod planned_signals;
 mod recorder;
 mod replan_progress;
 mod routes;
 mod signal_effect;
 mod signal_workbench;
 mod steering_flexibility;
+mod steering_library;
+mod steering_publish;
 #[cfg(test)]
 mod steering_sql_tests;
 #[cfg(test)]
@@ -249,8 +251,8 @@ fn api_routes() -> Router<AppCtx> {
         .route("/api/fleet/signals", get(routes::fleet::fleet_signals))
         .route("/api/fleet/plan", get(routes::fleet::fleet_plan))
         .route(
-            "/api/fleet/assumed-tariffs",
-            get(routes::fleet::fleet_assumed_tariffs),
+            "/api/fleet/planned-signals",
+            get(routes::fleet::fleet_planned_signals),
         )
         .route("/api/fleet/service", get(routes::fleet::fleet_service))
         // The signal workbench: wire facts per payload type, and drafts resolved by
@@ -272,6 +274,25 @@ fn api_routes() -> Router<AppCtx> {
         )
         // The steering page: what one published signal did to the plans.
         .route("/api/steering/effect", get(routes::steering::get_effect))
+        // The editor's publish: the new pattern out, the active events of its kind for the VENs off.
+        .route(
+            "/api/steering/replaced",
+            get(routes::steering_publish::get_replaced),
+        )
+        .route(
+            "/api/steering/publish",
+            post(routes::steering_publish::post_publish),
+        )
+        .route(
+            "/api/steering/drafts",
+            get(routes::steering_publish::get_drafts)
+                .put(routes::steering_publish::put_draft)
+                .delete(routes::steering_publish::delete_draft),
+        )
+        .route(
+            "/api/steering/published",
+            get(routes::steering_publish::get_published),
+        )
         .route(
             "/api/fleet/plan-accuracy",
             get(routes::steering::get_plan_accuracy),

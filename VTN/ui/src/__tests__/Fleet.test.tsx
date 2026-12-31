@@ -96,6 +96,7 @@ const mockPlan = {
     total: 3,
     settled: false,
     pending: ["ven-1", "ven-3"],
+    replannedVens: [{ venName: "ven-2", adoptedAt: "2026-09-22T09:20:00Z" }],
     label: "1 of 3 VENs replanned",
   },
 };
@@ -133,7 +134,7 @@ vi.mock("../api/hooks", () => ({
   // The page also hosts the reactions card; it has its own test file, so here
   // it only has to be idle rather than absent.
   useFleetReactions: vi.fn(() => ({ data: undefined, isError: false })),
-  useAssumedTariffs: () => ({ data: undefined }),
+  usePlannedSignals: () => ({ data: undefined }),
   useFleetSignals: vi.fn(() => ({ data: undefined, isError: false })),
   // The service-level card has its own test file (ServiceDelivered.test.tsx); here it is idle.
   useFleetService: vi.fn(() => ({ data: undefined, isError: false })),
@@ -334,7 +335,8 @@ describe("FleetPage", () => {
       eventId: undefined,
       vens: [],
     });
-    expect(screen.getByTestId("plan-replan-progress")).toHaveTextContent("1 of 3 VENs replanned");
+    expect(screen.getByTestId("plan-replan-progress")).toHaveTextContent("1 / 3");
+    expect(screen.getByTestId("replan-chip-ven-2")).toHaveAttribute("data-done", "true");
     expect(screen.getByTestId("fleet-plan-chart-stub")).toHaveAttribute("data-reference", mockPlan.at);
     expect(screen.getByTestId("fleet-plan-objectives")).toHaveTextContent("Objectives: min_cost 1");
     expect(screen.getByTestId("fleet-plan-objectives")).toHaveTextContent("objective switched at");

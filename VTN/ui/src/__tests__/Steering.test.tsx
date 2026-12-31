@@ -11,7 +11,7 @@ const vens = ["ven-4", "ven-5", "ven-6"].map((venName) => ({
 }));
 vi.mock("../api/hooks", () => ({
   useFleetPower: () => ({ data: { vens, fleet: {} }, isError: false }),
-  useAssumedTariffs: () => ({ data: undefined }),
+  usePlannedSignals: () => ({ data: undefined }),
   useVens: () => ({
     data: [
       { id: "a", venName: "ven-4", targets: ["ven-4", "feeder-east"], createdDateTime: null },
@@ -27,8 +27,8 @@ vi.mock("../api/hooks", () => ({
 const seen: Record<string, unknown[]> = {
   objective: [],
   workbench: [],
-  signalChart: [],
   signalsQuery: [],
+  effect: [],
 };
 const last = (k: string) => seen[k][seen[k].length - 1];
 vi.mock("../components/ObjectiveControl", () => ({
@@ -37,20 +37,50 @@ vi.mock("../components/ObjectiveControl", () => ({
     return <div data-testid="objective-stub" />;
   },
 }));
-vi.mock("../components/SignalWorkbench", () => ({
-  SignalWorkbench: (p: { kind: { id: string }; idPrefix: string; window?: unknown; audience?: { targets: string[] } }) => {
+type Slices = ReadonlySet<number>;
+type EditorProps = {
+  kind: { id: string };
+  idPrefix: string;
+  window?: unknown;
+  audience?: { targets: string[] };
+  draft: { eventName: string } | null;
+  selection: Slices;
+  onSelect: (slices: number[], mode: "replace" | "add" | "toggle") => void;
+};
+vi.mock("../components/SignalEditor", () => ({
+  SignalEditor: (p: EditorProps) => {
     seen.workbench.push([p.kind.id, p.idPrefix, p.window, p.audience?.targets]);
-    return <div data-testid={`${p.idPrefix}-stub`} />;
+    return (
+      <div data-testid={`${p.idPrefix}-stub`} data-draft={p.draft?.eventName ?? ""} data-selected={[...p.selection].join(",")}>
+        <button data-testid={`${p.idPrefix}-select-stub`} onClick={() => p.onSelect([40, 41], "replace")} />
+      </div>
+    );
   },
 }));
 vi.mock("../components/SignalEffectCard", () => ({
-  SignalEffectPicker: () => <div data-testid="effect-picker-stub" />,
-}));
-vi.mock("../components/FleetSignalChart", () => ({
-  FleetSignalChart: (p: { kind: { id: string }; windowMinutes: number; aheadMinutes: number; tickMinutes: number }) => {
-    seen.signalChart.push([p.kind.id, p.windowMinutes, p.aheadMinutes, p.tickMinutes]);
-    return <div data-testid={`cockpit-${p.kind.id}-stub`} />;
+  SignalEffectPicker: (p: { selection: Slices; vens: string[] }) => {
+    seen.effect.push([[...p.selection], p.vens]);
+    return <div data-testid="effect-picker-stub" />;
   },
+}));
+vi.mock("../components/PublishedTiles", () => ({
+  PublishedTiles: (p: { kind: { id: string }; onLoad: (d: unknown) => void }) => (
+    <button
+      data-testid="published-stub"
+      data-kind={p.kind.id}
+      onClick={() =>
+        p.onLoad({
+          eventName: "evening cap",
+          programID: "p",
+          types: ["IMPORT_CAPACITY_LIMIT"],
+          intervals: [{ start: "2026-12-24T09:00:00Z", end: "2026-12-24T10:00:00Z", values: {} }],
+          recurrence: { kind: "forever" },
+          targets: [],
+          priority: null,
+        })
+      }
+    />
+  ),
 }));
 /** The page as the app mounts it, under the router that holds its `?scope=`. */
 function renderSteering(url = "/steering") {
@@ -94,25 +124,22 @@ describe("SteeringPage", () => {
     expect(kindAndId()).toContainEqual(["limit", "steer-limit"]);
   });
 
-  it("draws the live tariff and the limits on one window of the next 48 h", () => {
-    seen.signalChart.length = 0;
+  it("reads the signals of the next 48 h and gives the editors that window", () => {
     seen.workbench.length = 0;
     renderSteering();
     expect(seen.signalsQuery).toContainEqual([0, 48 * 60]);
-    expect(seen.signalChart).toContainEqual(["tariff", 0, 48 * 60, 360]);
-    expect(seen.signalChart).toContainEqual(["limit", 0, 48 * 60, 360]);
-    // The editors look the same 48 h ahead and no hours back.
     expect(seen.workbench.length).toBeGreaterThan(0);
     for (const w of seen.workbench) {
       expect((w as unknown[])[2]).toEqual({ backMinutes: 0, aheadMinutes: 48 * 60, tickMinutes: 360 });
     }
   });
 
-  // UC 16: the page reads in the order of the stories, and Act shows one lever at a time.
-  it("SteeringPage_shows_its_sections_in_story_order_and_one_lever_at_a_time", () => {
+  // UC 16: four cards; the tabs switch only the editor card, the plan card stays.
+  it("SteeringPage_shows_its_cards_in_order_and_the_tabs_switch_only_the_editor", () => {
     renderSteering("/steering?lever=tariff");
-    const order = ["steering-vens-card", "steering-target-card", "steering-act-card", "steering-effect-card"]
-      .map((id) => screen.getByTestId(id));
+    const order = ["steering-vens-card", "published-stub", "steering-act-card", "steering-effect-card"].map((id) =>
+      screen.getByTestId(id),
+    );
     for (let i = 1; i < order.length; i++) {
       expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
@@ -121,5 +148,24 @@ describe("SteeringPage", () => {
     fireEvent.click(screen.getByTestId("steering-lever-limits"));
     expect(screen.getByTestId("steer-limit-stub")).toBeVisible();
     expect(screen.getByTestId("steer-tariff-stub")).not.toBeVisible();
+    expect(screen.getByTestId("effect-picker-stub")).toBeInTheDocument();
+  });
+
+  it("SteeringPage_shares_one_selection_between_the_editors_and_the_plan_card", () => {
+    seen.effect.length = 0;
+    renderSteering();
+    fireEvent.click(screen.getByTestId("steer-tariff-select-stub"));
+    expect(screen.getByTestId("steer-tariff-stub")).toHaveAttribute("data-selected", "40,41");
+    expect(screen.getByTestId("steer-limit-stub")).toHaveAttribute("data-selected", "40,41");
+    expect(seen.effect[seen.effect.length - 1]).toEqual([[40, 41], []]);
+  });
+
+  it("SteeringPage_shows_the_published_patterns_of_the_open_tab_and_loads_one_into_its_editor", () => {
+    renderSteering("/steering?lever=tariff");
+    expect(screen.getByTestId("published-stub")).toHaveAttribute("data-kind", "tariff");
+    fireEvent.click(screen.getByTestId("steering-lever-limits"));
+    expect(screen.getByTestId("published-stub")).toHaveAttribute("data-kind", "limit");
+    fireEvent.click(screen.getByTestId("published-stub"));
+    expect(screen.getByTestId("steer-limit-stub")).toHaveAttribute("data-draft", "evening cap");
   });
 });

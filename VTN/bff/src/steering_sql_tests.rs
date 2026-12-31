@@ -1,4 +1,5 @@
 //! The BFF's tables against a real Postgres: the plan-accuracy refresh and the "seen since" query;
+//! the Steering editor's saved drafts and published list;
 //! and the recorder's report lookup and retention and the power history's rollup-plus-raw read,
 //! which keep those pages fast.
 //!
@@ -173,6 +174,50 @@ async fn power_series_reads_the_rollup_and_the_raw_minutes_after_it(pool: &PgPoo
     assert_eq!(values, vec![1.0, 2.0, 3.0, 4.0]);
 }
 
+async fn the_library_keeps_drafts_by_name_and_the_last_ten_published(pool: &PgPool) {
+    use crate::steering_library::{self as lib, NewPublished, PUBLISHED_KEPT};
+    lib::save_draft(pool, "tariff", "cheap noon", &json!({"v": 1}), h(0))
+        .await
+        .unwrap();
+    lib::save_draft(pool, "tariff", "cheap noon", &json!({"v": 2}), h(1))
+        .await
+        .unwrap();
+    lib::save_draft(pool, "limit", "cap", &json!({"v": 3}), h(2))
+        .await
+        .unwrap();
+    let drafts = lib::drafts(pool, "tariff").await.unwrap();
+    assert_eq!(drafts.len(), 1, "one draft per name and kind");
+    assert_eq!(drafts[0].draft, json!({"v": 2}));
+    assert!(lib::delete_draft(pool, "tariff", "cheap noon")
+        .await
+        .unwrap());
+    assert!(!lib::delete_draft(pool, "tariff", "cheap noon")
+        .await
+        .unwrap());
+
+    for n in 0..12 {
+        let id = format!("e{n}");
+        let entry = NewPublished {
+            kind: "tariff",
+            event_id: &id,
+            event_name: Some("tariff"),
+            audience: "Whole fleet",
+            vens: &[],
+            draft: &json!({"n": n}),
+        };
+        lib::record_published(pool, &entry, h(n)).await.unwrap();
+    }
+    let published = lib::published(pool, "tariff").await.unwrap();
+    assert_eq!(published.len() as i64, PUBLISHED_KEPT);
+    assert_eq!(published[0].event_id, "e11", "newest first");
+    assert_eq!(
+        published.last().unwrap().event_id,
+        "e2",
+        "the oldest two are gone"
+    );
+    assert!(lib::published(pool, "limit").await.unwrap().is_empty());
+}
+
 #[tokio::test]
 #[ignore = "needs STEERING_TEST_DATABASE_URL: a throwaway Postgres database named steering_test"]
 async fn steering_sql_round_trips() {
@@ -181,4 +226,5 @@ async fn steering_sql_round_trips() {
     seen_since_takes_each_ven_s_first_arrival_after_the_change(&pool).await;
     latest_versions_reads_each_report_s_newest_and_retention_drops_the_old(&pool).await;
     power_series_reads_the_rollup_and_the_raw_minutes_after_it(&pool).await;
+    the_library_keeps_drafts_by_name_and_the_last_ten_published(&pool).await;
 }

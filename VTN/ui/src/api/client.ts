@@ -1,4 +1,4 @@
-import type { EventInput, FleetHistory, FleetLive, FleetPlan, FleetService, SignalEffect, PlanAccuracy, PlanChange, FleetReactions, FleetSignals, HealthStatus, PatternInterval, Program, ProgramInput, Report, SignalPreview, Ven, VenPlan, VtnEvent, WireSignalFacts } from "./types";
+import type { EventInput, PublishedPattern, ReplacedEvent, SavedDraft, SteeringPublish, SteeringPublished, FleetHistory, FleetLive, FleetPlan, FleetService, SignalEffect, PlanAccuracy, PlanChange, FleetReactions, FleetSignals, HealthStatus, Program, ProgramInput, Report, SignalPreview, Ven, VenPlan, VtnEvent, WireSignalFacts } from "./types";
 import { debugLog } from "@lab/ui/debugLog";
 
 let reqCounter = 0;
@@ -106,13 +106,14 @@ export class BffApi {
   }
 
   /**
-   * The tariff each VEN plans with over `[fromIso, toIso)`, from the plan it last adopted, as
-   * price bands shaped like `fleetSignals` (event name "assumed by the VEN").
+   * The prices and limits each VEN planned with over `[fromIso, toIso)`, from the plan it had
+   * adopted at `atIso` (now when omitted), as bands shaped like `fleetSignals` (event name
+   * "assumed by the VEN").
    */
-  async assumedTariffs(fromIso: string, toIso: string): Promise<FleetSignals> {
-    const q = new URLSearchParams({ from: fromIso, to: toIso });
-    const r = await this.getReq(`/api/fleet/assumed-tariffs?${q.toString()}`);
-    if (!r.ok) throw new Error(`assumed tariffs ${r.status}`);
+  async plannedSignals(fromIso: string, toIso: string, atIso?: string): Promise<FleetSignals> {
+    const q = new URLSearchParams({ from: fromIso, to: toIso, ...(atIso ? { at: atIso } : {}) });
+    const r = await this.getReq(`/api/fleet/planned-signals?${q.toString()}`);
+    if (!r.ok) throw new Error(`planned signals ${r.status}`);
     return r.json();
   }
 
@@ -147,13 +148,6 @@ export class BffApi {
     const r = await this.getReq("/api/signals/registry");
     if (!r.ok) throw new Error(`signal registry ${r.status}`);
     return r.json();
-  }
-
-  /** The event's declared intervals, timed by the shared rule and not repeated. */
-  async eventPattern(event: unknown): Promise<PatternInterval[]> {
-    const r = await this.jsonReq("POST", "/api/signals/preview", { event, pattern: true });
-    if (!r.ok) throw new Error(`event pattern ${r.status}`);
-    return (await r.json()).pattern;
   }
 
   /** A draft event expanded the way receivers expand it, over [from, to). */
@@ -253,6 +247,44 @@ export class BffApi {
     const r = await this.getReq(`/api/fleet/plan-accuracy${q}`);
     if (!r.ok) throw new Error(`plan accuracy ${r.status}`);
     return r.json();
+  }
+
+  /** The events a publish of `payloadTypes` to `vens` (empty: the whole fleet) would remove. */
+  async steeringReplaced(payloadTypes: string[], vens: string[]): Promise<ReplacedEvent[]> {
+    const v = vens.length > 0 ? `&vens=${encodeURIComponent(vens.join(","))}` : "";
+    const r = await this.getReq(`/api/steering/replaced?types=${encodeURIComponent(payloadTypes.join(","))}${v}`);
+    if (!r.ok) throw new Error(`replaced events ${r.status}`);
+    return (await r.json()).replaced;
+  }
+
+  /** Publishes the editor's pattern, replacing the active events of its kind for those VENs. */
+  async steeringPublish(body: SteeringPublish): Promise<SteeringPublished> {
+    const r = await this.jsonReq("POST", "/api/steering/publish", body);
+    if (!r.ok) throw new Error(`publish ${r.status}`);
+    return r.json();
+  }
+
+  async steeringDrafts(kind: string): Promise<SavedDraft[]> {
+    const r = await this.getReq(`/api/steering/drafts?kind=${encodeURIComponent(kind)}`);
+    if (!r.ok) throw new Error(`drafts ${r.status}`);
+    return (await r.json()).drafts;
+  }
+
+  async saveSteeringDraft(kind: string, name: string, draft: unknown): Promise<void> {
+    const r = await this.jsonReq("PUT", "/api/steering/drafts", { kind, name, draft });
+    if (!r.ok) throw new Error(`save draft ${r.status}`);
+  }
+
+  async deleteSteeringDraft(kind: string, name: string): Promise<void> {
+    const q = `?kind=${encodeURIComponent(kind)}&name=${encodeURIComponent(name)}`;
+    const r = await this.jsonReq("DELETE", `/api/steering/drafts${q}`);
+    if (!r.ok) throw new Error(`delete draft ${r.status}`);
+  }
+
+  async steeringPublished(kind: string): Promise<PublishedPattern[]> {
+    const r = await this.getReq(`/api/steering/published?kind=${encodeURIComponent(kind)}`);
+    if (!r.ok) throw new Error(`published ${r.status}`);
+    return (await r.json()).published;
   }
 
   async signalEffect(eventId: string, since: string): Promise<SignalEffect> {

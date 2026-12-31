@@ -66,7 +66,7 @@ export interface SignalKind {
   draftKeys: readonly [string, string];
   /**
    * Legend labels of what the VENs assume where nothing is announced, read from their plans
-   * (`/api/fleet/assumed-tariffs`). Only a tariff has one: a VEN plans every slot at some price,
+   * (`/api/fleet/planned-signals`). Only a tariff has one: a VEN plans every slot at some price,
    * but a slot without a limit has no limit.
    */
   assumedKeys?: readonly [string, string];
@@ -78,6 +78,8 @@ export interface SignalKind {
    * line stops there.
    */
   holds: "until-next" | "within-band";
+  /** The value steps the editor offers, finest last; the first is the default. */
+  stepChoices: readonly number[];
 }
 
 export const TARIFF_KIND: SignalKind = {
@@ -90,6 +92,7 @@ export const TARIFF_KIND: SignalKind = {
   colors: [COLOR_IMPORT_TARIFF, COLOR_EXPORT_TARIFF],
   axis: TARIFF_AXIS,
   holds: "until-next",
+  stepChoices: [0.01, 0.001],
 };
 
 export const LIMIT_KIND: SignalKind = {
@@ -101,4 +104,5 @@ export const LIMIT_KIND: SignalKind = {
   colors: [colorForSignalType("IMPORT_CAPACITY_LIMIT"), colorForSignalType("EXPORT_CAPACITY_LIMIT")],
   axis: LIMIT_AXIS,
   holds: "within-band",
+  stepChoices: [1, 0.1],
 };

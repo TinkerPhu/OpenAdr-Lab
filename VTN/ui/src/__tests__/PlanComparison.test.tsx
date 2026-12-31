@@ -28,7 +28,12 @@ const before = new Date(PUBLISHED - 3_600_000).toISOString();
 const queries: Record<string, { data?: FleetPlan; isError?: boolean }> = {};
 const askedFor: (string | undefined)[] = [];
 const changes: unknown[] = [];
+const signalsAsOf: (string | undefined)[] = [];
 vi.mock("../api/hooks", () => ({
+  usePlannedSignals: (_ahead: number, at?: string) => {
+    signalsAsOf.push(at);
+    return {};
+  },
   useFleetPlan: (at?: string, _enabled?: boolean, change?: unknown) => {
     askedFor.push(at);
     if (change) changes.push(change);
@@ -56,6 +61,7 @@ function show(targets: string[] = [], what?: string, eventId?: string) {
 describe("PlanComparison", () => {
   beforeEach(() => {
     askedFor.length = 0;
+    signalsAsOf.length = 0;
     changes.length = 0;
     for (const k of Object.keys(queries)) delete queries[k];
     queries.reference = {
@@ -72,7 +78,7 @@ describe("PlanComparison", () => {
           { venName: "ven-1", planId: "c", createdAt: after },
           { venName: "ven-2", planId: "d", createdAt: after },
         ],
-        replanProgress: { replanned: 2, total: 2, settled: true, pending: [], label: "2 of 2 VENs replanned" },
+        replanProgress: { replanned: 2, total: 2, settled: true, pending: [], replannedVens: [{ venName: "ven-1", adoptedAt: "2026-10-20T10:01:00Z" }, { venName: "ven-2", adoptedAt: "2026-10-20T10:02:00Z" }], label: "2 of 2 VENs replanned" },
       }),
     };
   });
@@ -93,6 +99,36 @@ describe("PlanComparison", () => {
     expect(askedFor).toContain(undefined);
   });
 
+  it("reads the signals each plan was made with: as of just before the change, and now", () => {
+    show();
+    expect(signalsAsOf).toContain(new Date(PUBLISHED - 1000).toISOString());
+    expect(signalsAsOf).toContain(undefined);
+  });
+
+  it("PlanComparison_fills_the_progress_chips_from_the_left_in_finishing_order", () => {
+    queries.result.data = plan([point(0, 4)], {
+      replanProgress: {
+        replanned: 2,
+        total: 3,
+        settled: false,
+        pending: ["ven-1"],
+        replannedVens: [
+          { venName: "ven-3", adoptedAt: "2026-10-18T10:01:00Z" },
+          { venName: "ven-2", adoptedAt: "2026-10-18T10:02:00Z" },
+        ],
+        label: "2 of 3 VENs replanned",
+      },
+    });
+    show();
+    const chips = screen.getAllByTestId(/^replan-chip-/);
+    expect(chips.map((c) => [c.textContent, c.dataset.done])).toEqual([
+      ["ven-3", "true"],
+      ["ven-2", "true"],
+      ["ven-1", "false"],
+    ]);
+    expect(screen.getByTestId("plan-replan-progress")).toHaveTextContent("2 / 3");
+  });
+
   it("draws the result with the reference behind it", () => {
     show();
     expect(screen.getByTestId("plan-chart-stub")).toHaveAttribute("data-ref", "yes");
@@ -100,36 +136,16 @@ describe("PlanComparison", () => {
 
   it("states the change in planned energy and peak, import and export apart", () => {
     show();
-    expect(screen.getByTestId("plan-delta-import")).toHaveTextContent("16.0 → 12.0 kWh");
-    expect(screen.getByTestId("plan-delta-import")).toHaveTextContent("−4.0 kWh");
-    expect(screen.getByTestId("plan-delta-import")).toHaveTextContent("8.0 → 4.0 kW");
-    expect(screen.getByTestId("plan-delta-export")).toHaveTextContent("+2.0 kWh");
-  });
-
-  it("is not provisional once every targeted VEN has replanned", () => {
-    show();
-    expect(screen.getByTestId("plan-replan-progress")).toHaveTextContent("2 of 2 VENs replanned");
-    expect(screen.queryByTestId("plan-delta-provisional")).toBeNull();
-  });
-
-  it("marks the delta provisional while some VENs have not replanned", () => {
-    queries.result.data = plan([point(0, 4), point(1, 4), point(2, 4)], {
-      plans: [
-        { venName: "ven-1", planId: "c", createdAt: after },
-        { venName: "ven-2", planId: "b", createdAt: before },
-      ],
-      replanProgress: { replanned: 1, total: 2, settled: false, pending: ["ven-2"], label: "1 of 2 VENs replanned" },
-    });
-    show();
-    expect(screen.getByTestId("plan-replan-progress")).toHaveTextContent("1 of 2 VENs replanned");
-    expect(screen.getByTestId("plan-delta-provisional")).toHaveTextContent("not final");
+    expect(screen.getByTestId("plan-delta-import-energy")).toHaveTextContent("Import 12.0 kWh was 16.0, −4.0");
+    expect(screen.getByTestId("plan-delta-import-peak")).toHaveTextContent("Peak import 4.0 kW was 8.0, −4.0");
+    expect(screen.getByTestId("plan-delta-export-energy")).toHaveTextContent("+2.0");
   });
 
   it("names the missing part when there was no plan before the publish", () => {
     queries.reference = { data: plan([], { vensWithoutPlan: ["ven-1", "ven-2"] }) };
     show();
     expect(screen.getByTestId("plan-comparison-no-reference")).toHaveTextContent("ven-1");
-    expect(screen.queryByTestId("plan-delta-import")).toBeNull();
+    expect(screen.queryByTestId("plan-delta-import-peak")).toBeNull();
   });
 
   it("says there is nothing to compare when the store is not connected", () => {

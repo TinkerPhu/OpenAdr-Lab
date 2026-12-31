@@ -21,6 +21,8 @@ fn plan(id: &str, slots: &[(f64, f64)]) -> StoredPlan {
                 net_export_kw: (-net).max(0.0),
                 import_tariff_eur_kwh: Some(0.30),
                 export_tariff_eur_kwh: Some(0.08),
+                import_cap_kw: None,
+                export_cap_kw: None,
                 planned_kw_by_asset: BTreeMap::from([("ev".to_string(), ev)]),
             })
             .collect(),

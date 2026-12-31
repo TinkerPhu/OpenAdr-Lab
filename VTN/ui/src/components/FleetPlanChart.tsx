@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Stack, ToggleButton, ToggleButtonGroup } from "@mui/material";
 import { TimeSeriesChart } from "@lab/ui/TimeSeriesChart";
-import type { TimeSeriesSeriesSpec } from "@lab/ui/TimeSeriesChart";
+import type { CursorKeys, TimeSeriesSeriesSpec } from "@lab/ui/TimeSeriesChart";
 import { EmptyState } from "@lab/ui/EmptyState";
 import { minSpanDomain } from "@lab/ui/axisDomain";
 import { CELL_CHART_HEIGHT } from "@lab/ui/chartLayout";
@@ -16,8 +16,13 @@ import {
 } from "../utils/fleetPlan";
 import { fleetChartTicks, FLEET_AXIS_WIDTH, FLEET_TICK_INTERVAL } from "./fleetChartWindow";
 import { localTimeTick } from "@lab/ui/localTime";
+import type { FleetSignals } from "../api/types";
+import { planSignals } from "../utils/planSignals";
+import { TARIFF_AXIS } from "../utils/signalKinds";
+import { selectionShading } from "./selectionShading";
 
 const AXIS_ID = "plan";
+const PRICE_AXIS_ID = TARIFF_AXIS.id;
 const PLANNED_IMPORT_COLOR = "#1976d2";
 const PLANNED_EXPORT_COLOR = "#ef6c00";
 
@@ -85,6 +90,10 @@ export function FleetPlanChart({
   nowMs,
   tickMinutes = 180,
   window,
+  signals,
+  hiddenSignals,
+  highlights = [],
+  onCursorRange,
 }: {
   plan: FleetPlan;
   reference?: FleetPlan;
@@ -94,17 +103,38 @@ export function FleetPlanChart({
   window?: Span;
   /** Tick spacing; the plan runs ahead for a day, so hours, not minutes. */
   tickMinutes?: number;
+  /**
+   * The signals each plan was made with (`usePlannedSignals`, now and as of the plan before), drawn
+   * faint behind the power: price on its own axis, the fleet's limits on the kW axis. `vens` scopes
+   * them to the VENs the change reached (empty: every VEN).
+   */
+  signals?: { now?: FleetSignals; before?: FleetSignals; vens: string[] };
+  /** Signal toggles switched off in the Signals menu (`PlanSignals.toggles` ids). */
+  hiddenSignals?: ReadonlySet<string>;
+  /** Selected time, shaded behind the lines (the Steering page's time slices). */
+  highlights?: { from: number; to: number }[];
+  /** A click or drag on the plot, to select time. */
+  onCursorRange?: (fromMs: number, toMs: number, keys: CursorKeys) => void;
 }) {
   const [quantity, setQuantity] = useState<PlanQuantity>("power");
-  const { rows, tMin, tMax, values } = useMemo(() => {
-    const rows = planRows(plan, reference?.points.length ? reference : undefined, quantity);
+  const { rows, tMin, tMax, values, lines, prices } = useMemo(() => {
+    const planned = planRows(plan, reference?.points.length ? reference : undefined, quantity);
     const all = [plan, reference].filter((p): p is FleetPlan => !!p && p.points.length > 0);
-    return {
-      rows,
-      ...(window ?? (rows.length ? QUANTITIES[quantity].span(rows, all, nowMs) : { tMin: nowMs, tMax: nowMs })),
-      values: rows.flatMap((r) => Object.values(r.values ?? {})),
-    };
-  }, [plan, reference, nowMs, quantity, window]);
+    const span =
+      window ?? (planned.length ? QUANTITIES[quantity].span(planned, all, nowMs) : { tMin: nowMs, tMax: nowMs });
+    const values = planned.flatMap((r) => Object.values(r.values ?? {}));
+    // Signals are drawn against power only: an accumulated energy has no price or limit to match.
+    if (!signals || quantity !== "power" || planned.length === 0) {
+      return { rows: planned, ...span, values, lines: [], prices: [] as number[] };
+    }
+    const drawn = planSignals(planned, signals.now, signals.before, signals.vens, nowMs, span.tMin, span.tMax);
+    const lines = drawn.lines.filter((l) => !hiddenSignals?.has(l.toggle));
+    const valuesOf = (axis: "price" | "kw") =>
+      drawn.rows.flatMap((r) =>
+        lines.filter((l) => l.axis === axis).map((l) => r.values?.[l.key]).filter((v): v is number => typeof v === "number"),
+      );
+    return { rows: drawn.rows, ...span, values: [...values, ...valuesOf("kw")], lines, prices: valuesOf("price") };
+  }, [plan, reference, nowMs, quantity, window, signals, hiddenSignals]);
   const declared = QUANTITIES[quantity];
 
   if (rows.length === 0) {
@@ -130,6 +160,22 @@ export function FleetPlanChart({
     ...(isReference ? { strokeOpacity: 0.45, strokeDasharray: "5 5" } : {}),
     formatter: declared.format,
   }));
+  // Faint, never a filled area: the signals are background to the plan. Solid for the plan now,
+  // dashed for the plan before.
+  for (const l of lines) {
+    series.push({
+      key: l.key,
+      axisId: l.axis === "price" ? PRICE_AXIS_ID : AXIS_ID,
+      dataKey: (row) => row.values?.[l.key] ?? null,
+      color: l.color,
+      type: "stepAfter",
+      connectNulls: true,
+      strokeWidth: 1.2,
+      strokeOpacity: l.plan === "now" ? 0.5 : 0.35,
+      ...(l.plan === "before" ? { strokeDasharray: "4 4" } : {}),
+      formatter: l.axis === "price" ? (v: number) => `${v.toFixed(3)} €/kWh` : (v: number) => `${v.toFixed(1)} kW`,
+    });
+  }
 
   return (
     <Stack spacing={1}>
@@ -158,6 +204,17 @@ export function FleetPlanChart({
             width: FLEET_AXIS_WIDTH,
             domain: minSpanDomain(values, 1),
           },
+          ...(prices.length > 0
+            ? [
+                {
+                  id: PRICE_AXIS_ID,
+                  orientation: "right" as const,
+                  unit: TARIFF_AXIS.unit,
+                  width: FLEET_AXIS_WIDTH,
+                  domain: TARIFF_AXIS.domain(prices),
+                },
+              ]
+            : []),
         ]}
         series={series}
         nowMs={nowMs}
@@ -167,6 +224,8 @@ export function FleetPlanChart({
         height={CELL_CHART_HEIGHT}
         xAxisTickFormatter={localTimeTick}
         interactiveLegend
+        backgroundAreas={selectionShading(AXIS_ID, highlights)}
+        onCursorRange={onCursorRange}
         testId="fleet-plan-chart"
       />
     </Stack>

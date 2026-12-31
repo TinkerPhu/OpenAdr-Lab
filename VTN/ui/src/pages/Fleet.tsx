@@ -6,7 +6,7 @@ import {
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import {
-  useAssumedTariffs, useFleetHistory, useFleetPlan, useFleetPower, useFleetSignals,
+  usePlannedSignals, useFleetHistory, useFleetPlan, useFleetPower, useFleetSignals,
   usePlanAccuracy, useSetVenObjective, useVenPlan,
 } from "../api/hooks";
 import type { FleetVenLive } from "../api/types";
@@ -135,7 +135,7 @@ export function FleetPage() {
   const history = useFleetHistory(chosen.minutes, chosen.stepSeconds);
   const signals = useFleetSignals(chosen.minutes);
   const plannedSignals = useFleetSignals(0, PLAN_AHEAD_MINUTES);
-  const assumedTariffs = useAssumedTariffs(PLAN_AHEAD_MINUTES);
+  const assumedSignals = usePlannedSignals(PLAN_AHEAD_MINUTES);
   const plan = useFleetPlan();
   // How far the plan has been from what the fleet did, per lead time (every VEN).
   const accuracy = usePlanAccuracy([]);
@@ -249,8 +249,8 @@ export function FleetPage() {
             </Typography>
             <FleetTariffGroupsChart
               signals={plannedSignals.data}
-              assumed={assumedTariffs.data}
-              loading={plannedSignals.isLoading || assumedTariffs.isLoading}
+              assumed={assumedSignals.data}
+              loading={plannedSignals.isLoading || assumedSignals.isLoading}
               windowMinutes={0}
               aheadMinutes={PLAN_AHEAD_MINUTES}
               tickMinutes={PLAN_TICK_MINUTES}

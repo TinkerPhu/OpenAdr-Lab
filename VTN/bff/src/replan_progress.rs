@@ -37,7 +37,18 @@ pub struct ReplanProgress {
     pub settled: bool,
     /// The targeted VENs still to replan, by name.
     pub pending: Vec<String>,
+    /// The targeted VENs that have replanned, in the order they did (the adoption time of the plan
+    /// that counts), so a progress bar fills from the left as they finish.
+    pub replanned_vens: Vec<ReplannedVen>,
     pub label: String,
+}
+
+/// A VEN that has replanned on the change, and when its plan was adopted.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReplannedVen {
+    pub ven_name: String,
+    pub adopted_at: DateTime<Utc>,
 }
 
 /// The progress over `targets` (empty: every known VEN, the OpenADR reading of no targets).
@@ -75,6 +86,17 @@ pub fn replan_progress(
         .filter(|v| !is_replanned(v))
         .map(|v| v.to_string())
         .collect();
+    let mut replanned_vens: Vec<ReplannedVen> = targeted
+        .iter()
+        .filter(|v| is_replanned(v))
+        .filter_map(|v| {
+            Some(ReplannedVen {
+                ven_name: v.to_string(),
+                adopted_at: *created.get(v)?,
+            })
+        })
+        .collect();
+    replanned_vens.sort_by(|a, b| (a.adopted_at, &a.ven_name).cmp(&(b.adopted_at, &b.ven_name)));
     let total = targeted.len();
     let replanned = total - pending.len();
     ReplanProgress {
@@ -82,6 +104,7 @@ pub fn replan_progress(
         total,
         settled: total > 0 && pending.is_empty(),
         pending,
+        replanned_vens,
         label: format!("{replanned} of {total} VENs replanned"),
     }
 }
@@ -132,6 +155,24 @@ mod tests {
         assert_eq!((p.replanned, p.total, p.settled), (2, 3, false));
         assert_eq!(p.pending, names(&["ven-3"]));
         assert_eq!(p.label, "2 of 3 VENs replanned");
+    }
+
+    #[test]
+    fn replan_progress_lists_the_replanned_vens_in_the_order_they_finished() {
+        let plans = [
+            plan("ven-1", 4),
+            plan("ven-2", 2),
+            plan("ven-3", -1),
+            plan("ven-4", 2),
+        ];
+        let p = replan_progress(&[], &[], &plans, &ReplanReference::Since(t(0)));
+        let order: Vec<_> = p
+            .replanned_vens
+            .iter()
+            .map(|v| v.ven_name.as_str())
+            .collect();
+        assert_eq!(order, ["ven-2", "ven-4", "ven-1"]);
+        assert_eq!(p.replanned_vens[0].adopted_at, t(2));
     }
 
     #[test]

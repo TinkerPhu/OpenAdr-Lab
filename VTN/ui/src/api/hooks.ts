@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBffContext } from "./bffContext";
-import type { EventInput, PlanChange, ProgramInput } from "./types";
+import type { EventInput, PlanChange, ProgramInput, SteeringPublish } from "./types";
 import { debugLog } from "@lab/ui/debugLog";
 import { buildSignalRegistry } from "../utils/signalRegistry";
 
@@ -106,30 +106,29 @@ export function useFleetSignals(minutes: number, aheadMinutes = 0) {
 }
 
 /**
- * The tariff the VENs plan with over the next `aheadMinutes`, from their plans: what they assume
- * where the VTN announced nothing. Nothing is asked for while `aheadMinutes` is 0.
+ * The prices and limits the VENs planned with over the next `aheadMinutes`, from their plans: what
+ * they assume where the VTN announced nothing. With `atIso`, from the plans they had adopted then
+ * (the plan before a publish). Nothing is asked for while `aheadMinutes` is 0.
  */
-export function useAssumedTariffs(aheadMinutes: number) {
+export function usePlannedSignals(aheadMinutes: number, atIso?: string) {
   const { api } = useBffContext();
   return useQuery({
-    queryKey: ["fleet", "assumed-tariffs", aheadMinutes],
+    queryKey: ["fleet", "planned-signals", aheadMinutes, atIso ?? "now"],
     queryFn: () =>
-      api.assumedTariffs(
+      api.plannedSignals(
         new Date().toISOString(),
         new Date(Date.now() + aheadMinutes * 60_000).toISOString(),
+        atIso,
       ),
     enabled: aheadMinutes > 0,
-    refetchInterval: 30_000,
+    // The plans of a past instant do not change.
+    refetchInterval: atIso ? false : 30_000,
     // A 503 means the plan store is not connected; the chart then shows the announced tariff only.
     retry: false,
   });
 }
 
 /** An event's declared intervals, timed but not repeated: what the workbench loads into a draft. */
-export function useEventPattern() {
-  const { api } = useBffContext();
-  return useMutation({ mutationFn: (event: unknown) => api.eventPattern(event) });
-}
 
 /** A draft event as receivers expand it. Disabled while there is no valid draft to send. */
 export function useSignalPreview(event: unknown | null, fromIso: string, toIso: string) {
@@ -325,6 +324,68 @@ export function useMetrics() {
 }
 
 /** The plan's historical error for these VENs, per lead time; it changes by the hour. */
+/** What a publish of the kind to these VENs would remove, while the publish dialog is open. */
+export function useSteeringReplaced(payloadTypes: string[], vens: string[], enabled: boolean) {
+  const { api } = useBffContext();
+  return useQuery({
+    queryKey: ["steering", "replaced", payloadTypes, vens],
+    queryFn: () => api.steeringReplaced(payloadTypes, vens),
+    enabled,
+    retry: false,
+  });
+}
+
+export function useSteeringPublish() {
+  const { api } = useBffContext();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: SteeringPublish) => api.steeringPublish(body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["events"] });
+      qc.invalidateQueries({ queryKey: ["steering"] });
+      qc.invalidateQueries({ queryKey: ["fleet", "signals"] });
+    },
+  });
+}
+
+export function useSteeringDrafts(kind: string) {
+  const { api } = useBffContext();
+  return useQuery({
+    queryKey: ["steering", "drafts", kind],
+    queryFn: () => api.steeringDrafts(kind),
+    retry: false,
+  });
+}
+
+export function useSaveSteeringDraft() {
+  const { api } = useBffContext();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ kind, name, draft }: { kind: string; name: string; draft: unknown }) =>
+      api.saveSteeringDraft(kind, name, draft),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["steering", "drafts"] }),
+  });
+}
+
+export function useDeleteSteeringDraft() {
+  const { api } = useBffContext();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ kind, name }: { kind: string; name: string }) => api.deleteSteeringDraft(kind, name),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["steering", "drafts"] }),
+  });
+}
+
+export function useSteeringPublished(kind: string) {
+  const { api } = useBffContext();
+  return useQuery({
+    queryKey: ["steering", "published", kind],
+    queryFn: () => api.steeringPublished(kind),
+    refetchInterval: 60_000,
+    retry: false,
+  });
+}
+
 export function usePlanAccuracy(vens: string[]) {
   const { api } = useBffContext();
   return useQuery({

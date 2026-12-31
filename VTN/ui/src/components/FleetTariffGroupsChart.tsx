@@ -48,7 +48,7 @@ export function FleetTariffGroupsChart({
   signals?: FleetSignals;
   /** True while the first answer is still on the way: the chart says so instead of "none". */
   loading?: boolean;
-  /** What the VENs plan with (`useAssumedTariffs`), drawn dotted beside the announced tariffs. */
+  /** What the VENs plan with (`usePlannedSignals`), drawn dotted beside the announced tariffs. */
   assumed?: FleetSignals;
   /** Minutes before now the chart starts. */
   windowMinutes: number;

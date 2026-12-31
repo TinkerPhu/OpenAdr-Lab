@@ -127,6 +127,9 @@ pub struct Preview {
     /// the asked-for window, so the bands end before the window does.
     pub truncated: bool,
     pub max_looped_intervals: usize,
+    /// Where receivers stop repeating the event (`repetition_cut_at`): past it the event applies to
+    /// no VEN although its `duration` says it should. None when they never stop early.
+    pub repeats_until: Option<DateTime<Utc>>,
 }
 
 pub fn preview(
@@ -151,6 +154,7 @@ pub fn preview(
         ),
         truncated,
         max_looped_intervals: MAX_LOOPED_INTERVALS,
+        repeats_until: lab_core::event_timing::repetition_cut_at(event),
     }
 }
 
@@ -287,6 +291,8 @@ mod tests {
             t("2026-11-17T00:00:00Z"),
         );
         assert!(p.truncated);
+        // 2000 quarter hours from 2026-10-18T00:00Z end 500 h later: 2026-11-07T20:00Z.
+        assert_eq!(p.repeats_until, Some(t("2026-11-07T20:00:00Z")));
         assert!(p.bands.len() <= MAX_LOOPED_INTERVALS);
         assert!(p.bands.len() < 2880);
     }

@@ -130,49 +130,38 @@ def step_second_day_differs(context):
     assert earlier != PATTERN_PRICES[CHECK_HOUR]
 
 
-@when("I ask the BFF for the pattern of that event")
-def step_ask_pattern(context):
-    listed = bff_get("/api/events")
-    assert listed.ok, listed.text
-    event = next(e for e in listed.json() if e["id"] == context.rate_event_id)
-    r = bff_post("/api/signals/preview", json={"event": event, "pattern": True})
-    assert r.ok, r.text
-    context.tariff_pattern = r.json()["pattern"]
-
-
-@then("the pattern holds {count:d} intervals")
-def step_pattern_count(context, count):
-    assert len(context.tariff_pattern) == count, len(context.tariff_pattern)
-
-
-@then("the pattern's prices are the ones published")
-def step_pattern_prices(context):
-    got = [iv["payloads"][0]["value"] for iv in context.tariff_pattern]
-    assert got == PATTERN_PRICES, got
-
-
 # -- the operator's path: drag on the chart, publish from the editor --
 
 
+PREFIX = "steer-tariff"
+
+
 def _price_cells(page):
-    """{cell test id: text} of every PRICE cell of the editor's grid."""
+    """{cell test id: text} of every PRICE cell of the editor's rows."""
     return page.evaluate(
-        """() => Object.fromEntries([...document.querySelectorAll('[data-testid^="cell-PRICE-"]')]
+        """() => Object.fromEntries([...document.querySelectorAll('[data-testid^="steer-tariff-cell-PRICE-"]')]
             .map(el => [el.dataset.testid, el.value]))"""
     )
 
 
-@when("I open the tariff editor on that event")
-def step_open_editor(context):
+@when('I open the Steering editor for "{ven}" and load the tariff in force')
+def step_open_editor(context, ven):
     page = context.ui.page
-    page.click(tid("nav-tariff"))
-    page.wait_for_selector(tid("tariff-heading"))
-    page.wait_for_selector(
-        f'{tid("tariff-event-select")} option[value="{context.rate_event_id}"]',
-        state="attached",
-        timeout=60000,
+    page.click(tid("nav-steering"))
+    page.wait_for_selector(tid("steering-heading"))
+    page.click(tid("ven-picker-single"))
+    page.click(tid(f"ven-pick-{ven}"))
+    # The rows start at the interval holding now; row i is that hour plus i.
+    context.editor_start = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    page.wait_for_selector(tid(f"{PREFIX}-cell-PRICE-1"), timeout=60000)
+    # One VEN has one tariff in force, so Load current loads it without asking.
+    page.click(tid(f"{PREFIX}-load-current"))
+    poll_until(
+        lambda: _price_cells(page).get(f"{PREFIX}-cell-PRICE-1"),
+        lambda v: v is not None and float(v) == PATTERN_PRICES[0],
+        timeout=60,
+        description="the editor holds the published pattern from the next hour",
     )
-    page.select_option(tid("tariff-event-select"), context.rate_event_id)
     # A handle exists only once the BFF has resolved the draft into bands to draw them on.
     page.wait_for_selector('[data-testid^="handle-value-"]', state="attached", timeout=60000)
 
@@ -184,7 +173,7 @@ def step_drag_handle(context):
     handle = page.locator('[data-testid^="handle-value-"]').first
     box = handle.bounding_box()
     x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-    top = page.locator(f'{tid("tariff-chart-card")} .recharts-cartesian-grid').first.bounding_box()["y"] + 1
+    top = page.locator(f'{tid(f"{PREFIX}-editor")} .recharts-cartesian-grid').first.bounding_box()["y"] + 1
     covering = page.evaluate(
         "([x, y]) => document.elementFromPoint(x, y)?.dataset?.testid ?? document.elementFromPoint(x, y)?.tagName",
         [x, y],
@@ -200,33 +189,33 @@ def step_drag_handle(context):
     page.mouse.up()
 
 
-@then("exactly one grid price changed, to the value the drag readout showed")
+@then("exactly one row price changed, to the value the drag readout showed")
 def step_one_price_changed(context):
     page = context.ui.page
     changed = poll_until(
         lambda: {k: v for k, v in _price_cells(page).items() if context.cells_before.get(k) != v},
         lambda c: len(c) >= 1,
         timeout=10,
-        description="the dragged price reaches the grid",
+        description="the dragged price reaches the rows",
     )
-    assert len(changed) == 1, f"a drag edits one row, the grid changed {changed}"
+    assert len(changed) == 1, f"a drag edits one interval, the rows changed {changed}"
     (cell, text), = changed.items()
     context.dragged_row = int(cell.rsplit("-", 1)[1])
     context.dragged_price = float(text)
     shown = float(context.drag_readout.split()[0])
-    assert abs(context.dragged_price - shown) < 1e-9, f"grid {text}, readout {context.drag_readout!r}"
-    assert context.dragged_price != PATTERN_PRICES[context.dragged_row], "the drag moved nothing"
+    assert abs(context.dragged_price - shown) < 1e-9, f"row {text}, readout {context.drag_readout!r}"
+    assert context.dragged_price != float(context.cells_before[cell]), "the drag moved nothing"
 
 
 @when("I publish the draft from the editor")
 def step_publish_draft(context):
     page = context.ui.page
-    page.click(tid("tariff-publish-btn"))
-    page.click(tid("publish-confirm"))
-    page.wait_for_selector(tid("tariff-published-note"), timeout=30000)
+    page.click(tid(f"{PREFIX}-publish-btn"))
+    page.click(tid(f"{PREFIX}-publish-confirm"))
+    page.wait_for_selector(tid(f"{PREFIX}-published-note"), timeout=30000)
 
 
-@then("the VTN holds a second event for the program carrying the dragged price")
+@then("the VTN holds a second event for the program carrying the dragged price from the current hour")
 def step_vtn_holds_published(context):
     listed = bff_get("/api/events")
     assert listed.ok, listed.text
@@ -238,18 +227,23 @@ def step_vtn_holds_published(context):
     event = mine[0]
     context.published_event = event
     context.created_event = {"id": event["id"]}  # removed by the scenario cleanup
+    assert event["intervalPeriod"]["start"].startswith(_iso(context.editor_start)[:13]), event["intervalPeriod"]
     prices = [iv["payloads"][0]["values"][0] for iv in event["intervals"]]
-    expected = list(PATTERN_PRICES)
+    assert len(prices) == HOURS, prices
+    # Row i is the hour after the editor's start by i; the published pattern began an hour later.
+    expected = [None] + PATTERN_PRICES[: HOURS - 1]
     expected[context.dragged_row] = context.dragged_price
-    assert prices == expected, prices
+    assert prices[1:] == expected[1:], prices
     # The VTN stores the duration in its long form ("P9999Y0M0DT0H0M0S").
     assert (event.get("duration") or "").startswith("P9999Y"), event.get("duration")
-    assert event["priority"] <= 0, event["priority"]
+    assert event["targets"] == ["ven-1"], event["targets"]
 
 
 @when("I wait for the VEN /tariffs endpoint to show the dragged price")
 def step_wait_dragged_price(context):
-    at = context.pattern_start + timedelta(hours=context.dragged_row, minutes=10)
+    at = context.editor_start + timedelta(hours=context.dragged_row, minutes=10)
+    if at < datetime.now(timezone.utc):
+        at += timedelta(days=1)  # the current hour's row: its next occurrence
 
     def fetch():
         resp = ven_get("/tariffs")

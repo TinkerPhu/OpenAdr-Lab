@@ -38,3 +38,17 @@ Feature: Steering the fleet from one page (fleet steering)
     When I publish a tariff of 0.95 EUR/kWh for "ven-1" over the next 3 hours, as the workbench does
     Then within 120 seconds the signal's effect shows "ven-1" replanned against its plan from before
     And the signal's effect counts 3 VEN-hours touched and no envelope
+
+  Scenario: Publishing from the Steering editor replaces the tariff in force for the chosen VENs and keeps their limits
+    Given I create a rate-system program and save its ID
+    When I publish a tariff of 0.61 EUR/kWh for "ven-3" over the next 3 hours, as the workbench does
+    And I publish a 30 kW import limit for "ven-3" over the next hour, as the workbench does
+    And the Steering editor publishes a daily tariff of 0.42 EUR/kWh to "ven-3"
+    Then the publish removed the earlier tariff for "ven-3" and kept the limit
+    And the published tariffs list that publish first, for "ven-3"
+
+  Scenario: A tariff draft saved by name is listed with its pattern and can be deleted
+    When I save a tariff draft named "bdd evening" through the BFF
+    Then the saved tariff drafts list "bdd evening" with its 24 intervals
+    When I delete the tariff draft "bdd evening"
+    Then the saved tariff drafts do not list "bdd evening"

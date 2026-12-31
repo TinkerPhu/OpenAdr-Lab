@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import { DraftEditLayer } from "../components/DraftEditLayer";
-import { draftFromPattern, type SignalDraft } from "../utils/signalDraft";
+import type { SignalDraft } from "../utils/signalDraft";
+import { dayPattern } from "../utils/dayPattern";
 import { buildSignalRegistry } from "../utils/signalRegistry";
 import type { SignalBand } from "../api/types";
 
@@ -29,15 +30,7 @@ const chartProps = {
 };
 
 function day(): SignalDraft {
-  return draftFromPattern(
-    { programID: "p", eventName: "tou", duration: "P9999Y" },
-    Array.from({ length: 24 }, (_, h) => ({
-      start: new Date(MIDNIGHT + h * HOUR).toISOString(),
-      end: new Date(MIDNIGHT + (h + 1) * HOUR).toISOString(),
-      payloads: [{ type: "PRICE", value: 0.3 }],
-    })),
-    REGISTRY,
-  );
+  return { ...dayPattern(["PRICE"], MIDNIGHT, 60, () => 0.3, "p"), eventName: "tou" };
 }
 
 /** What the BFF preview returns for the day repeated twice. */
@@ -123,61 +116,24 @@ describe("DraftEditLayer", () => {
     expect(screen.queryByTestId("drag-readout")).toBeNull();
   });
 
-  it("refuses an edge drag that would leave a row with no length", () => {
-    const onChange = show();
-    // The 05:00 edge dragged to 06:40 snaps to 07:00, past the end of the 05:00-06:00 row.
-    drag("handle-edge-5", { clientX: 6 * 60 + 40 });
-    expect(onChange).not.toHaveBeenCalled();
-  });
-
-  describe("with a two-hour row (05:00-07:00) the edge has room to move", () => {
-    function twoHourRowDraft(): SignalDraft {
-      const d = day();
-      d.intervals.splice(6, 1);
-      d.intervals[5] = { ...d.intervals[5], end: new Date(MIDNIGHT + 7 * HOUR).toISOString() };
-      return d;
-    }
-    /** The bands of that 23-row pattern, drawn twice. */
-    function twoHourRowBands(): SignalBand[] {
-      const d = twoHourRowDraft();
-      const period = Date.parse(d.intervals[22].end) - MIDNIGHT;
-      return [0, period].flatMap((shift) =>
-        d.intervals.map((r) => ({
-          from: new Date(Date.parse(r.start) + shift).toISOString(),
-          to: new Date(Date.parse(r.end) + shift).toISOString(),
-          eventID: "draft",
-          eventName: "d",
-          payloadType: "PRICE",
-          value: 0.3,
-        })),
-      );
-    }
-
-    it("moves the shared edge to the snapped time", () => {
-      const onChange = show({ draft: twoHourRowDraft(), bands: twoHourRowBands() });
-      // Row 5 starts at 05:00 (x = 300 px); drag its start edge to 06:00 (x = 360 px).
-      drag("handle-edge-5", { clientX: 360 });
-      const out: SignalDraft = lastCall(onChange);
-      expect(out.intervals[4].end).toBe(new Date(MIDNIGHT + 6 * HOUR).toISOString());
-      expect(out.intervals[5].start).toBe(new Date(MIDNIGHT + 6 * HOUR).toISOString());
-      expect(out.intervals).toHaveLength(23);
-    });
-
-    it("an edge drag on the second repetition moves the pattern's edge", () => {
-      const d = twoHourRowDraft();
-      const onChange = show({ draft: d, bands: twoHourRowBands() });
-      const period = Date.parse(d.intervals[22].end) - MIDNIGHT; // 23 h
-      const x = (period + 6 * HOUR) / 60_000; // 06:00 within the second repetition
-      drag("handle-edge-28", { clientX: x });
-      const out: SignalDraft = lastCall(onChange);
-      expect(out.intervals[4].end).toBe(new Date(MIDNIGHT + 6 * HOUR).toISOString());
-    });
-  });
-
-  it("has no edge handle on the first row, where there is no edge to move", () => {
-    show();
-    expect(screen.queryByTestId("handle-edge-0")).toBeNull();
-    expect(screen.getByTestId("handle-edge-1")).toBeInTheDocument();
+  it("DraftEditLayer_names_the_pattern_row_a_handle_was_pressed_on", () => {
+    const onRowTouched = vi.fn();
+    render(
+      <svg>
+        <DraftEditLayer
+          {...chartProps}
+          axisId="tariff"
+          draft={day()}
+          registry={REGISTRY}
+          bands={bands()}
+          onChange={vi.fn()}
+          onRowTouched={onRowTouched}
+        />
+      </svg>,
+    );
+    fireEvent.pointerDown(screen.getByTestId("handle-value-29"), { pointerId: 1, shiftKey: true });
+    expect(onRowTouched).toHaveBeenCalledWith(5, "add");
+    expect(screen.queryByTestId(/^handle-edge-/)).toBeNull();
   });
 
   it("has no handle for a band whose value was not readable", () => {

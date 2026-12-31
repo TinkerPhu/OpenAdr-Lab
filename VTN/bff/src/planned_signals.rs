@@ -1,10 +1,12 @@
-//! The tariff each VEN plans with, read from the plan it last adopted.
+//! The signals each VEN planned with, read from the plan it adopted: the import and export price
+//! and the effective import and export capacity limit of every slot.
 //!
 //! `fleet_signals` says what the VTN announced. Where it announced nothing, a VEN still plans: it
 //! fills the unannounced hours itself (its stale-rate policy, `StaleRatePolicy` in the VEN), and
-//! every slot of the plan it publishes carries the import and export price it planned with. This
-//! turns those slots into price bands, so the cockpit and the Fleet page can draw what the fleet
-//! assumes beside what it was told.
+//! every slot of the plan it publishes carries the price it planned with and the limit it held to
+//! (its subscription, or a capacity event). This turns those slots into bands, so the cockpit and
+//! the Fleet page can draw what the fleet assumes beside what it was told, and the Steering page's
+//! plan card the signals each plan, before and after a publish, was made with.
 //!
 //! It only reads the VEN's own answer (asset-competence-assurance): the BFF does not estimate a
 //! tariff of its own. Bands are shaped like `fleet_signals::SignalBand` so one grouping and one
@@ -18,10 +20,11 @@ use crate::fleet_signals::SignalBand;
 /// The name every assumed band carries, so the UI labels it apart from an announced event.
 pub const ASSUMED_EVENT_NAME: &str = "assumed by the VEN";
 
-/// The import (`PRICE`) and export (`EXPORT_PRICE`) bands of one plan inside `[from, to)`: runs of
-/// back-to-back slots with the same price become one band, a slot without a price ends a run, and
-/// each band is clipped to the window.
-pub fn plan_tariff_bands(
+/// The price (`PRICE`, `EXPORT_PRICE`) and limit (`IMPORT_CAPACITY_LIMIT`,
+/// `EXPORT_CAPACITY_LIMIT`) bands of one plan inside `[from, to)`: runs of back-to-back slots with
+/// the same value become one band, a slot without a value ends a run, and each band is clipped to
+/// the window.
+pub fn plan_signal_bands(
     plan: &StoredPlan,
     from: DateTime<Utc>,
     to: DateTime<Utc>,
@@ -31,6 +34,12 @@ pub fn plan_tariff_bands(
     let mut bands = runs(&slots, from, to, "PRICE", |s| s.import_tariff_eur_kwh);
     bands.extend(runs(&slots, from, to, "EXPORT_PRICE", |s| {
         s.export_tariff_eur_kwh
+    }));
+    bands.extend(runs(&slots, from, to, "IMPORT_CAPACITY_LIMIT", |s| {
+        s.import_cap_kw
+    }));
+    bands.extend(runs(&slots, from, to, "EXPORT_CAPACITY_LIMIT", |s| {
+        s.export_cap_kw
     }));
     bands
 }
@@ -106,13 +115,13 @@ mod tests {
     }
 
     #[test]
-    fn plan_tariff_bands_merge_equal_back_to_back_slots_per_direction() {
+    fn plan_signal_bands_merge_equal_back_to_back_slots_per_direction() {
         let p = plan(vec![
             slot(10, 0, 30, Some(0.2), Some(0.05)),
             slot(10, 30, 59, Some(0.2), Some(0.06)),
             slot(10, 59, 59, Some(9.0), None), // empty slot: ignored
         ]);
-        let bands = plan_tariff_bands(&p, t(0, 0), t(23, 0));
+        let bands = plan_signal_bands(&p, t(0, 0), t(23, 0));
         assert_eq!(
             summary(&bands),
             vec![
@@ -127,13 +136,13 @@ mod tests {
     }
 
     #[test]
-    fn plan_tariff_bands_end_a_run_at_a_slot_without_a_price_and_clip_to_the_window() {
+    fn plan_signal_bands_end_a_run_at_a_slot_without_a_price_and_clip_to_the_window() {
         let p = plan(vec![
             slot(10, 0, 20, Some(0.2), None),
             slot(10, 20, 40, None, None),
             slot(10, 40, 59, Some(0.2), None),
         ]);
-        let bands = plan_tariff_bands(&p, t(10, 10), t(10, 50));
+        let bands = plan_signal_bands(&p, t(10, 10), t(10, 50));
         assert_eq!(
             summary(&bands),
             vec![
@@ -144,8 +153,31 @@ mod tests {
     }
 
     #[test]
-    fn plan_tariff_bands_of_a_plan_that_predates_tariffs_are_empty() {
+    fn plan_signal_bands_carry_the_limits_the_plan_held_to() {
+        let mut capped = slot(10, 0, 30, Some(0.2), None);
+        capped.import_cap_kw = Some(11.0);
+        capped.export_cap_kw = Some(8.0);
+        let mut tighter = slot(10, 30, 59, Some(0.2), None);
+        tighter.import_cap_kw = Some(5.0);
+        tighter.export_cap_kw = Some(8.0);
+        let bands = plan_signal_bands(&plan(vec![capped, tighter]), t(0, 0), t(23, 0));
+        let limits: Vec<_> = summary(&bands)
+            .into_iter()
+            .filter(|b| b.0.ends_with("CAPACITY_LIMIT"))
+            .collect();
+        assert_eq!(
+            limits,
+            vec![
+                ("IMPORT_CAPACITY_LIMIT", t(10, 0), t(10, 30), 11.0),
+                ("IMPORT_CAPACITY_LIMIT", t(10, 30), t(10, 59), 5.0),
+                ("EXPORT_CAPACITY_LIMIT", t(10, 0), t(10, 59), 8.0),
+            ]
+        );
+    }
+
+    #[test]
+    fn plan_signal_bands_of_a_plan_that_predates_tariffs_are_empty() {
         let p = plan(vec![slot(10, 0, 30, None, None)]);
-        assert!(plan_tariff_bands(&p, t(0, 0), t(23, 0)).is_empty());
+        assert!(plan_signal_bands(&p, t(0, 0), t(23, 0)).is_empty());
     }
 }

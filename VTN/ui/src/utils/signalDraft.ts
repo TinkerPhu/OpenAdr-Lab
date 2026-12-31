@@ -1,24 +1,18 @@
 /**
- * The workbench's draft: the one state every input mode edits.
- *
- * A draft is a pattern of intervals — never an expansion — plus how it repeats.
- * The grid edits it today; the chart and the operators edit it next, through the
- * same functions, so there is no second state to keep in step. Every function
- * here is pure and returns a new draft.
+ * The Steering editor's draft: the one state every input mode edits (the chart's handles, the
+ * rows, a paste, Enter over a selection), so there is no second state to keep in step. A draft is
+ * a pattern of intervals, never an expansion, plus how it repeats; the editor's drafts are 24 h
+ * patterns from now (`dayPattern`). Every function here is pure and returns a new draft.
  *
  * What this module deliberately does not know:
- *   - what a signal's unit is or what range is sane — it takes a
- *     `SignalRegistryEntry` for each type it carries;
- *   - when interval *i* of a stored event runs — `draftFromPattern` is handed
- *     intervals the BFF already timed with `lab_core::event_timing`;
- *   - how a recurrence unfolds — the BFF's preview does that with the same rule
- *     the VEN plans against.
+ *   - what a signal's unit is or what range is sane: it takes a `SignalRegistryEntry` for each
+ *     type it carries;
+ *   - how a recurrence unfolds: the BFF's preview does that with the rule the VEN plans against.
  */
-import type { EventInput, EventPayloadDescriptor, PatternInterval } from "../api/types";
+import type { EventInput, EventPayloadDescriptor } from "../api/types";
 import {
   durationFromRecurrence,
   formatIsoDuration,
-  recurrenceFromDuration,
   type Recurrence,
 } from "./recurrence";
 import { lookupSignal, type SignalRegistry } from "./signalRegistry";
@@ -50,16 +44,6 @@ export interface SignalDraft extends EditableSeries {
   targets: string[];
 }
 
-export type { PatternInterval };
-
-export interface SourceEvent {
-  id?: string;
-  programID: string | null;
-  eventName: string | null;
-  duration?: string | null;
-  priority?: number | null;
-  targets?: string[] | null;
-}
 
 export type DraftIssueCode =
   | "empty"
@@ -96,140 +80,6 @@ export function eventPayloadTypes(intervals: unknown): string[] {
   return types;
 }
 
-export function draftFromPattern(
-  event: SourceEvent,
-  pattern: PatternInterval[],
-  registry: SignalRegistry,
-): SignalDraft {
-  const types: string[] = [];
-  for (const iv of pattern) {
-    for (const p of iv.payloads) {
-      if (!types.includes(p.type)) {
-        lookupSignal(registry, p.type); // refuse a type the editor cannot declare
-        types.push(p.type);
-      }
-    }
-  }
-  const intervals: DraftInterval[] = pattern.map((iv) => ({
-    start: iv.start,
-    end: iv.end,
-    values: Object.fromEntries(
-      types.map((t) => [t, iv.payloads.find((p) => p.type === t)?.value ?? null]),
-    ),
-  }));
-  const recurrence =
-    intervals.length === 0
-      ? ({ kind: "once" } as const)
-      : recurrenceFromDuration(
-          event.duration,
-          new Date(intervals[0].start),
-          new Date(intervals[intervals.length - 1].end),
-        );
-  return {
-    sourceEventID: event.id,
-    programID: event.programID ?? "",
-    eventName: event.eventName ?? "",
-    targets: event.targets ?? [],
-    types,
-    intervals,
-    recurrence,
-  };
-}
-
-/**
- * An empty draft of `rows` intervals for `types`, each `lookupSignal(...).intervalMinutes` long and
- * starting at `startIso`: the start for a signal no event carries yet (a first capacity limit).
- * It does not repeat. The cells are empty, so validation names them until they are filled.
- */
-export function newDraft(
-  types: string[],
-  startIso: string,
-  rows: number,
-  registry: SignalRegistry,
-  programID = "",
-): SignalDraft {
-  const minutes = Math.min(...types.map((t) => lookupSignal(registry, t).intervalMinutes));
-  const start = ms(startIso);
-  const length = minutes * 60_000;
-  return {
-    programID,
-    eventName: "",
-    targets: [],
-    types: [...types],
-    recurrence: { kind: "once" },
-    intervals: Array.from({ length: rows }, (_, i) => ({
-      start: new Date(start + i * length).toISOString(),
-      end: new Date(start + (i + 1) * length).toISOString(),
-      values: Object.fromEntries(types.map((t) => [t, null])),
-    })),
-  };
-}
-
-const DAY_MS = 24 * 3_600_000;
-
-/**
- * The draft with its pattern cut or extended to `hours`: the length a repetition shifts by, so a
- * 24-hour pattern repeats daily and a 48-hour one every two days. Rows past the new end are dropped;
- * new rows continue at the last row's length, empty, so validation names them until filled. A
- * span's duration is read again against the new pattern (it may now truncate it, or no longer).
- */
-export function withPatternHours(draft: SignalDraft, hours: number): SignalDraft {
-  const rows = draft.intervals;
-  if (rows.length === 0 || !(hours > 0)) return draft;
-  const first = ms(rows[0].start);
-  const end = first + hours * 3_600_000;
-  const kept = rows.filter((r) => ms(r.start) < end).map((r) => (ms(r.end) > end ? { ...r, end: new Date(end).toISOString() } : r));
-  const step = ms(rows[rows.length - 1].end) - ms(rows[rows.length - 1].start);
-  const intervals = [...kept];
-  while (intervals.length > 0 && ms(intervals[intervals.length - 1].end) < end) {
-    const s = ms(intervals[intervals.length - 1].end);
-    intervals.push({
-      start: new Date(s).toISOString(),
-      end: new Date(Math.min(s + step, end)).toISOString(),
-      values: Object.fromEntries(draft.types.map((t) => [t, null])),
-    });
-  }
-  const recurrence =
-    draft.recurrence.kind === "once" || draft.recurrence.kind === "forever"
-      ? draft.recurrence
-      : recurrenceFromDuration("duration" in draft.recurrence ? draft.recurrence.duration : null, new Date(first), new Date(end));
-  return { ...draft, intervals, recurrence };
-}
-
-/**
- * A draft whose pattern began before `nowMs`, moved forward by whole periods so it starts in the
- * occurrence that is current: a daily tariff loaded from a September event starts today at the
- * same time of day. The period is the pattern's own length when it repeats; a pattern that runs
- * once moves by whole days until it ends after `nowMs`. A draft that starts at or after `nowMs`
- * is returned as it is (the same object).
- *
- * Why: receivers expand a repetition from its first interval and stop after
- * `MAX_LOOPED_INTERVALS` (the preview's `truncated`), so an old start spends the expansion on
- * the past and the window the operator looks at gets none of it.
- */
-export function shiftToNow<S extends EditableSeries>(draft: S, nowMs: number): S {
-  const first = draft.intervals[0];
-  const last = draft.intervals[draft.intervals.length - 1];
-  if (!first || ms(first.start) >= nowMs) return draft;
-  const start = ms(first.start);
-  const end = ms(last.end);
-  const once = draft.recurrence.kind === "once";
-  const period = once ? DAY_MS : end - start;
-  if (period <= 0) return draft;
-  const periods = once
-    ? end > nowMs
-      ? 0
-      : Math.floor((nowMs - end) / period) + 1
-    : Math.floor((nowMs - start) / period);
-  if (periods <= 0) return draft;
-  const by = periods * period;
-  const moved = (iso: string) => new Date(ms(iso) + by).toISOString();
-  return {
-    ...draft,
-    intervals: draft.intervals.map((r) => ({ ...r, start: moved(r.start), end: moved(r.end) })),
-  };
-}
-
 function withRow<S extends EditableSeries>(
   draft: S,
   row: number,
@@ -247,18 +97,18 @@ export function setValue<S extends EditableSeries>(
   return withRow(draft, row, (r) => ({ ...r, values: { ...r.values, [type]: value } }));
 }
 
-/** Sets `type` to `value` on rows `fromRow..toRow`, inclusive — fill-down and "set selection". */
-export function fillRange<S extends EditableSeries>(
+/** Sets `type` to `value` on each of `rows`: Enter on a selection of cells. */
+export function fillRows<S extends EditableSeries>(
   draft: S,
   type: string,
-  fromRow: number,
-  toRow: number,
+  rows: number[],
   value: number | null,
 ): S {
+  const set = new Set(rows);
   return {
     ...draft,
     intervals: draft.intervals.map((r, i) =>
-      i >= fromRow && i <= toRow ? { ...r, values: { ...r.values, [type]: value } } : r,
+      set.has(i) ? { ...r, values: { ...r.values, [type]: value } } : r,
     ),
   };
 }
@@ -271,14 +121,14 @@ function parseCell(token: string): number | null {
 }
 
 /**
- * Pastes spreadsheet text at (`startRow`, the `startTypeIndex`-th signal).
+ * Pastes spreadsheet text at (`startRow`, the `startTypeIndex`-th signal), laid out the way the
+ * editor shows it: intervals left to right, one signal per line.
  *
- * Lines are rows; columns split on a tab, else a comma or semicolon (so a CSV
- * and a spreadsheet selection both work; a decimal comma is not supported, since
- * it cannot be told from a separator). Past the last row the grid is extended
- * with intervals of the last row's length, so a pasted day-ahead series never
- * needs rows to be added first. A token that is not a number becomes an empty
- * cell, which validation then names.
+ * Tokens split on a tab, else a comma or semicolon (so a CSV and a spreadsheet selection both
+ * work; a decimal comma is not supported, since it cannot be told from a separator). A copied
+ * column (one number per line, more lines than signals from `startTypeIndex` on) runs along the
+ * intervals instead. What runs past the last interval is dropped: the pattern is one day long. A
+ * token that is not a number becomes an empty cell, which validation then names.
  */
 export function pasteRows<S extends EditableSeries>(
   draft: S,
@@ -288,30 +138,20 @@ export function pasteRows<S extends EditableSeries>(
 ): S {
   const lines = text.split(/\r?\n/);
   while (lines.length > 0 && lines[lines.length - 1].trim() === "") lines.pop();
+  const split = (line: string) => line.split(line.includes("\t") ? "\t" : /[,;]/);
+  let grid = lines.map(split);
+  const isColumn = grid.length > draft.types.length - startTypeIndex && grid.every((t) => t.length === 1);
+  if (isColumn) grid = [grid.map((t) => t[0])];
 
-  let intervals = draft.intervals;
-  for (let n = 0; n < lines.length; n++) {
-    const row = startRow + n;
-    if (row >= intervals.length) {
-      const last = intervals[intervals.length - 1];
-      if (!last) break;
-      intervals = [
-        ...intervals,
-        {
-          start: last.end,
-          end: new Date(ms(last.end) + (ms(last.end) - ms(last.start))).toISOString(),
-          values: Object.fromEntries(draft.types.map((t) => [t, null])),
-        },
-      ];
-    }
-    const tokens = lines[n].split(lines[n].includes("\t") ? "\t" : /[,;]/);
-    const values = { ...intervals[row].values };
-    tokens.forEach((token, col) => {
-      const type = draft.types[startTypeIndex + col];
-      if (type !== undefined) values[type] = parseCell(token);
+  const intervals = draft.intervals.map((r) => ({ ...r, values: { ...r.values } }));
+  grid.forEach((tokens, line) => {
+    const type = draft.types[startTypeIndex + line];
+    if (type === undefined) return;
+    tokens.forEach((token, n) => {
+      const row = intervals[startRow + n];
+      if (row) row.values[type] = parseCell(token);
     });
-    intervals = intervals.map((r, i) => (i === row ? { ...r, values } : r));
-  }
+  });
   return { ...draft, intervals };
 }
 
@@ -420,27 +260,5 @@ export function toEventInput(
       intervalPeriod: { start: r.start, duration: formatIsoDuration(ms(r.end) - ms(r.start)) },
       payloads: draft.types.map((type) => ({ type, values: [r.values[type]] })),
     })),
-  };
-}
-
-/**
- * A copy of a stored event to edit and publish as a new event: its series as a draft, moved to the
- * current occurrence (`shiftToNow`), named "Copy of …" so it is not mistaken for the original.
- * `movedFrom` is where the stored pattern began when the copy was moved, else null. The stored
- * event is not touched: publishing creates a new one.
- */
-export function copyOfEvent(
-  event: SourceEvent,
-  pattern: PatternInterval[],
-  registry: SignalRegistry,
-  nowMs: number,
-): { draft: SignalDraft; movedFrom: string | null } {
-  const asStored = draftFromPattern(event, pattern, registry);
-  const current = shiftToNow(asStored, nowMs);
-  const name = asStored.eventName;
-  const eventName = name.startsWith("Copy of ") || name === "" ? name : `Copy of ${name}`;
-  return {
-    draft: { ...current, eventName },
-    movedFrom: current === asStored ? null : asStored.intervals[0].start,
   };
 }

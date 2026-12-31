@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useRef, type ReactElement } from "react";
 import {
   Area,
   ComposedChart,
@@ -179,6 +179,16 @@ interface TimeSeriesChartProps {
    * chart can drive something off a clicked time (SiteHeadroomChart's "Move commitment
    * start" mode). Unset: no click handler is registered at all. */
   onCursorClick?: (tsMs: number) => void;
+  /** Opt-in: a press and release on the plot, as the `ts` of the rows under each (equal for a
+   * click), lowest first, with the modifier keys held, so a page can select a span of time
+   * (the Steering page's time slices). Unset: no handler is registered. */
+  onCursorRange?: (fromMs: number, toMs: number, keys: CursorKeys) => void;
+}
+
+/** The modifier keys of a cursor gesture: Shift extends a selection, Ctrl (or Cmd) toggles. */
+export interface CursorKeys {
+  shiftKey: boolean;
+  ctrlKey: boolean;
 }
 
 /** The clicked row's `ts` from recharts' chart-level mouse state — its `activeLabel`
@@ -218,7 +228,9 @@ export function TimeSeriesChart({
   // The top tick label is centred on the plot's edge: room above it keeps it from being cut.
   margin = { top: 10, right: 4, left: 0, bottom: 0 },
   onCursorClick,
+  onCursorRange,
 }: TimeSeriesChartProps) {
+  const pressedAt = useRef<number | null>(null);
   const { isHidden, toggle } = useLegendToggle();
   const visibleSeries = series.filter((s) => seriesHasData(data, s.dataKey));
   // What is actually drawn: `hide` below uses exactly this condition, so an
@@ -262,7 +274,7 @@ export function TimeSeriesChart({
         // A clickable chart invites a double-click out of habit, and that selects the text
         // under the cursor — here the marker label the click just placed, painted in the
         // browser's selection blue (reported from the live page as a "blue square").
-        ...(onCursorClick ? { userSelect: "none" as const } : {}),
+        ...(onCursorClick || onCursorRange ? { userSelect: "none" as const } : {}),
       }}
     >
       <ResponsiveContainer width="100%" height="100%">
@@ -274,6 +286,25 @@ export function TimeSeriesChart({
             ((state: unknown) => {
               const ts = activeTs(state);
               if (ts !== null) onCursorClick(ts);
+            })
+          }
+          onMouseDown={
+            onCursorRange &&
+            ((state: unknown) => {
+              pressedAt.current = activeTs(state);
+            })
+          }
+          onMouseUp={
+            onCursorRange &&
+            ((state: unknown, e?: { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean }) => {
+              const from = pressedAt.current;
+              const to = activeTs(state);
+              pressedAt.current = null;
+              if (from === null || to === null) return;
+              onCursorRange(Math.min(from, to), Math.max(from, to), {
+                shiftKey: !!e?.shiftKey,
+                ctrlKey: !!(e?.ctrlKey || e?.metaKey),
+              });
             })
           }
         >

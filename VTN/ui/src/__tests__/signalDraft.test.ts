@@ -1,23 +1,17 @@
 import { localHhmm } from "@lab/ui/localTime";
 import { describe, it, expect } from "vitest";
 import {
-  draftFromPattern,
-  withPatternHours,
   eventPayloadTypes,
-  fillRange,
-  newDraft,
+  fillRows,
   pasteRows,
   setValue,
-  shiftToNow,
-  copyOfEvent,
   supersedePriority,
   toEventInput,
   validateDraft,
-  type PatternInterval,
   type SignalDraft,
 } from "../utils/signalDraft";
+import { dayPattern } from "../utils/dayPattern";
 import { buildSignalRegistry, UnknownSignalType } from "../utils/signalRegistry";
-import type { Recurrence } from "../utils/recurrence";
 
 const REGISTRY = buildSignalRegistry([
   { payloadType: "PRICE", units: "KWH", currency: "EUR" },
@@ -34,11 +28,6 @@ const SEED_PRICES = [
   0.08, 0.07, 0.06, 0.06, 0.07, 0.09, 0.12, 0.18, 0.25, 0.22, 0.15, 0.14,
   0.13, 0.14, 0.2, 0.28, 0.35, 0.4, 0.38, 0.3, 0.2, 0.14, 0.1, 0.08,
 ];
-const SEED_PATTERN: PatternInterval[] = SEED_PRICES.map((p, h) => ({
-  start: iso(MIDNIGHT + h * HOUR),
-  end: iso(MIDNIGHT + (h + 1) * HOUR),
-  payloads: [{ type: "PRICE", value: p }],
-}));
 const SEED_EVENT = {
   id: "ev-seed",
   programID: "prog-1",
@@ -49,23 +38,13 @@ const SEED_EVENT = {
 };
 
 function seeded(): SignalDraft {
-  return draftFromPattern(SEED_EVENT, SEED_PATTERN, REGISTRY);
+  return {
+    ...dayPattern(["PRICE"], MIDNIGHT, 60, (_t, at) => SEED_PRICES[(at - MIDNIGHT) / HOUR], SEED_EVENT.programID),
+    eventName: SEED_EVENT.eventName,
+  };
 }
 
-describe("draftFromPattern", () => {
-  it("reads the seeded tariff as 24 rows that repeat forever, not an expansion", () => {
-    const d = seeded();
-    expect(d.intervals).toHaveLength(24);
-    expect(d.recurrence).toEqual({ kind: "forever" });
-    expect(d.types).toEqual(["PRICE"]);
-    expect(d.intervals[17].values.PRICE).toBe(0.4);
-  });
-
-  it("refuses an event carrying a type the registry does not hold", () => {
-    const pattern = [{ ...SEED_PATTERN[0], payloads: [{ type: "GHG", value: 100 }] }];
-    expect(() => draftFromPattern(SEED_EVENT, pattern, REGISTRY)).toThrow(UnknownSignalType);
-  });
-
+describe("toEventInput round trip", () => {
   it("round-trips the seeded event with identical duration and intervals", () => {
     const out = toEventInput(seeded(), REGISTRY, []);
     expect(out.duration).toBe("P9999Y");
@@ -86,10 +65,9 @@ describe("editing", () => {
     expect(d.intervals[17].values.PRICE).toBe(0.4);
   });
 
-  it("fillRange sets every row in the range, inclusive", () => {
-    const e = fillRange(seeded(), "PRICE", 2, 4, 0.1);
-    expect(e.intervals.slice(2, 5).map((r) => r.values.PRICE)).toEqual([0.1, 0.1, 0.1]);
-    expect(e.intervals[5].values.PRICE).toBe(0.09);
+  it("fillRows_sets_the_value_on_each_row_named", () => {
+    const e = fillRows(seeded(), "PRICE", [2, 4], 0.1);
+    expect(e.intervals.slice(2, 5).map((r) => r.values.PRICE)).toEqual([0.1, seeded().intervals[3].values.PRICE, 0.1]);
   });
 
   it("pasteRows fills 24 consecutive rows from one number per line", () => {
@@ -99,26 +77,16 @@ describe("editing", () => {
     expect(e.intervals[23].values.PRICE).toBeCloseTo(0.24);
   });
 
-  it("pasteRows extends the grid when the paste is longer than the draft", () => {
-    const e = pasteRows(seeded(), 22, 0, "1\n2\n3\n4");
-    expect(e.intervals).toHaveLength(26);
-    expect(e.intervals[25].start).toBe(iso(MIDNIGHT + 25 * HOUR));
-    expect(e.intervals[25].values.PRICE).toBe(4);
+  it("pasteRows_spreads_a_line_along_the_intervals_and_drops_what_runs_past_the_day", () => {
+    const e = pasteRows(seeded(), 22, 0, "1\t2\t3\t4");
+    expect(e.intervals).toHaveLength(24);
+    expect(e.intervals[22].values.PRICE).toBe(1);
+    expect(e.intervals[23].values.PRICE).toBe(2);
   });
 
-  it("pasteRows spreads tab- or comma-separated columns over the draft's signals", () => {
-    const d = draftFromPattern(
-      SEED_EVENT,
-      SEED_PATTERN.map((p) => ({
-        ...p,
-        payloads: [
-          { type: "PRICE", value: 0.1 },
-          { type: "EXPORT_PRICE", value: 0.05 },
-        ],
-      })),
-      REGISTRY,
-    );
-    const e = pasteRows(d, 0, 0, "0.3\t0.2\n0.31,0.21");
+  it("pasteRows_puts_each_line_on_the_next_signal", () => {
+    const d = dayPattern(["PRICE", "EXPORT_PRICE"], MIDNIGHT, 60, (t) => (t === "PRICE" ? 0.1 : 0.05));
+    const e = pasteRows(d, 0, 0, "0.3\t0.31\n0.2,0.21");
     expect(e.intervals[0].values).toEqual({ PRICE: 0.3, EXPORT_PRICE: 0.2 });
     expect(e.intervals[1].values).toEqual({ PRICE: 0.31, EXPORT_PRICE: 0.21 });
   });
@@ -190,11 +158,10 @@ describe("toEventInput declares its contract", () => {
   });
 
   it("declares every signal the draft carries, once", () => {
-    const d = fillRange(
+    const d = fillRows(
       { ...seeded(), types: ["PRICE", "EXPORT_PRICE"] },
       "EXPORT_PRICE",
-      0,
-      23,
+      Array.from({ length: 24 }, (_, i) => i),
       0.05,
     );
     const out = toEventInput(d, REGISTRY, []);
@@ -253,97 +220,4 @@ describe("supersedePriority", () => {
   });
 });
 
-describe("copyOfEvent", () => {
-  it("names the copy, keeps the series, and says where a moved pattern began", () => {
-    const stored = draftFromPattern(SEED_EVENT, SEED_PATTERN, REGISTRY);
-    const later = Date.parse(stored.intervals[stored.intervals.length - 1].end) + 3_600_000;
-    const { draft, movedFrom } = copyOfEvent(SEED_EVENT, SEED_PATTERN, REGISTRY, later);
-    expect(draft.eventName).toBe(`Copy of ${stored.eventName}`);
-    expect(draft.intervals.map((r) => r.values)).toEqual(stored.intervals.map((r) => r.values));
-    expect(movedFrom).toBe(stored.intervals[0].start);
-    const copyOfCopy = copyOfEvent({ ...SEED_EVENT, eventName: draft.eventName }, SEED_PATTERN, REGISTRY, 0);
-    expect(copyOfCopy.draft.eventName).toBe(draft.eventName);
-    expect(copyOfCopy.movedFrom).toBeNull();
-  });
-});
 
-describe("shiftToNow", () => {
-  const HOUR_MS = 3_600_000;
-  const rows = (startIso: string, hours: number) =>
-    Array.from({ length: hours }, (_, i) => ({
-      start: new Date(Date.parse(startIso) + i * HOUR_MS).toISOString(),
-      end: new Date(Date.parse(startIso) + (i + 1) * HOUR_MS).toISOString(),
-      values: { PRICE: 0.1 + i / 100 },
-    }));
-  const series = (startIso: string, hours: number, recurrence: Recurrence) => ({
-    types: ["PRICE"],
-    intervals: rows(startIso, hours),
-    recurrence,
-  });
-
-  it("moves a daily pattern from September to the current day, same time of day and values", () => {
-    const old = series("2026-09-23T00:00:00.000Z", 24, { kind: "forever" });
-    const now = Date.parse("2026-12-29T16:30:00Z");
-    const moved = shiftToNow(old, now);
-    expect(moved.intervals[0].start).toBe("2026-12-29T00:00:00.000Z");
-    expect(moved.intervals[23].end).toBe("2026-12-30T00:00:00.000Z");
-    expect(moved.intervals.map((r) => r.values)).toEqual(old.intervals.map((r) => r.values));
-  });
-
-  it("moves a one-off pattern by whole days until it ends after now", () => {
-    const old = series("2026-12-20T18:00:00.000Z", 2, { kind: "once" });
-    expect(shiftToNow(old, Date.parse("2026-12-29T16:30:00Z")).intervals[0].start).toBe(
-      "2026-12-29T18:00:00.000Z",
-    );
-    expect(shiftToNow(old, Date.parse("2026-12-29T21:00:00Z")).intervals[0].start).toBe(
-      "2026-12-30T18:00:00.000Z",
-    );
-  });
-
-  it("returns a draft that starts at or after now unchanged", () => {
-    const fresh = series("2026-12-30T00:00:00.000Z", 3, { kind: "forever" });
-    expect(shiftToNow(fresh, Date.parse("2026-12-29T16:30:00Z"))).toBe(fresh);
-  });
-});
-
-describe("newDraft", () => {
-  it("newDraft_is_empty_hourly_rows_from_the_start_that_do_not_repeat", () => {
-    const d = newDraft(["IMPORT_CAPACITY_LIMIT"], iso(MIDNIGHT + 17 * HOUR), 3, REGISTRY, "prog-1");
-    expect(d.intervals.map((r) => r.start)).toEqual([17, 18, 19].map((h) => iso(MIDNIGHT + h * HOUR)));
-    expect(d.intervals[2].end).toBe(iso(MIDNIGHT + 20 * HOUR));
-    expect(d.intervals.every((r) => r.values.IMPORT_CAPACITY_LIMIT === null)).toBe(true);
-    expect(d.recurrence).toEqual({ kind: "once" });
-    expect(validateDraft(d, REGISTRY).some((i) => i.code === "value")).toBe(true);
-  });
-
-  it("newDraft_refuses_a_type_the_editor_cannot_declare", () => {
-    expect(() => newDraft(["GHG"], iso(MIDNIGHT), 1, REGISTRY)).toThrow(UnknownSignalType);
-  });
-
-  it("toEventInput_writes_kW_descriptors_for_a_capacity_limit", () => {
-    let d = newDraft(["IMPORT_CAPACITY_LIMIT"], iso(MIDNIGHT + 17 * HOUR), 3, REGISTRY, "prog-1");
-    d = fillRange({ ...d, eventName: "evening cap" }, "IMPORT_CAPACITY_LIMIT", 0, 2, 30);
-    const out = toEventInput(d, REGISTRY, []);
-    expect(out.payloadDescriptors).toEqual([{ payloadType: "IMPORT_CAPACITY_LIMIT", units: "KW" }]);
-    expect((out.intervals ?? []).map((i) => (i as { payloads: unknown[] }).payloads[0])).toEqual([
-      { type: "IMPORT_CAPACITY_LIMIT", values: [30] },
-      { type: "IMPORT_CAPACITY_LIMIT", values: [30] },
-      { type: "IMPORT_CAPACITY_LIMIT", values: [30] },
-    ]);
-  });
-});
-
-
-describe("withPatternHours", () => {
-  const reg = buildSignalRegistry([{ payloadType: "PRICE", units: "KWH", currency: "EUR" }]);
-  it("withPatternHours_cuts_a_48h_draft_to_a_daily_pattern_and_extends_it_back_empty", () => {
-    const d = { ...newDraft(["PRICE"], "2026-12-30T16:00:00.000Z", 48, reg), recurrence: { kind: "forever" as const } };
-    const daily = withPatternHours(d, 24);
-    expect(daily.intervals).toHaveLength(24);
-    expect(daily.intervals[23].end).toBe("2026-12-31T16:00:00.000Z");
-    expect(daily.recurrence).toEqual({ kind: "forever" });
-    const longer = withPatternHours(daily, 26);
-    expect(longer.intervals).toHaveLength(26);
-    expect(longer.intervals[25].values.PRICE).toBeNull();
-  });
-});

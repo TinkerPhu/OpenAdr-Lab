@@ -1,52 +1,67 @@
 import { useMemo, useState } from "react";
-import { Paper, Stack, TextField, Typography } from "@mui/material";
+import { Stack, TextField, Typography } from "@mui/material";
 import { useEvents } from "../api/hooks";
 import type { VtnEvent } from "../api/types";
 import { localStamp } from "@lab/ui/localTime";
 import { PlanComparison } from "./PlanComparison";
 import { SignalEffectTable } from "./SignalEffectTable";
 import { fleetChartWindow, type ChartWindow } from "./fleetChartWindow";
+import type { SelectMode, Slices } from "../utils/dayPattern";
+
+/** The page's selection, shared by every chart and hour table of the card. */
+type Selection = { selection?: Slices; onSelect?: (slices: number[], mode: SelectMode) => void };
 
 /**
- * What one published signal did: the fleet's plan before and after it (`PlanComparison`) and the
- * per-VEN effect (`SignalEffectTable`). "Before" is the plan each VEN had just before the event was
- * created. The workbench shows it for the signal it last published; the Steering page for any event
- * the operator picks (`SignalEffectPicker`). Given the page's `window`, its charts and hour table
- * draw that window and its ticks, so they line up with every other chart on the page.
+ * What one published signal did: the fleet's plan before and after it, with the signals each was
+ * made with (`PlanComparison`), and, always shown, what each VEN changed per hour and asset
+ * (`SignalEffectTable`). "Before" is the plan each VEN had just before the event was created. Given
+ * the page's `window`, its charts and hour table draw that window and its ticks, so they line up
+ * with every other chart on the page; given the page's selection, they shade and select its time.
  */
 export function SignalEffectCard({
   event,
   nowMs,
   testId,
   window,
+  vens = [],
+  selection,
+  onSelect,
 }: {
   event: VtnEvent & { id: string; createdDateTime: string };
   nowMs: number;
   testId: string;
   window?: ChartWindow;
-}) {
+  /** The chosen VEN names, whose signals the plan chart draws (empty: every VEN). */
+  vens?: string[];
+} & Selection) {
   const span = window ? fleetChartWindow(nowMs, window.backMinutes, window.aheadMinutes) : undefined;
   return (
-    <Paper sx={{ p: 2 }} data-testid={testId}>
-      <Typography variant="h6" gutterBottom>
-        What the fleet planned: before and after “{event.eventName}”
+    <Stack spacing={1} data-testid={testId}>
+      <Typography variant="h6">
+        Fleet plan: before “{event.eventName}” ({localStamp(event.createdDateTime)}) against now
       </Typography>
       <PlanComparison
         changedAt={event.createdDateTime}
         eventId={event.id}
         targets={event.targets ?? []}
+        vens={vens}
         nowMs={nowMs}
         window={span}
         tickMinutes={window?.tickMinutes}
+        selection={selection}
+        onSelect={onSelect}
       />
+      <Typography variant="subtitle1">What each VEN changed (its plan before against its plan now)</Typography>
       <SignalEffectTable
         eventId={event.id}
         since={event.createdDateTime}
         nowMs={nowMs}
         window={span}
         tickMinutes={window?.tickMinutes}
+        selection={selection}
+        onSelect={onSelect}
       />
-    </Paper>
+    </Stack>
   );
 }
 
@@ -63,7 +78,13 @@ export function eventsNewestFirst(events: VtnEvent[]): DatedEvent[] {
 }
 
 /** Pick any event on the VTN, newest first, and see what it did (`SignalEffectCard`). */
-export function SignalEffectPicker({ nowMs, window }: { nowMs: number; window?: ChartWindow }) {
+export function SignalEffectPicker({
+  nowMs,
+  window,
+  vens,
+  selection,
+  onSelect,
+}: { nowMs: number; window?: ChartWindow; vens?: string[] } & Selection) {
   const events = useEvents();
   const all = useMemo(() => eventsNewestFirst(events.data ?? []), [events.data]);
   const [picked, setPicked] = useState("");
@@ -94,7 +115,17 @@ export function SignalEffectPicker({ nowMs, window }: { nowMs: number; window?: 
           </option>
         ))}
       </TextField>
-      {chosen && <SignalEffectCard event={chosen} nowMs={nowMs} testId="signal-effect-card" window={window} />}
+      {chosen && (
+        <SignalEffectCard
+          event={chosen}
+          nowMs={nowMs}
+          testId="signal-effect-card"
+          window={window}
+          vens={vens}
+          selection={selection}
+          onSelect={onSelect}
+        />
+      )}
     </Stack>
   );
 }

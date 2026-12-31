@@ -37,9 +37,9 @@ describe("SignalEffectPicker", () => {
   it("SignalEffectPicker_shows_the_effect_of_the_chosen_earlier_event_since_its_creation", () => {
     render(<SignalEffectPicker nowMs={Date.parse("2026-12-30T09:00:00Z")} />);
     // Opens on the newest event of the last day.
-    expect(screen.getByTestId("signal-effect-card")).toHaveTextContent("before and after “new”");
+    expect(screen.getByTestId("signal-effect-card")).toHaveTextContent("before “new”");
     fireEvent.change(screen.getByTestId("signal-effect-event-select"), { target: { value: "old" } });
-    expect(screen.getByTestId("signal-effect-card")).toHaveTextContent("before and after “old”");
+    expect(screen.getByTestId("signal-effect-card")).toHaveTextContent("before “old”");
     expect(shown).toContainEqual(["comparison", "old", "2026-12-01T10:00:00Z"]);
     expect(shown).toContainEqual(["effect", "old", "2026-12-01T10:00:00Z"]);
   });

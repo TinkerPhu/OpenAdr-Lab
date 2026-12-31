@@ -17,7 +17,7 @@ export type Audience = { targets: string[]; label: string };
  * The page's steering scope, kept in the URL (`?scope=`) so a reload or a shared link keeps it,
  * with what the parts of a page read from it: the fleet with its tags (from the VTN's VEN
  * objects), the chosen VENs by name (empty: every VEN) and the audience a published event gets.
- * The Steering and Tariff pages both use it.
+ * The Steering page uses it.
  */
 export function useSteeringScope(liveVens: string[]) {
   const [params, setParams] = useSearchParams();

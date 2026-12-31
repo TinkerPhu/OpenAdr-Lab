@@ -342,31 +342,33 @@ A VTN asks many VENs to respond to one event but does not want them all to act o
 
 ## 13. Editing the Tariff and Watching the Fleet
 **Description:**
-An operator changes the price schedule the fleet is told about and wants to see what the fleet does with it, without writing JSON or re-seeding the lab. The VTN UI's **Tariff** page loads an existing tariff event into a draft, lets the operator edit it, shows it beside the live tariff and the fleet's power, and publishes it.
+An operator changes the price schedule the fleet is told about and wants to see what the fleet does with it, without writing JSON or re-seeding the lab. The editor on the VTN UI's **Steering** page (UC 16) holds a 24-hour pattern that repeats every day, draws it beside what is in force and what the VENs plan with, and publishes it in place of the tariff in force.
 
 **Characteristics:**
-- The most common declaration is *one day of prices that repeats forever*: the intervals are sent once and `event.duration = "P9999Y"` repeats them. `P7D` repeats for a week; a duration shorter than the day drops the surplus intervals.
-- The editor writes the recurrence only through `event.duration`, never a private field.
-- Publishing creates a new event with a higher priority than the ones carrying the same signal; existing events are left unchanged.
-- **Copy an event** loads a stored tariff as a new draft named "Copy of …", moved to its current occurrence; the original stays as it is.
-- **Publish to** picks whom the event reaches, the same picker as on Steering (UC 16): the whole fleet (no targets), a tag, or VENs ticked one by one. The publish dialog names them, and says so when a copy goes to other VENs than its original.
+- The editor edits only *one day of prices that repeats forever*: the intervals are sent once and `event.duration = "P9999Y"` repeats them. The recurrence is written only through `event.duration`, never a private field.
+- **The pattern moves with time.** The rows hold the day once, starting at the interval that holds now: as an hour passes, it moves from the front to the end (the same time tomorrow). The chart shows the next 48 h with the pattern drawn twice.
+- **60 or 15 minutes** per interval. Switching to 15 minutes splits each hour into four equal quarters; switching back takes the mean of the quarters, and refuses while a quarter is empty. At 15 minutes the rows scroll sideways, and a drag on the chart scrolls them to the edited column.
+- **A price step** of 0.01 or 0.001 EUR/kWh for typing and dragging (1 or 0.1 kW for limits).
+- **Selection like a spreadsheet:** the last edited cells stay selected; click, Shift-click (a range), Ctrl-click (add or remove); Enter writes the typed value into every selected cell, the arrow keys move, Esc clears. A paste fills along the intervals, one line per signal. The selection is the page's: it is shaded on the editor's chart and on the fleet plan, on both days.
+- **Load current…** loads the tariff in force for the chosen VENs. When they have different tariffs, it asks which one, listing each with its VENs; where the VTN announces nothing, it offers what the VENs plan with.
+- **Saved drafts** are kept by the BFF by name: **Save as…** and the **Saved ▾** list (load, delete).
+- **Publish** starts the pattern at the interval holding now and removes, for the chosen VENs, every still-active event of the same kind (tariff or limits); expired events stay as history. An event that also reaches VENs not chosen stays, and the new one wins over it by priority. The dialog names what it removes and the date receivers stop repeating (they unroll at most 2000 intervals: 83 days at 60 min, 20 days at 15 min).
+- **No banners:** what keeps Publish disabled (an empty cell, a value out of range) is marked on the cell and named beside the button.
 - Every published price declares its unit and currency (`payloadDescriptors`).
-- A repeating series repeats by elapsed time, so across a clock change it no longer follows local midnight; the page says so.
-- Whole-series edits are a table of operators: scale, shift (wrapping inside a repeating pattern), cap, add to a range of hours, and flat / two-tier / three-tier templates. The series can also be shaped on the chart: drag a band's value (snapped to the signal's step) or a row boundary (snapped to its interval grid). A drag on any repetition edits the one pattern, so all repetitions move.
-- After publishing, the page compares the fleet's *planned* import and export from just before the publish with now, per direction (energy and peak), and says how many of the targeted VENs have replanned (a VEN counts once the plan it works to was adopted after it saw the published event, so a routine replan before its poll does not); until all have, the change is marked not final. It reads the fleet plan feed, so it is the same after a reload.
+- A repeating series repeats by elapsed time, so across a clock change it no longer follows local midnight.
 - A tariff edited in place (the same event, a new `modificationDateTime`) is a new version: each VEN traces it as an arrival and replans, so the edit reaches the plan within a poll interval (`tests/features/ven_rate_system.feature`)
 
 **Typical Signals:**
-- `PRICE`, `EXPORT_PRICE` (`IMPORT_CAPACITY_LIMIT` / `EXPORT_CAPACITY_LIMIT` use the same workbench on the Steering page, UC 16; `GHG` later)
+- `PRICE`, `EXPORT_PRICE` (`IMPORT_CAPACITY_LIMIT` / `EXPORT_CAPACITY_LIMIT` on the editor's Limits tab under the same rules; `GHG` later)
 
 **What to test:**
 - The wire profile declares `PRICE` as per-kWh in EUR (`GET /api/signals/registry`)
 - A draft that repeats forever previews as repeating, resolved by the interval rule the VEN uses
 - A tariff published with a recurrence is in force on the second day on the VEN
-- A stored repeating tariff loads as its 24-interval pattern, not as an expansion
 - The fleet plan: after a VEN adopts a plan it is on `GET /api/fleet/plan`; after a replan, "now" follows and an instant before the new price still answers with the earlier plan (`tests/features/fleet_plan_feed.feature`)
-- A price dragged up on the chart in a browser changes one grid price to the value the drag readout showed; publishing it creates a second event carrying that price and `P9999Y`, the VEN's `/tariffs` shows it, and the fleet plan holds a plan the VENs adopted after the publish that the plan of a second before it did not (`@ui` scenario in `tests/features/tariff_editor.feature`)
-- `tests/features/tariff_editor.feature`; the unit behaviour is in `VTN/ui/src/__tests__/signalDraft.test.ts`, `recurrence.test.ts` and `Tariff.test.tsx`
+- In a browser, for one VEN: Load current loads the published pattern, a price dragged up on the chart changes one row price to the value the drag readout showed, publishing creates an event from the current hour carrying that price and `P9999Y` for that VEN, the VEN's `/tariffs` shows it, and the fleet plan holds a plan the VENs adopted after the publish that the plan of a second before it did not (`@ui` scenario in `tests/features/tariff_editor.feature`)
+- Publishing replaces the active tariff of the chosen VENs and keeps their limits; a draft saved by name is listed and deleted (`tests/features/fleet_steering.feature`)
+- Unit behaviour: `VTN/ui/src/__tests__/dayPattern.test.ts` (the pattern, its turning with time, 60/15 min, the selection), `PatternRows.test.tsx` (selection, Enter, arrows, paste), `SignalEditor.test.tsx` (load current, 15 min, the publish body, the disabled Publish), `signalDraft.test.ts`, `DraftEditLayer.test.tsx`; `VTN/bff/src/steering_publish.rs` and `routes/steering_publish.rs` (what a publish removes)
 
 ---
 
@@ -386,8 +388,8 @@ a view of what the fleet expects to draw either way, and a way back.
 - **Before and after:** the Fleet plan card (the fleet's adopted plans summed, `GET
   /api/fleet/plan`) names the objectives the fleet runs under and compares the plan as of just
   before the first VEN of the newest switch changed (the BFF notes when each VEN's objective
-  changed) with the plan now, the way the Tariff page compares a published tariff: "n of m VENs
-  replanned", the planned import and export energy and peak before against now, and a chart that
+  changed) with the plan now, the way the Steering page compares a published tariff: which VENs
+  have replanned, the planned import and export energy and peak before against now, and a chart that
   opens on the planned power (kW), the quantity the tariffs above it act on, with the faint "before"
   curve beside it, accumulated energy (kWh) one click away. Accumulated energy is the quickest
   reading of a total: each VEN's plan shows its effect the moment that VEN has replanned. The experiment is the same fleet under one objective and then the
@@ -462,178 +464,83 @@ Contract: `docs/architecture/forecast_publication.md` and `docs/reference/WIRE_P
 
 ---
 
-## 16. Steering the Fleet Toward a Curve
+## 16. Steering the Fleet From One Page
 **Description:**
-The lab fleet is a simulation built for experiments: an operator wants a fleet that draws a
-certain total curve over the next hours and needs to find the conditions that get it there. The
-VTN UI's **Steering** page puts every lever on one page and an advisor beside them that tunes the
-tariff toward the curve, using the fleet itself as the model. The page is the fleet cockpit: it looks
-ahead only, and every chart on it draws the same window, the next 48 h, so a price or limit step sits
-above the plan change it causes. What already happened is on the Fleet page.
+The lab fleet is a simulation built for experiments: an operator edits or loads the tariff (or the
+site limits) the fleet plans under, publishes it, and wants to see its effect and how the plans
+differ from before. The VTN UI's **Steering** page is that one place, the fleet cockpit. It looks
+ahead only, and every chart on it draws the same window, the next 48 h. What already happened is on
+the Fleet page.
 
 **What the lab does:**
-- **One clock and one time axis:** every time on the page is local time on a 24-hour clock: chart
-  ticks, hour tables, the tariff grid and its hour operators, drag labels, messages and the names
-  the advisor gives its events ("steering 2026-12-30 21:13 UTC+1"). Every chart, including the
-  Outcome section's, draws the same 48 h window with ticks every 6 h at 00, 06, 12 and 18 local
-  (`lab-ui/src/localTime.ts`; tests `localTime.test.ts`). The wire stays UTC.
-- **The page reads in the order of a visit,** five numbered sections:
-  1. **Whom**: the scope chips and the objective. This bar stays in view while scrolling, and the
-     VEN checkboxes open only on "Single VENs…".
-  2. **The next 48 h**: the signals, the plan and the target.
-  3. **Act**: one tab each for the Advisor, Tariff by hand and Limits by hand. The tab is kept in
-     the address (`?lever=`).
-  4. **Outcome**: a signal's effect.
-  5. **Review**: the run log and how far to trust the plan, folded.
-
-  Every per-hour table is a horizontal hour strip: hours left to right, the same order as the charts,
-  a heavier rule and the day's name where a day starts, and the quantities as rows. These are the
-  target's planned/target/gap, the tariff grid, the advisor's suggested prices and limits, and a
-  signal's effect per VEN. Tests: `VTN/ui/src/__tests__/HourStrip.test.tsx`, `Steering.test.tsx`.
-- **A tariff that stopped repeating** is named above its chart. Receivers unroll a repeating event for
-  at most 2000 intervals from its first one, so a `P9999Y` daily tariff started months ago stops
-  applying, and the VENs fall back to the tariff they assume (dotted). The fleet signals list such
-  events (`repetitionsEnded`; GB-79). Tests: `fleet_steering.feature` ("A repeating tariff that
-  receivers stop early …"), `FleetSignalChart.test.tsx`.
-- **The next 48 h:** one card stacks the tariff in force, the limits in force and the plan of the
-  steered VENs against the target, on one time axis. The plan is drawn hour by hour over all 48 hours
-  even before there is a target.
-- **VENs:** whom the page steers is one choice, shown at the top: **Whole fleet** (the default), a
-  **tag**, or VENs ticked one by one. It is kept in the address (`?scope=`), so a reload or a shared
-  link keeps it. Tags are groups the operator names on the **Vens** page (a chip per tag, "add tag"
-  to add one); an event published to a tag reaches every VEN carrying it, including one tagged
-  later, because the VTN matches the tag itself. A VEN's name cannot be a tag. The objective
-  control commands the chosen VENs (Apply to n selected / Release n selected) under the fleet's rule:
-  all or nothing, a VEN that does not accept the objective refuses the command and is named, one
-  that has not declared its objectives is skipped and named. The target, the advisor and both
-  workbenches use the same choice: the workbenches publish to its targets (the tag itself, for a
-  tag). Tests: `VTN/ui/src/__tests__/steeringScope.test.ts`, `Steering.test.tsx`,
+- **One clock and one time axis:** every time on the page is local time on a 24-hour clock (chart
+  ticks, hour tables, rows, drag labels, messages); every chart draws the same 48 h with ticks every
+  6 h at 00, 06, 12 and 18 local (`lab-ui/src/localTime.ts`; tests `localTime.test.ts`). The wire
+  stays UTC.
+- **Four cards, top to bottom:**
+  1. **VENs**, kept in view while scrolling: whom the page steers and their objective.
+  2. **Published**: the last 10 published patterns of the open tab as small tiles (a 24 h line,
+     name, time, audience). The one still in force has a green border. A click loads it into the
+     editor.
+  3. **The editor** (UC 13), with a Tariff and a Limits tab. The tabs switch only this card and
+     are kept in the address (`?lever=`).
+  4. **The fleet plan**: the plan before the last publish against the plan now, then what each VEN
+     changed.
+- **VENs:** **Whole fleet** (the default), a **tag**, or VENs ticked one by one, kept in the address
+  (`?scope=`). Tags are named on the **Vens** page; an event published to a tag reaches every VEN
+  carrying it, including one tagged later. A VEN's name cannot be a tag. The objective control
+  commands the chosen VENs (Apply to n selected / Release n selected) under the fleet's rule: all
+  or nothing, a VEN that does not accept the objective refuses and is named, one that has not
+  declared its objectives is skipped and named. The editor publishes to the same choice (the tag
+  itself, for a tag). Tests: `VTN/ui/src/__tests__/steeringScope.test.ts`, `Steering.test.tsx`,
   `tests/features/fleet_steering.feature` ("A tariff published to a tag …").
+- **One selection of time for the page:** a cell or a drag in the editor, a click or drag on the
+  fleet plan, or an hour of the analysis selects that time of day everywhere, shaded on both charts
+  and on both days.
+- **A tariff that stopped repeating** is named under its chart: receivers unroll a repeating event
+  for at most 2000 intervals from its first one, so an old `P9999Y` tariff stops applying and the
+  VENs fall back to the tariff they assume (dotted). The fleet signals list such events
+  (`repetitionsEnded`; GB-79). Tests: `fleet_steering.feature` ("A repeating tariff that receivers
+  stop early …"), `FleetSignalChart.test.tsx`.
+- **The fleet plan card:** "Fleet plan: before “…” (time) against now". The plan as of one second
+  before the newest publish (dashed) against the plan now (solid), with the totals: peak import,
+  import energy and the same for export, each with what it was. Faint lines behind the plans show
+  the import and export tariff and the import and export limit each plan was made with, read from the
+  plans' own slots (solid for now, dashed for before). VENs on different tariffs draw one pair each;
+  **Signals ▾** switches each tariff group and each limit on or off, with All and None. Any earlier
+  event can be picked instead of the newest.
+- **Progress:** one chip per targeted VEN, carrying its name, filled from the left in the order the
+  VENs replanned, with the count. A VEN counts once the plan it works to was adopted after it saw
+  the event.
+- **What each VEN changed** (always shown): one row per targeted VEN with its change of planned kW
+  per hour (red: more import, green: less), whether it replanned, its net energy change, the energy
+  each asset planned more and less of (e.g. `ev +7.0 / −7.0 kWh`) and the extra cost at each plan's
+  own tariffs. Above the rows, the freedom the signal took: the reachable import limits cut away
+  (kWh), the VEN-hours touched, the extra cost. Below, one VEN's plan per hour after and before; a
+  click on a row picks the VEN. "Before" is the plan each VEN had stored just before the signal, so
+  a replan it would have made anyway counts too.
 
   How the page is used, as stories:
-  1. *Steer the whole fleet* (the usual case): open the page; Whole fleet is chosen; set the
-     objective, shape the target, run the advisor or publish a tariff, and all of it reaches every VEN.
-  2. *Steer a group*: tag the VENs once on the Vens page (`feeder-east`), pick the tag's chip here;
-     everything on the page then reads and reaches those VENs only.
-  3. *Try a tariff on a few VENs*: tick them, copy the tariff in force in the tariff workbench, change
-     it and publish it: it reaches the ticked VENs, and the original keeps reaching the rest.
-  4. *Come back later*: the address keeps the choice, so a bookmark opens on the same group.
-- **Target curve:** while no target is saved, the editor opens on the plan of the steered VENs as an
-  unsaved target, so there is a line to drag at once; it is stored only by Save, and Discard returns
-  it to the current plan (a saved default would go stale as the fleet replans, and would read as a
-  decision nobody made). "Start from the plan" makes a target of the next 48 hours that equals the plan of
-  the steered VENs, hour by hour. "Flatten" makes every planned hour the plan's mean. "Cap" with a
-  value in kW keeps every hour at or below it and moves the energy the plan has above the cap into
-  the lowest hours, raised evenly and never above the cap, so the target asks for the same energy
-  (a fleet can move load but not drop it); with a cap below the plan's mean every hour ends at the
-  cap. Hours the plan does not cover take no part and start at 0. The target is advice for the
-  advisor only; tariffs and limits can still be published by hand. Then drag the green line on the chart or press an hour's up and down
-  arrows (step 1, 5 or 10 kW), then save. The BFF keeps the one target, versioned: a save from a
-  page that missed another save is refused and shows the current one; clearing saves an empty curve.
-- **Gap:** per hour the planned net power of the steered VENs (positive = import), the target and
-  the gap, and the mean gap over the complete hours. An hour not every steered VEN plans is marked
-  "n of m VENs" and left out. While edits are unsaved the gap is not shown: it is always the
-  BFF's, measured on the saved target.
-- **How far to trust the plan:** the chart shades ± the plan's mean error for each hour's lead
-  time (under 1 h, 1–6 h, 6–24 h, 24–48 h), from plan-against-measured history of the same VENs;
-  a table lists each band's error, bias and hours, and a band with less than 24 hours of history
-  says so instead of showing a figure.
-- **Signals:** a tariff workbench and a limits workbench (import and export capacity limit in kW,
-  drawn on their own axis and ending with their interval). Both look the same 48 h ahead and no
-  hours back; "New tariff" and "New limit" start 48 empty hourly rows from the next hour; publishing
-  works as on the Tariff page (which keeps its 6 h back, 18 h ahead and 24 new rows). **Pattern (hours)**
-  sets the length a repetition shifts by: 24 for a daily tariff, also from a 48-hour new draft
-  (the hours past it are dropped; a longer pattern adds empty hours). An event
-  loaded whose pattern began in the past (a daily tariff from September) is moved forward by whole
-  periods to the occurrence current now, and a note says where it began: receivers expand a
-  repetition from its first interval for at most 2000 intervals, so an old start would spend them on
-  the past. The tariff chart draws, dotted, what the largest group of VENs plans with.
-- **Advisor:** above Start, a checklist says what Start needs and what is there: a saved target, a
-  tariff to start from, and for limits each VEN's reach. Where the VTN announces no tariff to the
-  steered VENs (e.g. a repeating tariff that stopped, GB-79), the advisor starts from the tariff they
-  plan with, read from their plans. Start advisor publishes one event of its own: the steered VENs' tariff held hour by
-  hour over the target, targeted at them, winning over the price events in force. Each round
-  raises both prices of an hour whose plan is above the target and lowers them where it is below
-  (gain × gap, capped per round, on the price step, within the editor's range), updates that one
-  event in place, waits until every steered VEN has a plan adopted after it saw the update (at most
-  5 minutes, else the round is marked partial), and measures the gap again. After a round it
-  estimates how strongly each hour answered and adjusts that hour's gain. Accept and publish runs
-  one round; Run n rounds (1 to 10) runs them by themselves. A run stops when the mean gap falls
-  below the threshold, after two rounds without improvement, or when its rounds are used up; Stop
-  ends it between steps. Undo deletes its event, so the tariff in force before applies again.
-  Every round is shown (hours changed, replans, mean gap) and kept by the BFF: a reload shows the
-  run as it stands, a closed browser does not stop it, and a run waiting when the BFF restarts is
-  shown interrupted, its event still on the VTN for Undo.
-- **Steer with** prices (as above), import limits, or both. With limits, Start also publishes one
-  import-limit event per steered VEN over the target, each hour at the most the VEN reports it could
-  import, so publishing it changes nothing. Each round then gives every hour whose plan is above the
-  target (by more than the threshold) limits that add up to the target: the excess is shared by each
-  VEN's room (its planned import minus the lowest it can reach, never below zero import), no VEN is
-  limited below what it can reach, and what no VEN has room for is shown as "No room for". Limits only
-  tighten within a run. After the round the run shows the unserved energy: the planned import above
-  each VEN's limit, in kWh. With limits only the tariff event is published but never changed. Undo
-  deletes the tariff event and every limit event.
-- **Common import limit** is the fourth choice: one import-limit event for every steered VEN, with
-  one cap per hour instead of a share per VEN. Start publishes it at the most any of them could
-  import; each round sets the highest cap (0.1 kW steps) under which the VENs' imports, each its plan
-  held to the cap but never below what it can reach, add up to the target, and never below the lowest
-  reach among them. A VEN that cannot come down to the cap is "No room for" and unserved energy. It is
-  one line on the charts and the same rule for every site; the per-VEN split meets the target more
-  exactly and leaves VENs without flexibility alone.
-- **Fleet envelope.** The limits chart and the plan chart draw the fleet's import limit as a wide
-  line: the sum of the chosen VENs' import limits, only where every one of them has one (a VEN with
-  no limit is not capped, so a partial sum is no fleet limit). The VENs' reach comes from their fleet telemetry
-  (each VEN publishes its headroom along its plan on a new plan and every 5 minutes), and the target
-  chart draws it as the fleet's "Lowest reachable" line under the plan. A VEN that has not reported
-  its reach cannot be limited, and Start says so.
-- **Freeze forecasts during the run** (ticked by default): Start pins the steered VENs' forecast
-  inputs, the weather forecast and the lab-forecaster's series they hold at that moment, for at most
-  6 h, so between rounds the plans change only because of the prices and limits; simulated usage is already
-  the same for the same day. The run's chip says how many of its VENs report "pinned", the Fleet page
-  marks each pinned VEN and the VEN's Weather page says "Pinned by the fleet until …". Every end of
-  the run releases the pins (stopped, done, failed, undone); an interrupted run releases them on Undo
-  or when the 6 h run out.
-- **A signal's effect:** after a tariff or limit is published from the workbench, its before/after
-  card shows, besides the fleet's plan before and after, one row per targeted VEN, with its change of
-  planned kW per hour from left to right (red: more import, green: less) and then its totals: whether it
-  replanned (or had no plan before), its net energy change, the energy each asset planned more and
-  less of (e.g. `ev +7.0 / −7.0 kWh` for a shifted charge) and what its new plan costs more at the
-  tariffs each plan was made with. Above the rows, the freedom the signal took: for limits the
-  reachable import they cut away (kWh), the VEN-hours it touched (hours × targeted VENs), and the
-  extra cost. "Before" is the plan each VEN had stored just before the signal, so a replan the VEN
-  would have made anyway counts too; freezing the forecasts keeps that small. Below the rows, a
-  chart draws one VEN's plan per hour after the signal, with the plan before it faint: the first
-  VEN with compared hours, or the row the operator clicks.
-- **The effect of any earlier event:** the Steering page's "A signal's effect" card lists every
-  event on the VTN, newest first. Choosing one shows the same before/after card for it, measured
-  from the event's creation. Tests: `VTN/ui/src/__tests__/SignalEffectCard.test.tsx`,
-  `SignalEffectTable.test.tsx`; the effect route's BDD in `tests/features/fleet_steering.feature`.
-- **Run log:** every kept run, newest first: when it started, its VENs, what it steered with, its
-  state, rounds, the mean gap before and after, the last round's unserved energy, frozen or live, and
-  a CSV with one row per round and hour (round 0 is the gap before the first round): published and
-  measured time, strategy, target, plan, gap, the prices an hour changed from and to, the fleet limit
-  and what had no room, and the round's unserved energy.
+  1. *Try a tariff on the fleet*: open the page, Load current…, change some hours, Publish; watch
+     the chips fill and the plan change against the dashed plan before.
+  2. *Try it on a few VENs*: tick them; Publish replaces only their tariff, the rest keep theirs.
+  3. *Go back*: click an earlier tile in Published, Publish again.
+  4. *Keep an idea*: Save as… a draft, and load it later from Saved ▾.
 
 **What to test:**
-- `tests/features/fleet_steering.feature`: a group objective, the versioned target and a refused
-  stale save, the plan of the next 48 hours before any target, a capped target that keeps the plan's
-  energy as far as the hours below the cap have room, a flattened target, a target from the plan with no gap, a capacity limit reaching the VEN declared, one
-  advisor round published in place and measured after the replan, and Undo; a frozen run pinning its
-  VEN until undone, and its CSV; a limits run holding the VEN to its share with its limit event, and
-  Undo deleting it; a published tariff's effect showing the targeted VEN replanned and the VEN-hours
-  it touched
-- Unit behaviour: `VTN/bff/src/steering_shape.rs` (flatten, cap and water-fill), `steering_advice.rs`, `steering_run_tests.rs` (a whole run in
-  virtual time, pins and releases), `steering_run_log_tests.rs` (list and CSV), `steering_limits_tests.rs` (the split and the
-  unserved energy), `steering_flexibility_tests.rs`, `fleet.rs` (the `flexibility` leaf), `fleet_command.rs`
-  (`pin_vens`); the VEN's `entities/forecast_pin_tests.rs`, `services/forecast_pin.rs`,
-  `controller/weather_port.rs`, `tasks/fleet_command.rs`, `services/fleet_flexibility.rs`,
-  `tasks/fleet_flexibility.rs`; `signal_effect_tests.rs`; `steering_event.rs`, `steering_gap.rs`, `plan_accuracy.rs`,
-  `replan_progress.rs`; the SQL against a throwaway Postgres in `steering_sql_tests.rs`
-  (ignored unless `STEERING_TEST_DATABASE_URL` names a `steering_test` database); the UI in
-  `VTN/ui/src/__tests__/TargetEditor.test.tsx`, `AdvisorPanel.test.tsx`, `advisorDraft.test.ts`,
-  `advisorLimits.test.ts`,
-  `planAccuracy.test.tsx`, `Steering.test.tsx`, `SteeringChart.test.tsx`, `AdvisorRunLog.test.tsx`,
-  `Fleet.test.tsx`, `SignalEffectTable.test.tsx`; the VEN UI's `Weather.test.tsx`
+- `tests/features/fleet_steering.feature`: a group objective, a capacity limit reaching the VEN
+  declared, a tariff published to a tag, a repetition receivers stop early, a published tariff's
+  effect showing the targeted VEN replanned and the VEN-hours it touched, a publish that replaces the
+  chosen VENs' tariff and keeps their limits, saved drafts; `tariff_editor.feature` (the editor in a
+  browser)
+- Unit behaviour: `VTN/bff/src/signal_effect_tests.rs`, `replan_progress.rs` (the finishing order),
+  `planned_signals.rs` (the limits a plan held to), `fleet_plan.rs`, `steering_publish.rs`,
+  `routes/steering_publish.rs`, `plan_accuracy.rs`; the SQL against a throwaway Postgres in
+  `steering_sql_tests.rs` (ignored unless `STEERING_TEST_DATABASE_URL` names a `steering_test`
+  database); the VEN's `controller/telemetry_port.rs` (the caps in the plan message); the UI in
+  `VTN/ui/src/__tests__/Steering.test.tsx`, `SignalEditor.test.tsx`, `PublishedTiles.test.tsx`,
+  `PlanComparison.test.tsx`, `planSignals.test.ts`, `SignalEffectCard.test.tsx`,
+  `SignalEffectTable.test.tsx`, `fleetTariff.test.ts`, `Fleet.test.tsx`
 
 ---
 

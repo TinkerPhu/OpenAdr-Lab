@@ -296,9 +296,8 @@ pub async fn init_schema(pool: &PgPool) -> Result<()> {
     )
     .execute(pool)
     .await?;
-    // One row per adopted plan. (ven_name, plan_id) makes a re-published retained message
-    // idempotent, as the telemetry key does; `created_at` is when the VEN adopted it and is what
-    // "the plan current at an instant" is decided on.
+    // One row per adopted plan; (ven_name, plan_id) keeps a re-published retained message once.
+    // `created_at` is when the VEN adopted it: "the plan current at an instant" is decided on it.
     sqlx::query(
         "CREATE TABLE IF NOT EXISTS lab_recorder.fleet_plan (
             ven_name TEXT NOT NULL,
@@ -317,7 +316,8 @@ pub async fn init_schema(pool: &PgPool) -> Result<()> {
     )
     .execute(pool)
     .await?;
-    crate::plan_accuracy::init_schema(pool).await
+    crate::plan_accuracy::init_schema(pool).await?;
+    crate::steering_library::init_schema(pool).await
 }
 
 /// Start the writer and the retention job; hand back the queue immediately.

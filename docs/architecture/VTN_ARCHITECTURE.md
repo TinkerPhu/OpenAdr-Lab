@@ -144,31 +144,50 @@ bands and a signal's before and after both ask it, so a tag counts there as it d
 In the UI the choice of whom to steer is one value, the **scope** (`utils/steeringScope.ts`): the whole
 fleet, a tag, or a list of VENs. `utils/useSteeringScope.ts` keeps it in the URL and gives the parts of
 a page what they read: the chosen VEN names (objective, the signal effect) and the audience a published
-event gets (`scopeTargets`: none, the tag, or the names). The Steering and Tariff pages share it and
+event gets (`scopeTargets`: none, the tag, or the names). The Steering page reads it through
 `components/VenPicker.tsx`; tags are edited on the Vens page (`components/VenTagEditor.tsx`). Tests:
 `VTN/bff/src/ven_targets.rs`, `routes/vens.rs` (`mod tests`), `VTN/ui/src/__tests__/steeringScope.test.ts`.
 
-### Signal workbench routes
+### Signal editor routes
 
-The VTN UI's signal workbench (`components/SignalWorkbench.tsx`, on the Tariff page `/tariff` and twice
-on the Steering page) edits a signal as a draft and publishes it as an event. It edits one signal kind,
-declared as data in `utils/signalKinds.ts`: the tariff (PRICE, EXPORT_PRICE) or the site limits
-(IMPORT_/EXPORT_CAPACITY_LIMIT, kW, drawn on their own axis and ending with their band). The kind gives
-the chart (`FleetSignalChart` over `SignalLinesChart`), the VEN grouping (`tariffGroups`) and the rows
-(`tariffRows`) their types, labels, axis and hold rule. Two BFF routes serve it, both thin over
-`lab-core` so the UI holds no copy of a rule:
+The Steering page's editor (`components/SignalEditor.tsx`, one per tab) edits a signal as a 24 h
+pattern that repeats every day and publishes it as an event. It edits one signal kind, declared as
+data in `utils/signalKinds.ts`: the tariff (PRICE, EXPORT_PRICE) or the site limits
+(IMPORT_/EXPORT_CAPACITY_LIMIT, kW, drawn on their own axis and ending with their band), with the value
+steps the editor offers (`stepChoices`). The kind gives the chart (`FleetSignalChart` over
+`SignalLinesChart`), the VEN grouping (`tariffGroups`) and the rows their types, labels, axis and hold
+rule. Two BFF routes serve the drawing, both thin over `lab-core` so the UI holds no copy of a rule:
 
 | Route | Answers | Source of truth |
 |---|---|---|
 | `GET /api/signals/registry` | each payload type's `units` and `currency` | `lab_core::wire_contract::EVENT_QUANTITIES`, the table the VEN resolves against |
-| `POST /api/signals/preview` | a draft event expanded over `[from, to)` as receivers expand it, plus `truncated` when the 2000-interval expansion cap falls inside the window | `lab_core::event_timing::timed_intervals` |
-| `POST /api/signals/preview` with `pattern: true` | a stored event's declared intervals, timed but not repeated | `lab_core::event_timing::base_intervals` |
+| `POST /api/signals/preview` | a draft event expanded over `[from, to)` as receivers expand it, plus `truncated` when the 2000-interval expansion cap falls inside the window and `repeatsUntil`, the instant receivers stop repeating it | `lab_core::event_timing::timed_intervals` |
 
 Logic is in `VTN/bff/src/signal_workbench.rs`. A recurrence is only `event.duration` (`P9999Y` =
-forever); the UI maps it to once / span / forever in `VTN/ui/src/utils/recurrence.ts`. Repetition is by
-fixed elapsed time, so it does not follow local clock time across a daylight-saving change. Nothing
-here publishes: the UI posts the finished event to `/api/events`. Tests:
-`VTN/bff/src/signal_workbench.rs` (`mod tests`), `tests/features/tariff_editor.feature`.
+forever); the editor always publishes forever. Repetition is by fixed elapsed time, so it does not
+follow local clock time across a daylight-saving change. The pattern itself is the UI's
+(`utils/dayPattern.ts`): built from the interval holding now (`dayPattern`), turned with time so its
+first row always holds now (`rotateToNow`), switched between 60 and 15 min (`withPatternMinutes`, a
+60-min value is the mean of its quarters), and the page's one selection of time is a set of the
+day's quarter hours (`Slices`), shared by the editor's chart and rows, the plan chart and the
+analysis table. Tests: `VTN/bff/src/signal_workbench.rs` (`mod tests`),
+`VTN/ui/src/__tests__/dayPattern.test.ts`, `tests/features/tariff_editor.feature`.
+
+**Publish, drafts and the published list** (`routes/steering_publish.rs`, `steering_publish.rs`,
+`steering_library.rs`):
+
+| Route | Does |
+|---|---|
+| `GET /api/steering/replaced?types=&vens=` | the active events a publish of these types to these VENs would remove, for the dialog to name them |
+| `POST /api/steering/publish` | creates the event, then removes the active events of the same kind (its `payloadTypes`) whose reached VENs are all among the chosen ones; answers `removed` and `notRemoved`, and records the publish |
+| `GET/PUT/DELETE /api/steering/drafts?kind=` | drafts saved by name, per kind (`lab_recorder.steering_draft`) |
+| `GET /api/steering/published?kind=` | the last 10 publishes per kind with their drafts (`lab_recorder.steering_published`) |
+
+The event is created before the old ones are removed, so a VEN is never without a signal between the
+two. An event that also reaches a VEN not chosen stays, and the new event wins over it by priority
+(`supersedePriority`). An expired event stays as history. Tests: `steering_publish.rs` and
+`routes/steering_publish.rs` (`mod tests`), `steering_sql_tests.rs`,
+`tests/features/fleet_steering.feature`.
 
 ### Fleet plan feed
 
@@ -191,19 +210,27 @@ chart (`FleetPlanChart`) opens on planned power (kW), with accumulated energy pe
 away (`cumulativeEnergyKwh`, over the window both plans cover, so both curves start level); kW and a
 step become kWh in one place (`planDelta.ts`).
 
-**Assumed tariff.** Every plan slot carries the import and export price the VEN planned it with; where
-the VTN announced nothing, that is the price the VEN filled in itself (its `StaleRatePolicy`).
-`GET /api/fleet/assumed-tariffs?from&to` (`assumed_tariff::plan_tariff_bands`) turns each VEN's latest
-plan into price bands shaped like `/api/fleet/signals` (event name "assumed by the VEN"; runs of equal
+**Planned signals.** Every plan slot carries the import and export price the VEN planned it with and
+the effective import and export capacity limit it held to (`import_cap_kw`, `export_cap_kw`: the
+subscription or a capacity event); where the VTN announced no price, that is the price the VEN filled
+in itself (its `StaleRatePolicy`). `GET /api/fleet/planned-signals?from&to[&at]`
+(`planned_signals::plan_signal_bands`) turns each VEN's plan (the latest, or the one it had adopted at
+`at`) into price and limit bands shaped like `/api/fleet/signals` (event name "assumed by the VEN"; runs of equal
 back-to-back slots merged, clipped to the window), so the UI groups and draws them with the same
 `tariffGroups` and row builder: dotted beside the announced tariff on the Fleet page's Planned tariffs
-(`FleetTariffGroupsChart`, `assumed`) and on the cockpit and workbench tariff charts (`FleetSignalChart`,
-the largest group, `SignalKind.assumedKeys`, tariff only). The BFF reads the VEN's answer and estimates
+(`FleetTariffGroupsChart`, `assumed`) and on the editor's tariff chart (`FleetSignalChart`, the largest
+group, `SignalKind.assumedKeys`, tariff only). The Steering page's fleet plan card draws, faint behind
+the plan before a publish and the plan now, the signals each was made with (`at` one second before the
+publish, and now; `utils/planSignals.ts`: one price pair per tariff group, toggled in its Signals menu,
+and the fleet's summed limit per direction). "Load current…" in the editor offers the tariffs in
+force for the chosen VENs, one per group, and what the VENs plan with where nothing is announced
+(`utils/currentSignals.ts`). The BFF reads the VEN's answer and estimates
 no tariff of its own. With `since` (plus `eventID` and `vens`), the same route answers
 `replanProgress`, decided by `replan_progress.rs`: a VEN counts once the
 plan it works to was adopted after its reference instant, which is the first `OpenAdrArrived` trace of the
 event since the change (a version edited in place is traced again), or the change instant when there is
-no event (an objective switch). The
+no event (an objective switch); `replannedVens` lists the VENs that have, in the order they adopted,
+for the progress chips (`components/ReplanChips.tsx`). The
 message carries each slot's `planned_kw_by_asset` and the plan's `objective` and `solve_status` as
 well, for the per-VEN plan the Fleet page opens: `GET /api/fleet/vens/:ven/plan` answers the newest
 stored payload of that VEN (`latest_plans_at`, the rows the sum reads). A VEN is absent past its
@@ -232,10 +259,13 @@ objective that serves less is visible beside the energy it saves. Tests: `fleet_
 
 ### Steering
 
-The Steering page (`/steering`, `pages/Steering.tsx`) puts the levers side by side: a VEN picker, the
-objective control for the chosen VENs (`PUT /api/fleet/objective` with `vens`; `fleet_command::fleet_targets`
-applies the fleet's all-or-nothing rule to the listed VENs), a tariff and a limits workbench, and what
-the last signal did to the plans. The BFF owns every number on it:
+The Steering page (`/steering`, `pages/Steering.tsx`) is the one place a tariff or a limit is edited.
+Four cards: the VENs (a VEN picker and the objective control for the chosen VENs,
+`PUT /api/fleet/objective` with `vens`; `fleet_command::fleet_targets` applies the fleet's
+all-or-nothing rule to the listed VENs), the last published patterns (`components/PublishedTiles.tsx`),
+the editor (Tariff and Limits tabs, see "Signal editor routes") and the fleet plan card
+(`SignalEffectCard`: the plan before the newest publish against now, then what each VEN changed). The
+BFF owns every number on it:
 
 | Route | Answers | Module |
 |---|---|---|

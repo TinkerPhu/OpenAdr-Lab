@@ -8,7 +8,7 @@ the registry, hourly intervals, the VEN targets). Each scenario leaves no event 
 from datetime import datetime, timedelta, timezone
 
 from behave import then, when
-from features.helpers.api_client import bff_get, bff_post, bff_put, vtn_delete
+from features.helpers.api_client import bff_delete, bff_get, bff_post, bff_put, vtn_delete
 from features.helpers.wait import poll_until
 from features.steps.fleet_objective_steps import _commanded
 
@@ -135,7 +135,7 @@ def step_effect_freedom(context, hours):
 def step_assumed_tariff(context, ven):
     now = datetime.now(timezone.utc)
     r = bff_get(
-        "/api/fleet/assumed-tariffs",
+        "/api/fleet/planned-signals",
         params={"from": now.strftime(ISO), "to": (now + timedelta(hours=48)).strftime(ISO)},
     )
     assert r.status_code == 200, r.text
@@ -149,4 +149,94 @@ def step_assumed_tariff(context, ven):
     covering = [b for b in mine["bands"] if b["payloadType"] == "PRICE" and at(b["from"]) <= soon < at(b["to"])]
     assert covering, mine
     assert all(b["eventName"] == "assumed by the VEN" and isinstance(b["value"], (int, float)) for b in covering), covering
+
+
+# -- the Steering editor: publish replaces, drafts and published patterns kept by the BFF --
+
+
+def _daily_pattern(price):
+    """The editor's draft and event for a 24 h PRICE pattern from the current hour, repeating forever."""
+    start = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    rows = [(start + timedelta(hours=h)).strftime(ISO) for h in range(24)]
+    draft = {
+        "programID": "",
+        "eventName": "",
+        "targets": [],
+        "types": ["PRICE"],
+        "recurrence": {"kind": "forever"},
+        "intervals": [
+            {"start": r, "end": (start + timedelta(hours=h + 1)).strftime(ISO), "values": {"PRICE": price}}
+            for h, r in enumerate(rows)
+        ],
+    }
+    return rows, draft
+
+
+@when('the Steering editor publishes a daily tariff of {price:g} EUR/kWh to "{ven}"')
+def step_editor_publish(context, price, ven):
+    rows, draft = _daily_pattern(price)
+    event = _event_body(context.saved_program_id, "bdd steering publish", [ven], "PRICE", "KWH", "EUR", [(r, price) for r in rows])
+    event["duration"] = "P9999Y"
+    r = bff_post(
+        "/api/steering/publish",
+        json={"event": event, "payloadTypes": ["PRICE", "EXPORT_PRICE"], "vens": [ven], "kind": "tariff", "audience": ven, "draft": draft},
+    )
+    assert r.status_code == 200, r.text
+    context.steering_publish = r.json()
+    context.add_cleanup(_delete_event, context, context.steering_publish["event"]["id"])
+
+
+@then('the publish removed the earlier tariff for "{ven}" and kept the limit')
+def step_publish_replaced(context, ven):
+    done = context.steering_publish
+    removed = [e["eventID"] for e in done["removed"]]
+    assert context.effect_event["id"] in removed, done
+    assert context.limit_event_id not in removed, done
+    assert done["notRemoved"] == [], done
+    held = {e["id"] for e in bff_get("/api/events").json()}
+    assert context.effect_event["id"] not in held, "the replaced tariff is still on the VTN"
+    assert context.limit_event_id in held, "a limit is another kind: the tariff publish must keep it"
+    assert done["event"]["id"] in held
+
+
+@then('the published tariffs list that publish first, for "{ven}"')
+def step_published_first(context, ven):
+    r = bff_get("/api/steering/published", params={"kind": "tariff"})
+    assert r.status_code == 200, r.text
+    newest = r.json()["published"][0]
+    assert newest["eventID"] == context.steering_publish["event"]["id"], newest
+    assert newest["audience"] == ven, newest
+    assert len(newest["draft"]["intervals"]) == 24, newest
+
+
+def _drafts():
+    r = bff_get("/api/steering/drafts", params={"kind": "tariff"})
+    assert r.status_code == 200, r.text
+    return {d["name"]: d for d in r.json()["drafts"]}
+
+
+@when('I save a tariff draft named "{name}" through the BFF')
+def step_save_draft(context, name):
+    _, draft = _daily_pattern(0.33)
+    r = bff_put("/api/steering/drafts", json={"kind": "tariff", "name": name, "draft": draft})
+    assert r.status_code == 200, r.text
+    context.add_cleanup(lambda: bff_delete(f"/api/steering/drafts?kind=tariff&name={name}"))
+
+
+@then('the saved tariff drafts list "{name}" with its {count:d} intervals')
+def step_draft_listed(context, name, count):
+    got = _drafts()
+    assert name in got, list(got)
+    assert len(got[name]["draft"]["intervals"]) == count, got[name]
+
+
+@when('I delete the tariff draft "{name}"')
+def step_delete_draft(context, name):
+    r = bff_delete(f"/api/steering/drafts?kind=tariff&name={name}")
+    assert r.status_code == 200, r.text
+
+
+@then('the saved tariff drafts do not list "{name}"')
+def step_draft_gone(context, name):
+    assert name not in _drafts()
 

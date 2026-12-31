@@ -1,10 +1,10 @@
 import { useMemo, type ReactElement } from "react";
-import { Alert, Typography } from "@mui/material";
-import type { TimeSeriesSeriesSpec } from "@lab/ui/TimeSeriesChart";
+import { Typography } from "@mui/material";
+import type { CursorKeys, TimeSeriesSeriesSpec } from "@lab/ui/TimeSeriesChart";
 import { EmptyState } from "@lab/ui/EmptyState";
 import { TARIFF_LINE_STYLE } from "@lab/ui/types";
 import type { FleetSignals, SignalBand } from "../api/types";
-import { fleetImportLimitBands, FLEET_LIMIT_KEY, tariffGroups, tariffRows } from "../utils/fleetTariff";
+import { fleetLimitBands, FLEET_LIMIT_KEY, tariffGroups, tariffRows } from "../utils/fleetTariff";
 import { TARIFF_KIND, type SignalKind } from "../utils/signalKinds";
 import { fleetChartWindow } from "./fleetChartWindow";
 import {
@@ -48,6 +48,8 @@ export function FleetSignalChart({
   assumed,
   loading = false,
   envelopeVens,
+  highlights,
+  onCursorRange,
 }: {
   signals?: FleetSignals;
   windowMinutes: number;
@@ -62,22 +64,26 @@ export function FleetSignalChart({
   overlay?: ReactElement;
   /** Which signals: the tariff (default) or the site limits. */
   kind?: SignalKind;
-  /** What the VENs plan with, from their plans (`useAssumedTariffs`); read only for a tariff. */
+  /** What the VENs plan with, from their plans (`usePlannedSignals`); read only for a tariff. */
   assumed?: FleetSignals;
   /** True while the first answer is still on the way: the chart says so instead of "none". */
   loading?: boolean;
   /**
    * For the limits: draw the fleet envelope of these VENs (empty: every VEN), the sum of their
-   * import limits where every one has one (`fleetImportLimitBands`).
+   * import limits where every one has one (`fleetLimitBands`).
    */
   envelopeVens?: string[];
+  /** Selected time, shaded behind the lines. */
+  highlights?: { from: number; to: number }[];
+  /** A click or drag on the plot, to select time. */
+  onCursorRange?: (fromMs: number, toMs: number, keys: CursorKeys) => void;
 }) {
   const { tMin, tMax } = fleetChartWindow(nowMs, windowMinutes, aheadMinutes);
 
   const { rows, live, assumedGroup, otherGroups, knownVens, envelope } = useMemo(() => {
     const { groups, knownVens } = tariffGroups(signals, nowMs, kind);
     const envelope =
-      envelopeVens && kind.holds === "within-band" ? fleetImportLimitBands(signals, envelopeVens, tMin, tMax) : [];
+      envelopeVens && kind.holds === "within-band" ? fleetLimitBands(signals, envelopeVens, tMin, tMax) : [];
     const live = groups[0];
     const assumedGroup = kind.assumedKeys
       ? tariffGroups(assumed, nowMs, kind).groups[0]
@@ -150,16 +156,17 @@ export function FleetSignalChart({
     r.payloadTypes.some((t) => kind.types.includes(t)),
   );
   const endedNotes = ended.map((r) => (
-    <Alert
-      severity="warning"
+    <Typography
+      variant="caption"
+      color="warning.main"
+      component="div"
       key={r.eventID}
       data-testid={`fleet-${kind.id}-repetition-ended`}
     >
-      “{r.eventName ?? r.eventID}” stopped repeating on{" "}
-      {localStamp(r.endedAt)}: receivers unroll a repeating event
-      for at most 2000 intervals from its first one. Since then the VENs plan
-      with the {kind.id} they assume{kind.assumedKeys ? " (dotted)" : ""}.
-    </Alert>
+      “{r.eventName ?? r.eventID}” stopped repeating on {localStamp(r.endedAt)}: receivers unroll a
+      repeating event for at most 2000 intervals from its first one. Since then the VENs plan with the{" "}
+      {kind.id} they assume{kind.assumedKeys ? " (dotted)" : ""}.
+    </Typography>
   ));
   if (rows.length === 0) {
     return (
@@ -184,10 +191,10 @@ export function FleetSignalChart({
     <>
       {endedNotes}
       {otherGroups > 0 && (
-        <Alert severity="info" data-testid={`fleet-${kind.id}-other-groups`}>
-          {otherGroups} other {kind.id}(s) are in force for other VENs. The
-          dashed line is {live.label}; the Fleet page shows all of them.
-        </Alert>
+        <Typography variant="caption" color="text.secondary" component="div" data-testid={`fleet-${kind.id}-other-groups`}>
+          {otherGroups} other {kind.id}(s) are in force for other VENs. The dashed line is {live.label};
+          Load current… lists all of them.
+        </Typography>
       )}
       <SignalLinesChart
         rows={rows}
@@ -199,6 +206,8 @@ export function FleetSignalChart({
         overlay={overlay}
         axis={kind.axis}
         testId={`fleet-${kind.id}-chart`}
+        highlights={highlights}
+        onCursorRange={onCursorRange}
       />
       <Typography
         variant="caption"

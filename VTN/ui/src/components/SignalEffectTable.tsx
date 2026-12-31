@@ -4,6 +4,8 @@ import { useSignalEffect } from "../api/hooks";
 import type { FleetPlan, SignalFreedom, VenSignalEffect } from "../api/types";
 import { FleetPlanChart } from "./FleetPlanChart";
 import { HourStrip } from "./HourStrip";
+import { hourSlices, selectModeOf, sliceRanges, type SelectMode, type Slices } from "../utils/dayPattern";
+import type { CursorKeys } from "@lab/ui/TimeSeriesChart";
 
 const HOUR_MS = 3_600_000;
 
@@ -38,6 +40,11 @@ export function venEffectPlans(e: VenSignalEffect): { after: FleetPlan; before: 
   return { after: plan((h) => h.afterKw), before: plan((h) => h.beforeKw) };
 }
 
+/** A click or drag on a plan chart as the page's selection: the hours from the first to the last. */
+export function hourRange(onSelect: (slices: number[], mode: SelectMode) => void) {
+  return (fromMs: number, toMs: number, keys: CursorKeys) => onSelect(hourSlices(fromMs, toMs), selectModeOf(keys));
+}
+
 /** A change's shade: red for more import, green for less, stronger with size (full at 5 kW). */
 export function changeShade(kw: number | null): string | undefined {
   if (kw === null || Math.abs(kw) < 0.05) return undefined;
@@ -62,8 +69,9 @@ function FreedomLine({ f }: { f: SignalFreedom }) {
  * What one published signal did to each targeted VEN: whether it replanned, the energy its plan
  * moved and which assets moved it, and what the new plan costs more, at the tariffs each plan was
  * made with. "Before" is the plan the VEN had stored just before the signal (operator decision
- * 2026-12-28), so a replan the VEN would have made anyway is counted too; freezing the forecasts
- * keeps that small. The numbers are the BFF's (`signal_effect`); this only lays them out.
+ * 2026-12-28), so a replan the VEN would have made anyway is counted too. The numbers are the
+ * BFF's (`signal_effect`); this only lays them out. Its hours share the page's selection: a click
+ * on an hour selects it everywhere, and the selected hours are marked here.
  */
 export function SignalEffectTable({
   eventId,
@@ -71,6 +79,8 @@ export function SignalEffectTable({
   nowMs,
   window,
   tickMinutes,
+  selection,
+  onSelect,
 }: {
   eventId: string;
   since: string;
@@ -78,6 +88,9 @@ export function SignalEffectTable({
   /** The page's time window: only its hours are shown, and the chart draws it. */
   window?: { tMin: number; tMax: number };
   tickMinutes?: number;
+  /** The page's selection of time slices; absent: the hours are not selectable. */
+  selection?: Slices;
+  onSelect?: (slices: number[], mode: SelectMode) => void;
 }) {
   const effect = useSignalEffect(eventId, since);
   const [picked, setPicked] = useState<string | null>(null);
@@ -102,7 +115,17 @@ export function SignalEffectTable({
       <HourStrip
         testId="signal-effect-matrix"
         minCellWidth={40}
-        columns={hourStarts.map((start) => ({ start }))}
+        columns={hourStarts.map((start) => {
+          const hour = hourSlices(Date.parse(start), Date.parse(start));
+          return {
+            start,
+            testId: `signal-effect-hour-${start}`,
+            selected: !!selection && hour.some((q) => selection.has(q)),
+            onClick: onSelect
+              ? (e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }) => onSelect(hour, selectModeOf(e))
+              : undefined,
+          };
+        })}
         rows={vens.map((e) => {
           const change = (i: number) => {
             const h = e.hours.find((x) => x.start === hourStarts[i]);
@@ -148,6 +171,8 @@ export function SignalEffectTable({
             nowMs={nowMs}
             window={window}
             tickMinutes={tickMinutes}
+            highlights={selection && window ? sliceRanges(selection, window.tMin, window.tMax) : []}
+            onCursorRange={onSelect ? hourRange(onSelect) : undefined}
           />
         </Stack>
       ) : (

@@ -293,6 +293,8 @@ export type ReplanProgress = {
   total: number;
   settled: boolean;
   pending: string[];
+  /** The VENs that have replanned, in the order they did. */
+  replannedVens: { venName: string; adoptedAt: string }[];
   label: string;
 };
 
@@ -333,11 +335,6 @@ export type FleetService = {
 };
 
 /** One declared interval of an event, timed but not repeated (`POST /api/signals/preview`, `pattern`). */
-export type PatternInterval = {
-  start: string;
-  end: string;
-  payloads: { type: string; value: number | null }[];
-};
 
 /** A draft event expanded the way receivers expand it (`POST /api/signals/preview`). */
 export type SignalPreview = {
@@ -345,6 +342,8 @@ export type SignalPreview = {
   /** The receivers' expansion cap falls inside the asked-for window. */
   truncated: boolean;
   maxLoopedIntervals: number;
+  /** Where receivers stop repeating the event (2000 intervals from its first); null: never early. */
+  repeatsUntil: string | null;
 };
 
 export type EventInput = {
@@ -394,4 +393,43 @@ export type PlanAccuracy = {
   windowTo: string | null;
   vens: number;
   bands: BandAccuracy[];
+};
+
+/** An event a publish from the Steering editor removes (`steering_publish::ReplacedEvent`). */
+export type ReplacedEvent = { eventID: string; eventName: string | null; vens: string[] };
+
+/** What the editor publishes: the event, its kind and whom it is for (`POST /api/steering/publish`). */
+export type SteeringPublish = {
+  event: EventInput;
+  payloadTypes: string[];
+  /** The chosen VENs; empty is the whole fleet. */
+  vens: string[];
+  kind: string;
+  audience: string;
+  /** The editor's draft, kept with the published list. */
+  draft: unknown;
+};
+
+export type SteeringPublished = {
+  event: VtnEvent;
+  removed: ReplacedEvent[];
+  /** Events the BFF could not delete: still on the VTN. */
+  notRemoved: ReplacedEvent[];
+  /** False when the published list could not record it (no store). */
+  recorded: boolean;
+};
+
+/** A draft saved by name (`steering_library::SavedDraft`). */
+export type SavedDraft = { kind: string; name: string; savedAt: string; draft: unknown };
+
+/** One of the last published patterns (`steering_library::Published`). */
+export type PublishedPattern = {
+  id: number;
+  kind: string;
+  eventID: string;
+  eventName: string | null;
+  publishedAt: string;
+  audience: string;
+  vens: string[];
+  draft: unknown;
 };

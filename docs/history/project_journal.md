@@ -18186,3 +18186,35 @@ code reads them.
 `routes/steering.rs`, `Steering.test.tsx`, `Fleet.test.tsx` (plan accuracy), `Weather.test.tsx`;
 `tests/features/fleet_steering.feature` keeps the objective, the assumed tariffs, the limit, the tag,
 the stopped repetition and the effect.
+
+## The Steering page as one editor, parts 2–4: the editor card, the plan card, drafts and published (074-steering-editor)
+
+**Why:** the operator's decisions of 2026-12-31 (`docs/plans/roadmap/fleet_cockpit.md`, step 5): a
+user edits or loads the tariff in force, publishes it, and reads its effect against before, on one
+page; the pattern must keep up with time so an experiment never runs out of tariff.
+
+**What:** the editor (`SignalEditor`) holds a 24 h pattern from now (`utils/dayPattern.ts`), drawn
+twice over 48 h and once in two rows (`PatternRows`), at 60 or 15 min and a price step of 0.01 or
+0.001, with an Excel-like selection that is one for the whole page (time slices of the day, shaded on
+the editor and plan charts, selectable in the analysis hours). Publish goes through the BFF
+(`POST /api/steering/publish`): the event from the interval holding now, forever, then the removal of
+the active events of the same kind that reach only the chosen VENs; drafts by name and the last 10
+publishes per kind are kept in `lab_recorder.steering_draft` / `steering_published`. The plan card
+draws, faint behind the plan before and now, the tariffs and limits each plan was made with: the VEN's
+plan message now carries each slot's `import_cap_kw` / `export_cap_kw`, and
+`/api/fleet/planned-signals` (renamed from `assumed-tariffs`) answers them, also as of an instant
+(`at`). The replan progress lists the VENs in the order they finished (`replannedVens`), drawn as
+chips with their names. Retired with it: the Tariff page, `SignalWorkbench`, `TariffGrid`,
+`RecurrenceControl`, `PublishDialog`, the chart's boundary handles, the free-pattern draft functions
+and the preview's `pattern` mode. The browser BDD scenario now drives the Steering editor for one VEN.
+
+**Issues:** `scoped(signals, [])` means "every VEN", so asking it for an empty rest of VENs returned
+the whole fleet a second time (caught by `planSignals.test.ts`); the date receivers stop repeating
+is 2000 intervals from the first (20 d 20 h at 15 min), not 21 days.
+
+**Tests:** `dayPattern.test.ts`, `PatternRows.test.tsx`, `SignalEditor.test.tsx`,
+`PublishedTiles.test.tsx`, `planSignals.test.ts`, `PlanComparison.test.tsx`, `Steering.test.tsx`;
+`steering_publish.rs`, `routes/steering_publish.rs`, `replan_progress.rs`, `planned_signals.rs`,
+`fleet_plan.rs`, `steering_sql_tests.rs`; the VEN's `telemetry_port.rs`;
+`tests/features/fleet_steering.feature` (publish replaces, saved drafts) and `tariff_editor.feature`.
+

@@ -42,6 +42,9 @@ pub struct PlanSlot {
     pub net_export_kw: f64,
     pub import_tariff_eur_kwh: Option<f64>,
     pub export_tariff_eur_kwh: Option<f64>,
+    /// The effective capacity limits the plan held to (kW); absent from a VEN that predates them.
+    pub import_cap_kw: Option<f64>,
+    pub export_cap_kw: Option<f64>,
     /// Positive = consumption/charging, negative = discharge/generation (the VEN's convention).
     pub planned_kw_by_asset: std::collections::BTreeMap<String, f64>,
 }
@@ -69,6 +72,8 @@ pub fn parse_slots(payload: &Value) -> Option<Vec<PlanSlot>> {
                 net_export_kw: s.get("net_export_kw")?.as_f64()?,
                 import_tariff_eur_kwh: s.get("import_tariff_eur_kwh").and_then(Value::as_f64),
                 export_tariff_eur_kwh: s.get("export_tariff_eur_kwh").and_then(Value::as_f64),
+                import_cap_kw: s.get("import_cap_kw").and_then(Value::as_f64),
+                export_cap_kw: s.get("export_cap_kw").and_then(Value::as_f64),
                 planned_kw_by_asset: s
                     .get("planned_kw_by_asset")
                     .and_then(Value::as_object)
@@ -399,6 +404,25 @@ mod tests {
         assert_eq!(row.plan_id, "p1");
         assert_eq!(row.created_at, t("2026-10-18T10:00:00Z"));
         assert_eq!(row.received_at, t("2026-10-18T10:00:02Z"));
+    }
+
+    #[test]
+    fn parse_slots_reads_the_limits_a_slot_held_to_and_tolerates_their_absence() {
+        let payload = serde_json::json!({"slots": [
+            {"start": "2026-10-18T10:00:00Z", "end": "2026-10-18T10:15:00Z",
+             "net_import_kw": 2.0, "net_export_kw": 0.0, "import_cap_kw": 11.0, "export_cap_kw": 8.0},
+            {"start": "2026-10-18T10:15:00Z", "end": "2026-10-18T10:30:00Z",
+             "net_import_kw": 2.0, "net_export_kw": 0.0},
+        ]});
+        let slots = parse_slots(&payload).expect("readable");
+        assert_eq!(
+            (slots[0].import_cap_kw, slots[0].export_cap_kw),
+            (Some(11.0), Some(8.0))
+        );
+        assert_eq!(
+            (slots[1].import_cap_kw, slots[1].export_cap_kw),
+            (None, None)
+        );
     }
 
     #[test]

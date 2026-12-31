@@ -1,6 +1,6 @@
 import { useMemo, type ReactElement } from "react";
 import { TimeSeriesChart } from "@lab/ui/TimeSeriesChart";
-import type { TimeSeriesSeriesSpec } from "@lab/ui/TimeSeriesChart";
+import type { CursorKeys, TimeSeriesSeriesSpec } from "@lab/ui/TimeSeriesChart";
 import { CELL_CHART_HEIGHT } from "@lab/ui/chartLayout";
 import { renderDayNightShading } from "@lab/ui/DayNightShading";
 import type { TimestampedRow } from "@lab/ui/mergeSeries";
@@ -13,6 +13,7 @@ import {
 import { LAB_LOCATION } from "../utils/labLocation";
 import { TARIFF_AXIS, TARIFF_AXIS_ID, type SignalAxis } from "../utils/signalKinds";
 import { localTimeTick } from "@lab/ui/localTime";
+import { selectionShading } from "./selectionShading";
 
 export { TARIFF_AXIS_ID };
 
@@ -68,6 +69,8 @@ export function SignalLinesChart({
   overlay,
   testId,
   axis = TARIFF_AXIS,
+  highlights = [],
+  onCursorRange,
 }: {
   rows: TimestampedRow[];
   series: TimeSeriesSeriesSpec[];
@@ -83,6 +86,10 @@ export function SignalLinesChart({
   testId: string;
   /** The value axis; the tariff's by default. */
   axis?: SignalAxis;
+  /** Selected time, shaded behind the lines (the Steering page's time slices). */
+  highlights?: { from: number; to: number }[];
+  /** A click or drag on the plot, to select time (see `TimeSeriesChart`). */
+  onCursorRange?: (fromMs: number, toMs: number, keys: CursorKeys) => void;
 }) {
   const { tMin, tMax } = fleetChartWindow(nowMs, windowMinutes, aheadMinutes);
   const ticks = fleetChartTicks(tMin, tMax, tickMinutes);
@@ -117,7 +124,8 @@ export function SignalLinesChart({
       series={series}
       nowMs={nowMs}
       referenceAxisId={axis.id}
-      backgroundAreas={dayNight}
+      backgroundAreas={[...dayNight, ...selectionShading(axis.id, highlights)]}
+      onCursorRange={onCursorRange}
       extraReferenceAreas={overlay ? [overlay] : undefined}
       xAxisTicks={ticks}
       xAxisInterval={FLEET_TICK_INTERVAL}

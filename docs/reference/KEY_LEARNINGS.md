@@ -4047,3 +4047,19 @@ over one. Measure with the real data (`\timing` in psql) before guessing which q
 an index either: a time cut computed in a CTE and joined in scanned the whole raw table (16 s), while
 the same cut read first and bound as a parameter used the index (39 ms). Check new queries with
 `EXPLAIN ANALYZE` on the real data.
+
+## "Empty means all" needs a guard wherever the list is computed, not typed
+
+The VEN scope helpers read an empty list as the whole fleet, which is right for a scope the operator
+chose. Fed a list the code computed ("the VENs not yet covered"), an empty result silently meant every
+VEN again, and "Load current…" offered the fleet twice. Where a list is derived, test the empty case
+before passing it to a helper with the empty-means-all rule, or give the helper an explicit "all".
+
+## A per-hour feedback loop cannot steer a fleet of 48-hour planners
+
+The steering advisor nudged each hour's price by its own gap and measured again. Every VEN plans all
+48 hours at once and the VENs react alike, so a price raised in one hour moved load into its
+neighbours and the next round chased it: two live runs made every plan worse. Steering a fleet of
+optimisers needs an optimiser that sees the whole horizon (or a person reading the before and after),
+not an hour-by-hour controller.
+
