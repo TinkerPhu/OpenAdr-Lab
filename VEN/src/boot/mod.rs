@@ -129,21 +129,12 @@ impl World {
                 planner_params.objective,
             ),
         ));
-        // Every reader gets the weather through the pin; the command consumer holds the live port.
-        let live_weather = ports.weather.clone();
-        ports.weather = Arc::new(crate::controller::PinnedWeather::new(
-            live_weather.clone(),
-            state.forecast_pin.clone(),
-        ));
         background::spawn_fleet_commands(
             ports.fleet_commands.take(),
             tasks::fleet_command::FleetCommandTargets {
                 setting: active_objective.clone(),
                 trigger: trigger_tx.clone(),
                 telemetry: ports.telemetry.clone(),
-                state: state.clone(),
-                live_weather,
-                started_at: chrono::Utc::now(),
             },
         )
         .await;

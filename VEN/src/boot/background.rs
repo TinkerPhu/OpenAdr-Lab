@@ -294,9 +294,6 @@ pub async fn spawn_fleet_commands(
     targets
         .telemetry
         .publish_objective(&*targets.setting.read().await);
-    targets
-        .telemetry
-        .publish_forecast_pin(&targets.state.forecast_pin_state().await);
     if let Some(commands) = commands {
         tasks::fleet_command::spawn(commands, targets);
     }

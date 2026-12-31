@@ -1,6 +1,6 @@
-//! The steering tables against a real Postgres: the versioned target, the runs and the restart
-//! rule, the plan-accuracy refresh, and the "seen since" query; and the recorder's report lookup
-//! and retention and the power history's rollup-plus-raw read, which keep those pages fast.
+//! The BFF's tables against a real Postgres: the plan-accuracy refresh and the "seen since" query;
+//! and the recorder's report lookup and retention and the power history's rollup-plus-raw read,
+//! which keep those pages fast.
 //!
 //! Ignored by default (the BFF's unit tests have no database). Run against a throwaway database
 //! named `steering_test`, which the test empties first and refuses to touch under any other name:
@@ -10,10 +10,6 @@
 use chrono::{DateTime, Duration, Utc};
 use serde_json::json;
 use sqlx::PgPool;
-
-use crate::steering_advice::AdvisorSettings;
-use crate::steering_gap::{Gap, TargetSlot};
-use crate::steering_run::{Run, RunState};
 
 fn h(n: i64) -> DateTime<Utc> {
     DateTime::from_timestamp(1_766_570_400 + n * 3600, 0).unwrap()
@@ -37,96 +33,6 @@ async fn throwaway() -> PgPool {
     crate::fleet_store::init_schema(&pool).await.unwrap();
     crate::recorder::init_schema(&pool).await.unwrap();
     pool
-}
-
-fn slots(kw: f64) -> Vec<TargetSlot> {
-    vec![TargetSlot {
-        start: h(1),
-        end: h(2),
-        target_kw: kw,
-    }]
-}
-
-async fn target_saves_are_versioned(pool: &PgPool) {
-    use crate::steering_target::{load, save};
-    assert_eq!(load(pool).await.unwrap().version, 0);
-    assert_eq!(
-        save(pool, 0, &slots(40.0), h(0))
-            .await
-            .unwrap()
-            .unwrap()
-            .version,
-        1
-    );
-    assert!(
-        save(pool, 0, &slots(41.0), h(0)).await.unwrap().is_none(),
-        "a second first save"
-    );
-    assert_eq!(
-        save(pool, 1, &slots(45.0), h(0))
-            .await
-            .unwrap()
-            .unwrap()
-            .version,
-        2
-    );
-    assert!(
-        save(pool, 1, &slots(50.0), h(0)).await.unwrap().is_none(),
-        "a stale save"
-    );
-    let stored = load(pool).await.unwrap();
-    assert_eq!((stored.version, stored.slots), (2, slots(45.0)));
-    assert_eq!(
-        save(pool, 2, &[], h(0)).await.unwrap().unwrap().version,
-        3,
-        "clear keeps counting"
-    );
-}
-
-async fn runs_are_kept_and_a_waiting_one_is_interrupted_on_restart(pool: &PgPool) {
-    use crate::steering_run_store::{latest, mark_interrupted, save};
-    let gap = Gap {
-        rows: vec![],
-        mean_abs_gap_kw: Some(8.0),
-        complete_rows: 1,
-        steered_vens: 3,
-    };
-    let mut run = Run {
-        id: 0,
-        created_at: h(0),
-        event_id: "ev-steer".into(),
-        vens: vec!["ven-4".into()],
-        target: slots(45.0),
-        settings: AdvisorSettings::default(),
-        threshold_kw: 2.0,
-        rounds_asked: 0,
-        state: RunState::Suggesting,
-        stop_reason: None,
-        note: None,
-        baseline: gap,
-        hours: vec![h(1)],
-        gains: vec![0.005],
-        suggestion: vec![],
-        rounds: vec![],
-        frozen: false,
-        strategy: crate::steering_run::Strategy::Prices,
-        limit_events: vec![],
-        limits: vec![],
-        limit_suggestion: vec![],
-    };
-    run.id = save(pool, &run).await.unwrap();
-    assert_eq!(latest(pool).await.unwrap().unwrap().id, run.id);
-    run.state = RunState::Waiting;
-    save(pool, &run).await.unwrap();
-    assert_eq!(mark_interrupted(pool).await.unwrap(), 1);
-    let after = latest(pool).await.unwrap().unwrap();
-    assert_eq!(after.state, RunState::Interrupted);
-    assert!(after.note.unwrap().contains("restarted"));
-    assert_eq!(
-        mark_interrupted(pool).await.unwrap(),
-        0,
-        "a suggesting or closed run is left"
-    );
 }
 
 async fn accuracy_compares_each_lead_s_plan_with_the_hour_measured(pool: &PgPool) {
@@ -271,8 +177,6 @@ async fn power_series_reads_the_rollup_and_the_raw_minutes_after_it(pool: &PgPoo
 #[ignore = "needs STEERING_TEST_DATABASE_URL: a throwaway Postgres database named steering_test"]
 async fn steering_sql_round_trips() {
     let pool = throwaway().await;
-    target_saves_are_versioned(&pool).await;
-    runs_are_kept_and_a_waiting_one_is_interrupted_on_restart(&pool).await;
     accuracy_compares_each_lead_s_plan_with_the_hour_measured(&pool).await;
     seen_since_takes_each_ven_s_first_arrival_after_the_change(&pool).await;
     latest_versions_reads_each_report_s_newest_and_retention_drops_the_old(&pool).await;

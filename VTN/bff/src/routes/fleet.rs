@@ -79,8 +79,6 @@ async fn live(ctx: AppCtx) -> Json<serde_json::Value> {
             "command": live.command,
             "commandPending": live.command_pending(),
             "objectiveChangedAt": live.objective_changed_at,
-            // The VEN's own `forecast_pin` body, passed through.
-            "forecastPin": live.forecast_pin,
         }));
     }
 

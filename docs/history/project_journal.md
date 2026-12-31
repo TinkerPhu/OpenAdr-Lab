@@ -18161,3 +18161,28 @@ fails on any machine; four tests that assumed UTC hours now state local hours.
 **Tests:** `localTime.test.ts` (incl. a clock-change day), `HourStrip.test.tsx`,
 `signalOperators.test.ts`, `signalDraft.test.ts`, `SignalEffectCard.test.tsx`,
 `SignalEffectTable.test.tsx`.
+
+## The Steering page as one editor, part 1: the advisor, the target and the freeze removed (074-steering-editor)
+
+**Why:** the operator worked with the cockpit and found it hard to use: many warnings, the plan summary
+three times, an operators toolbar nobody needed, and an advisor whose rounds made every plan worse.
+Without a holistic 48-hour optimiser a per-hour price feedback loop cannot steer a fleet of MILP
+planners, so it goes. The decisions are in `docs/plans/roadmap/fleet_cockpit.md`, step 5. Part 1
+removes; parts 2–4 build the one editor card, the fleet plan card and the saved and published
+tariffs.
+
+**What:** the advisor is gone in the BFF (run, store, log, advice, limits split, target and gap
+routes and their modules) and in the UI (AdvisorPanel, AdvisorRunLog, TargetEditor, SteeringChart,
+the operators toolbar). The freeze switch (forecast pin) is gone everywhere: the BFF command, the
+lab-core leaves and types, the VEN's `ForecastPin`, `PinnedWeather`, its publication and the Weather
+page chip, the Fleet page's "pinned" chip. What other features read moved to their one home:
+`planned_mean` to `fleet_plan.rs` (plan accuracy and the effect use it), `hour_grid`, `EFFECT_HOURS`
+and `IMPORT_LIMIT` to `signal_effect.rs`. Plan accuracy is now shown on the Fleet page's plan card.
+The Steering page keeps Whom, the signals, Act (Tariff and Limits) and Outcome. The tables
+`steering_run` and `steering_target` stay in the database: dropping them cannot be undone, and no
+code reads them.
+
+**Tests:** `fleet_plan.rs` (`planned_mean`), `signal_effect_tests.rs` (`hour_grid`),
+`routes/steering.rs`, `Steering.test.tsx`, `Fleet.test.tsx` (plan accuracy), `Weather.test.tsx`;
+`tests/features/fleet_steering.feature` keeps the objective, the assumed tariffs, the limit, the tag,
+the stopped repetition and the effect.

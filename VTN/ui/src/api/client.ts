@@ -1,4 +1,4 @@
-import type { EventInput, FleetHistory, FleetLive, FleetPlan, FleetService, AdvisorRun, AdvisorRunSummary, AdvisorStart, FlexibilityHour, SignalEffect, PlanAccuracy, PlanChange, SteeringGapResponse, SteeringTarget, TargetShape, TargetSlot, FleetReactions, FleetSignals, HealthStatus, PatternInterval, Program, ProgramInput, Report, SignalPreview, Ven, VenPlan, VtnEvent, WireSignalFacts } from "./types";
+import type { EventInput, FleetHistory, FleetLive, FleetPlan, FleetService, SignalEffect, PlanAccuracy, PlanChange, FleetReactions, FleetSignals, HealthStatus, PatternInterval, Program, ProgramInput, Report, SignalPreview, Ven, VenPlan, VtnEvent, WireSignalFacts } from "./types";
 import { debugLog } from "@lab/ui/debugLog";
 
 let reqCounter = 0;
@@ -247,40 +247,6 @@ export class BffApi {
     return r.text();
   }
 
-  /** The steering target the BFF keeps. */
-  async steeringTarget(): Promise<SteeringTarget> {
-    const r = await this.getReq("/api/steering/target");
-    if (!r.ok) throw new Error(`steering target ${r.status}`);
-    return r.json();
-  }
-
-  /** Save the target over the version it was edited from; a 409 means another save came first. */
-  async saveSteeringTarget(expectedVersion: number, slots: TargetSlot[]): Promise<SteeringTarget> {
-    const r = await this.jsonReq("PUT", "/api/steering/target", { expectedVersion, slots });
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? `steering target ${r.status}`);
-    return r.json();
-  }
-
-  /** A new target that starts as the fleet plan over the steered VENs. */
-  async steeringTargetFromPlan(
-    expectedVersion: number,
-    hours: number,
-    vens: string[],
-    shape: TargetShape = { kind: "plan" },
-  ): Promise<SteeringTarget> {
-    const r = await this.jsonReq("POST", "/api/steering/target/from-plan", { expectedVersion, hours, vens, shape });
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? `steering target ${r.status}`);
-    return r.json();
-  }
-
-  /** The target against the fleet plan over the steered VENs (empty: every VEN). */
-  async steeringGap(vens: string[]): Promise<SteeringGapResponse> {
-    const q = vens.length > 0 ? `?vens=${encodeURIComponent(vens.join(","))}` : "";
-    const r = await this.getReq(`/api/steering/gap${q}`);
-    if (!r.ok) throw new Error(`steering gap ${r.status}`);
-    return r.json();
-  }
-
   /** How far the summed plan of these VENs (empty: every VEN) has been from what they did. */
   async planAccuracy(vens: string[]): Promise<PlanAccuracy> {
     const q = vens.length > 0 ? `?vens=${encodeURIComponent(vens.join(","))}` : "";
@@ -289,47 +255,10 @@ export class BffApi {
     return r.json();
   }
 
-  /** The newest advisor run (or null) and whether a round is running. */
-  async steeringRun(): Promise<{ run: AdvisorRun | null; busy: boolean }> {
-    const r = await this.getReq("/api/steering/runs/current");
-    if (!r.ok) throw new Error(`steering run ${r.status}`);
-    return r.json();
-  }
-
-  /** Start, accept, run N rounds, stop or undo; the BFF's refusal comes back as the error. */
-  async steeringRunAction(path: string, body?: unknown): Promise<unknown> {
-    const r = await this.jsonReq("POST", `/api/steering/runs${path}`, body ?? {});
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? `steering run ${r.status}`);
-    return r.json();
-  }
-
-  async startSteeringRun(start: AdvisorStart): Promise<AdvisorRun> {
-    return (await this.steeringRunAction("", start)) as AdvisorRun;
-  }
-
-  /** The kept advisor runs, newest first. */
   async signalEffect(eventId: string, since: string): Promise<SignalEffect> {
     const q = `?eventID=${encodeURIComponent(eventId)}&since=${encodeURIComponent(since)}`;
     const r = await this.getReq(`/api/steering/effect${q}`);
     if (!r.ok) throw new Error(`signal effect ${r.status}`);
     return r.json();
-  }
-
-  async steeringFlexibility(vens: string[]): Promise<{ hours: FlexibilityHour[] }> {
-    const q = vens.length > 0 ? `?vens=${encodeURIComponent(vens.join(","))}` : "";
-    const r = await this.getReq(`/api/steering/flexibility${q}`);
-    if (!r.ok) throw new Error(`steering flexibility ${r.status}`);
-    return r.json();
-  }
-
-  async steeringRuns(limit = 20): Promise<AdvisorRunSummary[]> {
-    const r = await this.getReq(`/api/steering/runs?limit=${limit}`);
-    if (!r.ok) throw new Error(`steering runs ${r.status}`);
-    return r.json();
-  }
-
-  /** Where one run's CSV is downloaded from. */
-  steeringRunCsvUrl(id: number): string {
-    return this.url(`/api/steering/runs/${id}/csv`);
   }
 }

@@ -22,7 +22,6 @@ const mockLive = {
       command: { objective: "opportunistic", requested_at: "2026-10-17T12:00:00Z" },
       commandPending: true,
       objectiveChangedAt: "2026-09-22T09:10:00Z",
-      forecastPin: { pinned: true, since: "2026-12-28T09:00:00Z", until: "2026-12-28T15:00:00Z", weather_issued_at: null },
     },
     {
       venName: "ven-2",
@@ -141,6 +140,14 @@ vi.mock("../api/hooks", () => ({
   useVenPlan: vi.fn(() => ({ data: { objective: "opportunistic", solve_status: "SIMULATED", slots: [] }, isError: false })),
   useSetVenObjective: vi.fn(() => ({ mutate: setVen, isError: false })),
   useSetFleetObjective: vi.fn(() => ({ mutate: setFleet, isError: false })),
+  usePlanAccuracy: vi.fn(() => ({
+    data: {
+      windowFrom: "2026-12-14T19:00:00Z",
+      windowTo: "2026-12-21T18:00:00Z",
+      vens: 2,
+      bands: [{ fromHours: 0, toHours: 1, label: "0–1 h", meanAbsErrorKw: 1.9, biasKw: -0.5, hours: 160, enough: true }],
+    },
+  })),
 }));
 
 function renderFleet() {
@@ -282,10 +289,9 @@ describe("FleetPage", () => {
     expect(screen.getByTestId("fleet-objective-ven-2")).toHaveTextContent("—");
   });
 
-  it("marks a VEN whose forecasts an advisor run has pinned", () => {
+  it("shows how far the fleet plan has been from what the fleet did", () => {
     renderFleet();
-    expect(screen.getByTestId("fleet-pinned-ven-1")).toHaveTextContent("forecasts pinned");
-    expect(screen.queryByTestId("fleet-pinned-ven-2")).toBeNull();
+    expect(screen.getByTestId("plan-accuracy-window")).toHaveTextContent("2 VENs");
   });
 
   it("releases one VEN's command", () => {

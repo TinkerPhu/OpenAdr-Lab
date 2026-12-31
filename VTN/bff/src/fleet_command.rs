@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use lab_core::fleet_channel::{leaf, ven_topic, ForecastPinCommand, ObjectiveCommand};
+use lab_core::fleet_channel::{leaf, ven_topic, ObjectiveCommand};
 
 use crate::fleet::VenLiveState;
 
@@ -134,38 +134,6 @@ pub fn fleet_targets(
     Ok((targets, skipped))
 }
 
-/// The retained body of `command/forecast_pin`: hold the forecasts until `until`, or empty to
-/// release the pin.
-pub fn pin_payload(until: Option<DateTime<Utc>>, requested_at: DateTime<Utc>) -> Vec<u8> {
-    match until {
-        None => Vec::new(),
-        Some(until) => serde_json::to_vec(&ForecastPinCommand {
-            until,
-            requested_at,
-        })
-        .expect("a forecast pin command always serialises"),
-    }
-}
-
-/// Pin (or, with `until` `None`, release) the forecast inputs of every VEN of `vens`. Every VEN is
-/// tried; the first failure is returned.
-pub fn pin_vens(
-    publisher: &dyn CommandPublisher,
-    root: &str,
-    vens: &[String],
-    until: Option<DateTime<Utc>>,
-    requested_at: DateTime<Utc>,
-) -> Result<(), String> {
-    let mut first_error = None;
-    for ven in vens {
-        let topic = ven_topic(root, ven, leaf::COMMAND_FORECAST_PIN);
-        if let Err(e) = publisher.publish_retained(topic, pin_payload(until, requested_at)) {
-            first_error.get_or_insert(format!("{ven}: {e}"));
-        }
-    }
-    first_error.map_or(Ok(()), Err)
-}
-
 /// Publish to each VEN in turn, `spacing` apart, from a task of its own: every VEN replans when
 /// its objective changes, and a planning solve takes tens of seconds on a fleet host, so a switch
 /// of the whole fleet at once would put every solve on the same instant.
@@ -198,24 +166,6 @@ pub fn command_fleet(
 mod tests {
     use super::*;
     use std::sync::Mutex;
-
-    #[test]
-    fn pin_vens_publishes_a_retained_pin_and_an_empty_release_to_each_ven() {
-        let rec = Recorder::default();
-        let at = DateTime::from_timestamp(1_798_000_000, 0).unwrap();
-        let vens = vec!["ven-4".to_string(), "ven-5".to_string()];
-        pin_vens(&rec, "openadr-lab", &vens, Some(at), at).unwrap();
-        pin_vens(&rec, "openadr-lab", &vens[..1], None, at).unwrap();
-        let sent = rec.0.lock().unwrap();
-        assert_eq!(sent.len(), 3);
-        assert_eq!(sent[0].1, "openadr-lab/fleet/ven-4/command/forecast_pin");
-        let cmd: ForecastPinCommand = serde_json::from_slice(&sent[1].2).unwrap();
-        assert_eq!(cmd.until, at);
-        assert!(
-            sent[2].2.is_empty(),
-            "a release is the empty retained message"
-        );
-    }
 
     #[derive(Default)]
     pub struct Recorder(pub Mutex<Vec<(tokio::time::Instant, String, Vec<u8>)>>);

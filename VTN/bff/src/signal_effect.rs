@@ -14,6 +14,22 @@ use serde::Serialize;
 use crate::fleet_plan::{PlanSlot, StoredPlan};
 use crate::steering_flexibility::{reach, Flexibility};
 
+/// The payload type of an import limit (OpenADR 3 `IMPORT_CAPACITY_LIMIT`, kW).
+pub const IMPORT_LIMIT: &str = "IMPORT_CAPACITY_LIMIT";
+
+/// How far ahead an effect is compared, in hours: two days, the longest plan horizon in the lab.
+pub const EFFECT_HOURS: usize = 48;
+
+/// The hours an effect is compared on: `hours` (at most [`EFFECT_HOURS`]) back-to-back hours from
+/// the next full hour after `now`.
+pub fn hour_grid(now: DateTime<Utc>, hours: usize) -> Vec<(DateTime<Utc>, DateTime<Utc>)> {
+    let hour = chrono::Duration::hours(1);
+    let first = chrono::DurationRound::duration_trunc(now, hour).unwrap_or(now) + hour;
+    (0..hours.min(EFFECT_HOURS) as i32)
+        .map(|i| (first + hour * i, first + hour * (i + 1)))
+        .collect()
+}
+
 /// One hour of one VEN: its net planned power (kW, positive = import) before and after.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]

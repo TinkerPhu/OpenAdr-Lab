@@ -1,5 +1,5 @@
 //! How far the targeted VENs are through replanning on a change: the one rule the fleet plan
-//! comparison and the steering advisor both read (openspec `fleet-steering-page` D8).
+//! comparison and the steering page read (openspec `fleet-steering-page` D8).
 //!
 //! A VEN counts as replanned once the plan it is working to was adopted after its reference
 //! instant:
@@ -86,28 +86,6 @@ pub fn replan_progress(
     }
 }
 
-/// One changed event: the VEN it is for (`None`: every VEN) and when each VEN saw it.
-pub type EventSeen<'a> = (Option<&'a str>, BTreeMap<String, DateTime<Utc>>);
-
-/// When each VEN had seen every event a round changed for it (`fleet-cockpit-limits` D5): per event
-/// the VENs it is for (`None`: every VEN) and when each saw it. A VEN counts from the latest of its
-/// events, and not at all while one of them is unseen.
-pub fn seen_all(per_event: &[EventSeen]) -> BTreeMap<String, DateTime<Utc>> {
-    let vens: BTreeSet<&String> = per_event.iter().flat_map(|(_, seen)| seen.keys()).collect();
-    vens.into_iter()
-        .filter_map(|ven| {
-            per_event
-                .iter()
-                .filter(|(only, _)| only.is_none_or(|o| o == ven))
-                .map(|(_, seen)| seen.get(ven).copied())
-                .collect::<Option<Vec<_>>>()?
-                .into_iter()
-                .max()
-                .map(|at| (ven.clone(), at))
-        })
-        .collect()
-}
-
 /// When each VEN first saw `event_id` at or after `since`: the version current since then, as the
 /// VEN traces a version only when it is new to it.
 pub async fn seen_since(
@@ -141,19 +119,6 @@ mod tests {
             plan_id: format!("{ven}-{created_minute}"),
             created_at: t(created_minute),
         }
-    }
-
-    #[test]
-    fn seen_all_counts_a_ven_from_the_latest_of_its_events_once_it_saw_them_all() {
-        let price = BTreeMap::from([("ven-1".to_string(), t(2)), ("ven-2".to_string(), t(3))]);
-        let limit_1 = BTreeMap::from([("ven-1".to_string(), t(4))]);
-        let limit_2 = BTreeMap::new();
-        let seen = seen_all(&[
-            (None, price),
-            (Some("ven-1"), limit_1),
-            (Some("ven-2"), limit_2),
-        ]);
-        assert_eq!(seen, BTreeMap::from([("ven-1".to_string(), t(4))]));
     }
 
     fn names(v: &[&str]) -> Vec<String> {

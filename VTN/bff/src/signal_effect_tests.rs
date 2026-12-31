@@ -180,3 +180,11 @@ fn effect_sums_the_fleet_over_the_vens_both_plans_cover_and_targets_every_ven_wh
     assert_eq!(e.freedom.envelope_cut_kwh, None, "a tariff has no envelope");
     assert!(!e.vens[2].replanned, "ven-3 has no plan at all");
 }
+
+#[test]
+fn hour_grid_is_hourly_from_the_next_full_hour_and_at_most_two_days() {
+    let grid = hour_grid(t(0) + Duration::minutes(20), 100);
+    assert_eq!(grid.len(), EFFECT_HOURS);
+    assert_eq!(grid[0], (t(4), t(8)));
+    assert!(grid.windows(2).all(|w| w[0].1 == w[1].0));
+}

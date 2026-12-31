@@ -11,7 +11,6 @@ pub mod user_request;
 pub mod ev_usage_plan;
 pub mod fleet_flexibility;
 pub mod forecast;
-pub mod forecast_pin;
 pub mod heuristics;
 
 pub mod comfort;

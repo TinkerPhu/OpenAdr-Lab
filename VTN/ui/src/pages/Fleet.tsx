@@ -7,10 +7,11 @@ import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import {
   useAssumedTariffs, useFleetHistory, useFleetPlan, useFleetPower, useFleetSignals,
-  useSetVenObjective, useVenPlan,
+  usePlanAccuracy, useSetVenObjective, useVenPlan,
 } from "../api/hooks";
 import type { FleetVenLive } from "../api/types";
 import { FleetPlanChart } from "../components/FleetPlanChart";
+import { PlanAccuracyNote } from "../components/PlanAccuracyNote";
 import { PlanComparison } from "../components/PlanComparison";
 import { ServiceDelivered } from "../components/ServiceDelivered";
 import { FleetPowerChart } from "../components/FleetPowerChart";
@@ -65,15 +66,6 @@ function ObjectiveCell({ ven }: { ven: FleetVenLive }) {
             color="warning"
             label={`pending: ${ven.command?.objective ?? "release"}`}
             data-testid={`fleet-pending-${ven.venName}`}
-          />
-        )}
-        {ven.forecastPin?.pinned && (
-          <Chip
-            size="small"
-            color="info"
-            label="forecasts pinned"
-            title={`An advisor run holds this VEN's forecasts still until ${ven.forecastPin.until ? new Date(ven.forecastPin.until).toLocaleTimeString() : "it ends"}`}
-            data-testid={`fleet-pinned-${ven.venName}`}
           />
         )}
       </Stack>
@@ -145,6 +137,8 @@ export function FleetPage() {
   const plannedSignals = useFleetSignals(0, PLAN_AHEAD_MINUTES);
   const assumedTariffs = useAssumedTariffs(PLAN_AHEAD_MINUTES);
   const plan = useFleetPlan();
+  // How far the plan has been from what the fleet did, per lead time (every VEN).
+  const accuracy = usePlanAccuracy([]);
   // The newest objective switch, compared the way a published tariff is: the plan as it stood just
   // before the first VEN changed against the plan now, with how many VENs have replanned.
   const changedAt = latestObjectiveSwitch(live.data?.vens ?? []);
@@ -281,6 +275,7 @@ export function FleetPage() {
             )}
           </>
         )}
+        {accuracy.data && <PlanAccuracyNote accuracy={accuracy.data} />}
       </Paper>
 
       {changedAt && (

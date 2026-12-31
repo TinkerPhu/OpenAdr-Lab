@@ -319,6 +319,35 @@ pub fn fleet_plan(plans: &[StoredPlan], known_vens: &[String], at: DateTime<Utc>
     }
 }
 
+/// The plan's mean net power over `[start, end)`, the fewest VENs behind it, and whether the
+/// plan's points cover the whole interval: the one rule every hourly view of the plan uses.
+pub fn planned_mean(
+    plan: &FleetPlan,
+    start: DateTime<Utc>,
+    end: DateTime<Utc>,
+) -> (Option<f64>, usize, bool) {
+    let inside: Vec<_> = plan
+        .points
+        .iter()
+        .filter(|p| p.ts >= start && p.ts < end)
+        .collect();
+    if inside.is_empty() {
+        return (None, 0, false);
+    }
+    let mean = inside
+        .iter()
+        .map(|p| p.net_import_kw - p.net_export_kw)
+        .sum::<f64>()
+        / inside.len() as f64;
+    let fewest = inside
+        .iter()
+        .map(|p| p.contributing_vens)
+        .min()
+        .unwrap_or(0);
+    let covered = inside.len() as i64 * plan.step_seconds >= (end - start).num_seconds();
+    (Some(mean), fewest, covered)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -590,5 +619,59 @@ mod tests {
         let a = fleet_plan(&plans, &[], t("2026-10-18T10:00:00Z"));
         let b = fleet_plan(&plans, &[], t("2026-10-18T10:30:00Z"));
         assert_eq!(a.points, b.points);
+    }
+
+    /// A plan on a 15-minute grid from `t0`: `(import, export, vens)` per point.
+    fn quarter_plan(points: &[(f64, f64, usize)]) -> FleetPlan {
+        let t0 = t("2026-12-24T10:00:00Z");
+        FleetPlan {
+            at: t0,
+            step_seconds: 900,
+            points: points
+                .iter()
+                .enumerate()
+                .map(|(i, &(imp, exp, n))| FleetPlanPoint {
+                    ts: t0 + Duration::minutes(15 * i as i64),
+                    net_import_kw: imp,
+                    net_export_kw: exp,
+                    contributing_vens: n,
+                })
+                .collect(),
+            plans: vec![],
+            vens_without_plan: vec![],
+        }
+    }
+
+    #[test]
+    fn planned_mean_is_the_mean_net_power_over_the_interval() {
+        let p = quarter_plan(&[
+            (50.0, 0.0, 3),
+            (54.0, 0.0, 3),
+            (52.0, 2.0, 3),
+            (52.0, 0.0, 3),
+        ]);
+        let (mean, fewest, covered) =
+            planned_mean(&p, t("2026-12-24T10:00:00Z"), t("2026-12-24T11:00:00Z"));
+        assert_eq!(mean, Some(51.5));
+        assert_eq!(fewest, 3);
+        assert!(covered);
+    }
+
+    #[test]
+    fn planned_mean_names_the_fewest_vens_and_a_partial_cover() {
+        let p = quarter_plan(&[(10.0, 0.0, 3), (8.0, 0.0, 2)]);
+        let (mean, fewest, covered) =
+            planned_mean(&p, t("2026-12-24T10:00:00Z"), t("2026-12-24T11:00:00Z"));
+        assert_eq!(mean, Some(9.0));
+        assert_eq!(fewest, 2);
+        assert!(!covered);
+    }
+
+    #[test]
+    fn planned_mean_beyond_the_plan_has_no_value() {
+        let p = quarter_plan(&[(10.0, 0.0, 1); 4]);
+        let (mean, fewest, covered) =
+            planned_mean(&p, t("2026-12-24T12:00:00Z"), t("2026-12-24T13:00:00Z"));
+        assert_eq!((mean, fewest, covered), (None, 0, false));
     }
 }

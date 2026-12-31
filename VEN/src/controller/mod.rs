@@ -44,7 +44,7 @@ pub use sim_roster_port::SimRosterPort;
 pub mod measurement_port;
 pub mod weather_port;
 pub use measurement_port::{MeasurementPort, MeasurementReading, NoopMeasurementPort};
-pub use weather_port::{NoopWeatherPort, PinnedWeather, WeatherForecastPort};
+pub use weather_port::{NoopWeatherPort, WeatherForecastPort};
 
 // ── OpenADR interface ─────────────────────────────────────────────────────────
 pub mod openadr_interface;

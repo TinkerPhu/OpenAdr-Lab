@@ -317,7 +317,7 @@ pub async fn init_schema(pool: &PgPool) -> Result<()> {
     )
     .execute(pool)
     .await?;
-    crate::steering_run_store::init_steering_schema(pool).await
+    crate::plan_accuracy::init_schema(pool).await
 }
 
 /// Start the writer and the retention job; hand back the queue immediately.

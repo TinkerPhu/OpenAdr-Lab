@@ -25,11 +25,6 @@ pub mod leaf {
     /// A request to change the objective, an [`ObjectiveCommand`] (retained); an empty payload
     /// withdraws it.
     pub const COMMAND_OBJECTIVE: &str = "command/objective";
-    /// A request to hold the forecast inputs still, a [`ForecastPinCommand`] (retained); an empty
-    /// payload withdraws it.
-    pub const COMMAND_FORECAST_PIN: &str = "command/forecast_pin";
-    /// The pin in force, a [`ForecastPinState`] (retained).
-    pub const FORECAST_PIN: &str = "forecast_pin";
     /// How far the site could move along its plan: the VEN's `GET /flexibility/forecast` slots with
     /// `venName`, `published_at` and `plan_id` (retained; on a new plan and at least every
     /// [`super::FLEXIBILITY_REPUBLISH_MIN`] minutes).
@@ -39,10 +34,6 @@ pub mod leaf {
 /// A VEN republishes its flexibility at least this often, even on an unchanged plan: the trajectory
 /// is re-simulated from the real state every tick, so it drifts while the plan stands.
 pub const FLEXIBILITY_REPUBLISH_MIN: i64 = 5;
-
-/// The longest a forecast pin may last [h]: the BFF asks for no more, the VEN refuses more, so a
-/// BFF that dies mid-run cannot leave a VEN frozen for long.
-pub const MAX_FORECAST_PIN_H: i64 = 6;
 
 /// The largest MQTT packet a fleet client sends or accepts [bytes], set on both ends' clients.
 ///
@@ -93,24 +84,6 @@ pub fn parse_topic<'a>(root: &str, topic: &'a str) -> Option<(&'a str, &'a str)>
 pub struct ObjectiveCommand<O> {
     pub objective: O,
     pub requested_at: DateTime<Utc>,
-}
-
-/// The body of `command/forecast_pin`: hold the weather forecast and the forecaster's series held
-/// now until `until`. `requested_at` identifies the command, as for [`ObjectiveCommand`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ForecastPinCommand {
-    pub until: DateTime<Utc>,
-    pub requested_at: DateTime<Utc>,
-}
-
-/// The body of the `forecast_pin` leaf: whether the VEN's forecast inputs are pinned, since and
-/// until when, and the issue time of the weather forecast it holds.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub struct ForecastPinState {
-    pub pinned: bool,
-    pub since: Option<DateTime<Utc>>,
-    pub until: Option<DateTime<Utc>>,
-    pub weather_issued_at: Option<DateTime<Utc>>,
 }
 
 /// Where the lab broker is and how to log in, read the same way by every client.
@@ -217,25 +190,6 @@ mod tests {
         );
         let back: ObjectiveCommand<String> = serde_json::from_value(wire).unwrap();
         assert_eq!(back, cmd);
-    }
-
-    #[test]
-    fn forecast_pin_command_and_state_carry_their_wire_field_names() {
-        let at = DateTime::from_timestamp(1_760_000_000, 0).unwrap();
-        let cmd = ForecastPinCommand {
-            until: at,
-            requested_at: at,
-        };
-        assert_eq!(
-            serde_json::to_value(&cmd).unwrap(),
-            serde_json::json!({"until": "2025-10-09T08:53:20Z", "requested_at": "2025-10-09T08:53:20Z"})
-        );
-        let state: ForecastPinState = serde_json::from_value(serde_json::json!({
-            "pinned": true, "since": "2025-10-09T08:53:20Z", "until": null, "weather_issued_at": null
-        }))
-        .unwrap();
-        assert!(state.pinned);
-        assert_eq!(state.since, Some(at));
     }
 
     #[test]

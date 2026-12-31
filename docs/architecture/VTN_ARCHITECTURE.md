@@ -143,7 +143,7 @@ bands and a signal's before and after both ask it, so a tag counts there as it d
 
 In the UI the choice of whom to steer is one value, the **scope** (`utils/steeringScope.ts`): the whole
 fleet, a tag, or a list of VENs. `utils/useSteeringScope.ts` keeps it in the URL and gives the parts of
-a page what they read: the chosen VEN names (objective, target, advisor) and the audience a published
+a page what they read: the chosen VEN names (objective, the signal effect) and the audience a published
 event gets (`scopeTargets`: none, the tag, or the names). The Steering and Tariff pages share it and
 `components/VenPicker.tsx`; tags are edited on the Vens page (`components/VenTagEditor.tsx`). Tests:
 `VTN/bff/src/ven_targets.rs`, `routes/vens.rs` (`mod tests`), `VTN/ui/src/__tests__/steeringScope.test.ts`.
@@ -200,7 +200,7 @@ back-to-back slots merged, clipped to the window), so the UI groups and draws th
 (`FleetTariffGroupsChart`, `assumed`) and on the cockpit and workbench tariff charts (`FleetSignalChart`,
 the largest group, `SignalKind.assumedKeys`, tariff only). The BFF reads the VEN's answer and estimates
 no tariff of its own. With `since` (plus `eventID` and `vens`), the same route answers
-`replanProgress`, decided by `replan_progress.rs`, which the advisor also waits on: a VEN counts once the
+`replanProgress`, decided by `replan_progress.rs`: a VEN counts once the
 plan it works to was adopted after its reference instant, which is the first `OpenAdrArrived` trace of the
 event since the change (a version edited in place is traced again), or the change instant when there is
 no event (an objective switch). The
@@ -234,59 +234,22 @@ objective that serves less is visible beside the energy it saves. Tests: `fleet_
 
 The Steering page (`/steering`, `pages/Steering.tsx`) puts the levers side by side: a VEN picker, the
 objective control for the chosen VENs (`PUT /api/fleet/objective` with `vens`; `fleet_command::fleet_targets`
-applies the fleet's all-or-nothing rule to the listed VENs), the target curve, the advisor, and a tariff and
-a limits workbench. The BFF owns every number on it:
+applies the fleet's all-or-nothing rule to the listed VENs), a tariff and a limits workbench, and what
+the last signal did to the plans. The BFF owns every number on it:
 
 | Route | Answers | Module |
 |---|---|---|
-| `GET/PUT /api/steering/target` | the one target curve (hourly `targetKw`, net, positive = import), versioned; a stale `expectedVersion` is 409 with the current target; clearing saves an empty curve | `steering_target.rs`, table `steering_target` |
-| `POST /api/steering/target/from-plan` | a new target equal to the plan of the steered VENs over the next hours | `steering_target::from_plan` |
-| `GET /api/steering/gap?vens=` | per target hour the plan's mean net power over the steered VENs, the gap and whether every steered VEN planned all of it; the mean over the complete hours; while no target is stored, `draftTarget`: the slots "Start from the plan" would save, which the editor opens on unsaved | `steering_gap.rs` (`steered_plan`, `gap`, `planned_mean`), `steering_target::from_plan` |
-| `GET /api/fleet/plan-accuracy?vens=` | per lead band (0/1/6/24 h) the summed plan's mean absolute error and bias against the measured power, over the hours every chosen VEN has both; under 24 hours no figure | `plan_accuracy.rs`, table `fleet_plan_accuracy` |
-| `GET /api/steering/effect?eventID=&since=` | what one signal did: per targeted VEN the plan stored just before `since` against the plan now, per hour both cover, the kWh each asset planned more and less of, the extra cost at each plan's own tariffs; the fleet sum per hour; the freedom score (envelope cut for limits, VEN-hours touched, extra cost) | `signal_effect.rs`, `routes/steering.rs::get_effect` |
-| `GET /api/steering/flexibility?vens=` | per hour of the 48 h grid each steered VEN's plan and its lowest and highest reachable power, from the VENs' `flexibility` leaves | `steering_flexibility.rs`, `steering_run_store::steering_flexibility` |
-| `/api/steering/runs` (`POST`, `GET current`, `POST current/accept`, `current/auto`, `current/stop`, `current/undo`) | the advisor run | `steering_run.rs`, `steering_run_store.rs`, table `steering_run` |
-
+| `GET /api/fleet/plan-accuracy?vens=` | per lead band (0/1/6/24 h) the summed plan's mean absolute error and bias against the measured power, over the hours every chosen VEN has both; under 24 hours no figure; shown on the Fleet page (`PlanAccuracyNote`) | `plan_accuracy.rs`, table `fleet_plan_accuracy` |
+| `GET /api/steering/effect?eventID=&since=` | what one signal did: per targeted VEN the plan stored just before `since` against the plan now, per hour both cover (`signal_effect::hour_grid`, the next 48 full hours), the kWh each asset planned more and less of, the extra cost at each plan's own tariffs; the fleet sum per hour; the freedom score (envelope cut for limits, from each VEN's `flexibility` leaf through `steering_flexibility::reach`; VEN-hours touched; extra cost) | `signal_effect.rs`, `routes/steering.rs::get_effect` |
 `plan_accuracy::refresh` runs in the fleet store's retention loop after the rollup. Per VEN and finished
 hour it stores the mean of the plan current `lead` hours before the hour, computed with the fleet plan's
 own sum and `planned_mean`, beside the 1-minute measured mean (≥ 50 minutes). It fills from the newest
-stored hour (a first run backfills the 7 days of plans), and keeps 30 days. The chart shades ± the band
-of each hour's lead (`utils/planAccuracy.ts` only looks the band up).
-
-The advisor is a feedback loop on the real fleet:
-- **Start.** The page publishes the run's event with `toEventInput`: the steered VENs' tariff held hour
-  by hour over the target (`utils/advisorDraft.ts`, `heldValue`), targeted at them, priority from
-  `replacedPriorities`. It passes the PRICE entry's range and step from `EDITOR_FACTS` in the run's
-  settings, and the BFF measures the baseline gap and suggests.
-- **Suggest.** `steering_advice::suggest` moves both prices of a complete hour by gain × gap, capped per
-  round (default 0.005 EUR/kWh per kW, at most 0.10), snapped and kept in range.
-- **Publish.** `steering_event::rewrite_values` changes only the payload values of that one event, after
-  `hour_prices` confirmed each price is declared on the event in the lab unit, and PUTs back the VTN's
-  `EventRequest` fields.
-- **Wait.** The round waits on `replan_progress` (every 10 s, at most 5 minutes; then it is partial).
-- **Measure.** It measures the gap and re-estimates each hour's gain (`update_gain`, damped inverse of the
-  answer, clamped to k0/10..10·k0).
-- **Stop.** It stops by `stop_reason`.
-- **Limits.** A run's `strategy` is prices, limits, both, or common_limits (one event for every
-  steered VEN, its `LimitEvent.ven` empty; `steering_limits::split` with `SplitRule::Common` bisects for
-  the one cap per hour; `SplitRule::ByRoom` is the per-VEN split). The UI reads each strategy's levers from
-  `advisorLimits.STRATEGIES`, and the fleet envelope from `fleetTariff.fleetImportLimitKw`. With limits the page also publishes one
-  `IMPORT_CAPACITY_LIMIT` event per steered VEN (`utils/advisorLimits.ts`, at the VEN's highest
-  reachable import), the BFF confirms each declares its unit (`hour_limits`), and every round
-  `steering_limits::split` shares each hour's excess over the target by room, which
-  `steering_flexibility::hours` reads from the stored plans and the VENs' `flexibility` leaves.
-  `rewrite_limits` writes them (both rewrites go through `rewrite_payloads`); the round waits until
-  each VEN saw every event changed for it (`replan_progress::seen_all`) and records
-  `steering_limits::unserved_kwh`.
-
-The run is a state machine over ports (`SteeringPorts`), so `steering_run_tests.rs` runs whole runs in
-virtual time against a fake fleet. `steering_run_store::BffPorts` is the production side. A run is one
-JSON row, saved after every step, and one task runs at a time (`SteeringRuntime`). At start-up a run left
-waiting is marked `interrupted` and is not resumed. Undo deletes the price event and every limit event.
+stored hour (a first run backfills the 7 days of plans), and keeps 30 days. The hour mean is
+`fleet_plan::planned_mean`, the one rule every hourly view of the plan uses.
 
 Tests:
 - unit tests in each module;
-- `steering_sql_tests.rs` (every steering query against a throwaway Postgres, ignored unless
+- `steering_sql_tests.rs` (the BFF's queries against a throwaway Postgres, ignored unless
   `STEERING_TEST_DATABASE_URL` names a `steering_test` database);
 - `tests/features/fleet_steering.feature`;
 - the UI tests named in `SYSTEM-USE-CASES.md` UC 16.

@@ -15,10 +15,9 @@
 //! doing; nothing it publishes here can change what it does. Anything that
 //! *instructs* a VEN about the grid arrives as an OpenADR event through
 //! `VtnPort`, where the spec's rules about targeting and priority apply. The
-//! inbound messages on the same broker, `command/objective` and
-//! `command/forecast_pin`, are not grid instructions but the lab operator's
-//! controls (openspec `opportunistic-objective` D10, `fleet-cockpit-freeze`);
-//! they reach the VEN through their own channel to `tasks::fleet_command`
+//! inbound message on the same broker, `command/objective`, is not a grid
+//! instruction but the lab operator's control (openspec `opportunistic-objective`
+//! D10); it reaches the VEN through its own channel to `tasks::fleet_command`
 //! ([`FleetCommandMessage`]), not through this port.
 
 use async_trait::async_trait;
@@ -27,7 +26,6 @@ use serde::Serialize;
 use crate::controller::sim_snapshot::SimSnapshot;
 use crate::controller::trace::ControllerEvent;
 use crate::entities::objective_setting::ObjectiveSetting;
-use lab_core::fleet_channel::ForecastPinState;
 
 /// One message from a `command/...` leaf of this VEN: the leaf (a `fleet_channel::leaf` name) and
 /// the raw payload, for `tasks::fleet_command` to dispatch.
@@ -98,10 +96,6 @@ pub trait TelemetryPort: Send + Sync {
     /// at start-up and on every change. Returns at once whatever the broker is
     /// doing, because its callers are a route and the objective setter.
     fn publish_objective(&self, _setting: &ObjectiveSetting) {}
-
-    /// The forecast pin in force, on the retained `forecast_pin` leaf: at start-up and on every
-    /// change. Returns at once, like `publish_objective`.
-    fn publish_forecast_pin(&self, _state: &ForecastPinState) {}
 }
 
 /// The port when no broker is configured.

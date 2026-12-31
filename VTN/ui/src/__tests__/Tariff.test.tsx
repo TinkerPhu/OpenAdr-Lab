@@ -180,18 +180,6 @@ describe("TariffPage", () => {
     expect(screen.getByTestId("tariff-publish-btn")).toBeDisabled();
   });
 
-  it("shapes the whole series with an operator and keeps it a repeating tariff", async () => {
-    renderTariff();
-    chooseSeed();
-    await waitFor(() => expect(screen.getAllByTestId(/^cell-PRICE-/)).toHaveLength(24));
-    fireEvent.change(screen.getByTestId("op-param-factor"), { target: { value: "2" } });
-    fireEvent.click(screen.getByTestId("operator-apply"));
-    await waitFor(() =>
-      expect((screen.getByTestId("cell-PRICE-0") as HTMLInputElement).value).toBe("0.16"),
-    );
-    expect(screen.getByTestId("recurrence-kind")).toHaveValue("forever");
-  });
-
   it("cuts the pattern to 12 hours, so a repetition shifts by 12 h", async () => {
     renderTariff();
     chooseSeed();

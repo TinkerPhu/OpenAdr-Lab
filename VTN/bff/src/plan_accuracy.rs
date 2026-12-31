@@ -4,7 +4,7 @@
 //! An hourly job stores, per VEN and finished hour, the plan's mean over that hour as it stood
 //! `lead` hours before the hour began, next to the measured mean (1-minute rollups). The plan's
 //! hour mean is the fleet plan's own (`fleet_plan::fleet_plan` over that one VEN, then
-//! `steering_gap::planned_mean`), so this cannot add a plan up differently from the page. The
+//! `fleet_plan::planned_mean`), so this cannot add a plan up differently from the page. The
 //! figures for a set of VENs are summed from these rows on request, over the hours every one of
 //! them has both a plan and a measurement: a sum over fewer VENs is a different quantity.
 
@@ -15,8 +15,8 @@ use chrono::{DateTime, Duration, DurationRound, Utc};
 use serde::Serialize;
 use sqlx::PgPool;
 
+use crate::fleet_plan::planned_mean;
 use crate::fleet_plan::{fleet_plan, latest_plans_at};
-use crate::steering_gap::planned_mean;
 
 /// The lead-time bands: a plan made `from_hours` before the hour (inclusive) up to `to_hours`.
 /// The plan read for a band is the one current `from_hours` before the hour began.

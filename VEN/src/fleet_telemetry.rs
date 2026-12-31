@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use lab_core::fleet_channel::{leaf, ven_topic_root, BrokerConfig, ForecastPinState};
+use lab_core::fleet_channel::{leaf, ven_topic_root, BrokerConfig};
 use rumqttc::{AsyncClient, Event, MqttOptions, Packet, QoS};
 use serde::Serialize;
 use tokio::sync::mpsc;
@@ -97,11 +97,10 @@ fn cadence_reached(last_ms: i64, now_ms: i64, every_ms: i64) -> bool {
 #[derive(Default)]
 struct LatestLeaves {
     objective: Option<Arc<ObjectiveSetting>>,
-    forecast_pin: Option<Arc<ForecastPinState>>,
 }
 
 /// The command leaves this VEN subscribes to.
-const COMMAND_LEAVES: [&str; 2] = [leaf::COMMAND_OBJECTIVE, leaf::COMMAND_FORECAST_PIN];
+const COMMAND_LEAVES: [&str; 1] = [leaf::COMMAND_OBJECTIVE];
 
 /// Commands queued for `tasks::fleet_command` before the broker's are dropped.
 /// A command is a person's click; eight unconsumed ones means the consumer is
@@ -290,17 +289,11 @@ fn announce_online(client: AsyncClient, topic: String) {
 
 /// Re-send the newest objective after a (re)connect.
 fn republish_latest(client: &AsyncClient, topic_root: &str, latest: &Mutex<LatestLeaves>) {
-    let (objective, forecast_pin) = {
-        let l = latest.lock().unwrap_or_else(|e| e.into_inner());
-        (l.objective.clone(), l.forecast_pin.clone())
-    };
-    if let Some(p) = forecast_pin {
-        publish_leaf_detached(
-            client.clone(),
-            format!("{topic_root}/{}", leaf::FORECAST_PIN),
-            p,
-        );
-    }
+    let objective = latest
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .objective
+        .clone();
     if let Some(o) = objective {
         publish_leaf_detached(
             client.clone(),
@@ -429,16 +422,6 @@ impl TelemetryPort for FleetMqttPublisher {
             self.client.clone(),
             self.leaf_topic(leaf::OBJECTIVE),
             setting,
-        );
-    }
-
-    fn publish_forecast_pin(&self, state: &ForecastPinState) {
-        let state = Arc::new(state.clone());
-        self.remember(|l| l.forecast_pin = Some(state.clone()));
-        publish_leaf_detached(
-            self.client.clone(),
-            self.leaf_topic(leaf::FORECAST_PIN),
-            state,
         );
     }
 }

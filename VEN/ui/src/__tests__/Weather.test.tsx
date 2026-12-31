@@ -81,19 +81,10 @@ const mockCard: PvModelCard = {
   },
 };
 
-const NOT_PINNED: WeatherResponse["forecast_pin"] = {
-  pinned: false,
-  since: null,
-  until: null,
-  weather_issued_at: null,
-};
-
-/** A loaded `useWeather` result whose data is exactly the wire type (not pinned unless given). */
-function weatherResult(
-  data: Omit<WeatherResponse, "forecast_pin"> & Partial<Pick<WeatherResponse, "forecast_pin">>,
-): ReturnType<typeof useWeather> {
+/** A loaded `useWeather` result whose data is exactly the wire type. */
+function weatherResult(data: WeatherResponse): ReturnType<typeof useWeather> {
   return {
-    data: { forecast_pin: NOT_PINNED, ...data },
+    data,
     isLoading: false,
   } as ReturnType<typeof useWeather>;
 }
@@ -223,50 +214,6 @@ describe("WeatherPage", () => {
     );
     renderWeather();
     expect(screen.getByTestId("weather-source-alive")).toHaveTextContent("Source: Live");
-  });
-
-  it("shows that the fleet has pinned the forecast inputs, and until when", () => {
-    vi.mocked(useWeather).mockReturnValue(
-      weatherResult({
-        status: "ok",
-        is_fresh: true,
-        source_alive: true,
-        raw: mockRawForecast,
-        derived: { pv: mockDerivedSlots },
-        pv_snow_covered_now: false,
-        forecast_sources: {},
-        pv_model: {},
-        location_guard: null,
-        forecast_pin: {
-          pinned: true,
-          since: "2026-12-28T09:00:00Z",
-          until: "2026-12-28T11:00:00Z",
-          weather_issued_at: "2026-12-28T08:10:00Z",
-        },
-      }),
-    );
-    renderWeather();
-    expect(screen.getByTestId("weather-forecast-pin")).toHaveTextContent(
-      `Pinned by the fleet until ${new Date("2026-12-28T11:00:00Z").toLocaleTimeString()}`,
-    );
-  });
-
-  it("shows no pin chip while the forecast inputs are live", () => {
-    vi.mocked(useWeather).mockReturnValue(
-      weatherResult({
-        status: "ok",
-        is_fresh: true,
-        source_alive: true,
-        raw: mockRawForecast,
-        derived: { pv: mockDerivedSlots },
-        pv_snow_covered_now: false,
-        forecast_sources: {},
-        pv_model: {},
-        location_guard: null,
-      }),
-    );
-    renderWeather();
-    expect(screen.queryByTestId("weather-forecast-pin")).not.toBeInTheDocument();
   });
 
   it("shows an offline source chip when source_alive is false, independent of forecast freshness", () => {

@@ -40,9 +40,4 @@ pv_model: { [key in string]: PvModelCard },
  * How the forecast's location relates to the position the PV constants were fitted at;
  * `None` without a forecast.
  */
-location_guard: LocationGuard | null, 
-/**
- * Whether the fleet has pinned this VEN's forecast inputs (`entities::forecast_pin`): while it
- * has, `raw` and the forecaster's series are the ones held at `since`.
- */
-forecast_pin: { pinned: boolean, since: string | null, until: string | null, weather_issued_at: string | null }, };
+location_guard: LocationGuard | null, };

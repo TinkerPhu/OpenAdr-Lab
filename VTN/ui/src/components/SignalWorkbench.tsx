@@ -17,7 +17,6 @@ import { DraftEditLayer } from "./DraftEditLayer";
 import { fleetChartWindow, type ChartWindow } from "./fleetChartWindow";
 import { FleetPowerChart } from "./FleetPowerChart";
 import { FleetSignalChart } from "./FleetSignalChart";
-import { OperatorToolbar } from "./OperatorToolbar";
 import { SignalEffectCard } from "./SignalEffectCard";
 import { PublishDialog } from "./PublishDialog";
 import { RecurrenceControl } from "./RecurrenceControl";
@@ -383,8 +382,6 @@ export function SignalWorkbench({
                   {issues.length > 3 && <div>… and {issues.length - 3} more</div>}
                 </Alert>
               )}
-
-              <OperatorToolbar draft={draft} registry={registry} onChange={setDraft} />
 
               <TariffGrid draft={draft} registry={registry} issues={issues} onChange={setDraft} />
 

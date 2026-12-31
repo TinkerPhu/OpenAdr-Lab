@@ -18,7 +18,6 @@ use crate::entities::pv_snow::PvSnowState;
 use crate::entities::solar::{weather_pv_forecast_series, WeatherPvForecastSlot};
 use crate::entities::weather::WeatherForecast;
 use crate::state::AppState;
-use lab_core::fleet_channel::ForecastPinState;
 use lab_forecast::pv_model::{location_guard, LocationGuard};
 use lab_forecast::pv_profile::PvModelCard;
 use lab_forecast::received_forecasts::{source_views, ForecastSourceView, ReceivedForecasts};
@@ -64,12 +63,6 @@ pub struct WeatherResponse {
     /// How the forecast's location relates to the position the PV constants were fitted at;
     /// `None` without a forecast.
     location_guard: Option<LocationGuard>,
-    /// Whether the fleet has pinned this VEN's forecast inputs (`entities::forecast_pin`): while it
-    /// has, `raw` and the forecaster's series are the ones held at `since`.
-    #[ts(
-        type = "{ pinned: boolean, since: string | null, until: string | null, weather_issued_at: string | null }"
-    )]
-    forecast_pin: ForecastPinState,
 }
 
 /// Pure response builder — testable without `AppCtx`, same shape as
@@ -120,7 +113,6 @@ fn build_weather_response(
         ),
         pv_model: pv_model.cards.clone(),
         location_guard,
-        forecast_pin: ForecastPinState::default(),
     }
 }
 
@@ -132,7 +124,7 @@ pub async fn get_weather(
 ) -> Json<WeatherResponse> {
     let forecast = weather.latest().await;
     let source_alive = weather.is_alive();
-    let mut response = build_weather_response(
+    let response = build_weather_response(
         forecast,
         &weather_pv_params,
         source_alive,
@@ -141,7 +133,6 @@ pub async fn get_weather(
         &state.received_forecasts().await,
         &pv_model,
     );
-    response.forecast_pin = state.forecast_pin_state().await;
     Json(response)
 }
 

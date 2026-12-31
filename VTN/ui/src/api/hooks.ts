@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBffContext } from "./bffContext";
-import type { AdvisorStart, EventInput, PlanChange, ProgramInput, TargetShape, TargetSlot } from "./types";
+import type { EventInput, PlanChange, ProgramInput } from "./types";
 import { debugLog } from "@lab/ui/debugLog";
 import { buildSignalRegistry } from "../utils/signalRegistry";
 
@@ -324,59 +324,6 @@ export function useMetrics() {
   });
 }
 
-/** The steering target and its gap to the fleet plan over the steered VENs, refreshed as plans arrive. */
-/** Each steered VEN's plan and reach per hour: the limits lever's room. */
-export function useSteeringFlexibility(vens: string[]) {
-  const { api } = useBffContext();
-  return useQuery({
-    queryKey: ["steering", "flexibility", vens],
-    queryFn: () => api.steeringFlexibility(vens),
-    refetchInterval: 60_000,
-    retry: false,
-  });
-}
-
-export function useSteeringGap(vens: string[]) {
-  const { api } = useBffContext();
-  return useQuery({
-    queryKey: ["steering", "gap", vens],
-    queryFn: () => api.steeringGap(vens),
-    refetchInterval: 15_000,
-    retry: false,
-  });
-}
-
-/** Save the steering target; on success every steering query is read again. */
-export function useSaveSteeringTarget() {
-  const { api } = useBffContext();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ expectedVersion, slots }: { expectedVersion: number; slots: TargetSlot[] }) =>
-      api.saveSteeringTarget(expectedVersion, slots),
-    onSettled: () => qc.invalidateQueries({ queryKey: ["steering"] }),
-  });
-}
-
-/** Start the steering target from the fleet plan over the steered VENs. */
-export function useSteeringTargetFromPlan() {
-  const { api } = useBffContext();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      expectedVersion,
-      hours,
-      vens,
-      shape,
-    }: {
-      expectedVersion: number;
-      hours: number;
-      vens: string[];
-      shape: TargetShape;
-    }) => api.steeringTargetFromPlan(expectedVersion, hours, vens, shape),
-    onSettled: () => qc.invalidateQueries({ queryKey: ["steering"] }),
-  });
-}
-
 /** The plan's historical error for these VENs, per lead time; it changes by the hour. */
 export function usePlanAccuracy(vens: string[]) {
   const { api } = useBffContext();
@@ -388,67 +335,4 @@ export function usePlanAccuracy(vens: string[]) {
   });
 }
 
-/** The advisor run as it stands; read often while a round waits for the fleet. */
-export function useSteeringRun() {
-  const { api } = useBffContext();
-  return useQuery({
-    queryKey: ["steering", "run"],
-    queryFn: () => api.steeringRun(),
-    refetchInterval: 5_000,
-    retry: false,
-  });
-}
-
-/** The kept advisor runs, newest first (the run log). */
-export function useSteeringRuns(limit = 20) {
-  const { api } = useBffContext();
-  return useQuery({
-    queryKey: ["steering", "runs", limit],
-    queryFn: () => api.steeringRuns(limit),
-    refetchInterval: 15_000,
-    retry: false,
-  });
-}
-
-/** One advisor action: `/current/accept`, `/current/auto` ({rounds}), `/current/stop`, `/current/undo`. */
-export function useSteeringRunAction() {
-  const { api } = useBffContext();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ path, body }: { path: string; body?: unknown }) => api.steeringRunAction(path, body),
-    onSettled: () => {
-      qc.invalidateQueries({ queryKey: ["steering"] });
-      qc.invalidateQueries({ queryKey: ["events"] });
-    },
-  });
-}
-
-/** Publish the advisor's starting event, then start the run on it. */
-export function useStartSteeringRun() {
-  const { api } = useBffContext();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({
-      event,
-      limitEvents,
-      start,
-    }: {
-      event: EventInput;
-      /** One import-limit event per steered VEN, when the strategy has limits. */
-      limitEvents: { ven: string; event: EventInput }[];
-      start: Omit<AdvisorStart, "eventId" | "limitEvents">;
-    }) => {
-      const created = await api.createEvent(event);
-      const limits = [];
-      for (const l of limitEvents) {
-        limits.push({ ven: l.ven, eventId: (await api.createEvent(l.event)).id });
-      }
-      return api.startSteeringRun({ ...start, eventId: created.id, limitEvents: limits });
-    },
-    onSettled: () => {
-      qc.invalidateQueries({ queryKey: ["steering"] });
-      qc.invalidateQueries({ queryKey: ["events"] });
-    },
-  });
-}
 

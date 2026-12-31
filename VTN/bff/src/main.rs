@@ -17,19 +17,9 @@ mod replan_progress;
 mod routes;
 mod signal_effect;
 mod signal_workbench;
-mod steering_advice;
-mod steering_event;
 mod steering_flexibility;
-mod steering_gap;
-mod steering_limits;
-mod steering_run;
-mod steering_run_limits;
-mod steering_run_log;
-mod steering_run_store;
-mod steering_shape;
 #[cfg(test)]
 mod steering_sql_tests;
-mod steering_target;
 #[cfg(test)]
 mod test_support;
 mod ven_targets;
@@ -77,8 +67,6 @@ pub struct AppCtx {
     pub fleet_commands: Option<Arc<dyn fleet_command::CommandPublisher>>,
     /// The topic root the fleet lives under (`FLEET_MQTT_ROOT`).
     pub fleet_root: String,
-    /// The steering advisor's one running task (openspec `fleet-steering-page`).
-    pub steering: Arc<steering_run_store::SteeringRuntime>,
 }
 
 async fn metrics_middleware(State(_ctx): State<AppCtx>, req: Request, next: Next) -> Response {
@@ -174,7 +162,6 @@ async fn main() -> anyhow::Result<()> {
         fleet_writer: telemetry_writer.clone(),
         fleet_commands,
         fleet_root,
-        steering: Arc::new(Default::default()),
     };
 
     // Phase 1 (A-2): VTN recorder, gated on DATABASE_URL being set. Spawning
@@ -283,49 +270,8 @@ fn api_routes() -> Router<AppCtx> {
             "/api/fleet/vens/:ven/plan",
             get(routes::fleet::get_ven_plan),
         )
-        // The steering page (openspec `fleet-steering-page`): the target curve and its gap.
-        .route(
-            "/api/steering/target",
-            get(routes::steering::get_target).put(routes::steering::put_target),
-        )
-        .route(
-            "/api/steering/target/from-plan",
-            post(routes::steering::target_from_plan),
-        )
-        .route("/api/steering/gap", get(routes::steering::get_gap))
-        .route(
-            "/api/steering/flexibility",
-            get(routes::steering::get_flexibility),
-        )
+        // The steering page: what one published signal did to the plans.
         .route("/api/steering/effect", get(routes::steering::get_effect))
-        .route(
-            "/api/steering/runs",
-            post(routes::steering_runs::post_run).get(routes::steering_runs::get_runs),
-        )
-        .route(
-            "/api/steering/runs/:id/csv",
-            get(routes::steering_runs::get_run_csv),
-        )
-        .route(
-            "/api/steering/runs/current",
-            get(routes::steering_runs::get_current),
-        )
-        .route(
-            "/api/steering/runs/current/accept",
-            post(routes::steering_runs::post_accept),
-        )
-        .route(
-            "/api/steering/runs/current/auto",
-            post(routes::steering_runs::post_auto),
-        )
-        .route(
-            "/api/steering/runs/current/stop",
-            post(routes::steering_runs::post_stop),
-        )
-        .route(
-            "/api/steering/runs/current/undo",
-            post(routes::steering_runs::post_undo),
-        )
         .route(
             "/api/fleet/plan-accuracy",
             get(routes::steering::get_plan_accuracy),

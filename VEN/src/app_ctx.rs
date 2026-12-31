@@ -40,8 +40,6 @@ pub type Settings = Option<Arc<dyn controller::SettingsPort>>;
 /// Fleet telemetry publisher, so `/health` can say whether the live feed reaches the broker.
 /// `NoTelemetry` when this VEN does not publish.
 pub type Telemetry = Arc<dyn controller::telemetry_port::TelemetryPort>;
-/// The one forecast pin (`entities::forecast_pin`), shared by `AppState` and the `PinnedWeather` port.
-pub type SharedForecastPin = Arc<RwLock<Option<crate::entities::forecast_pin::ForecastPin>>>;
 /// Weather forecast plugin port (docs/architecture/weather_forecast.md). Always present —
 /// `NoopWeatherPort` when no MQTT broker is configured.
 pub type Weather = Arc<dyn controller::WeatherForecastPort>;
