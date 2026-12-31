@@ -30,7 +30,7 @@ import {
   useSteeringReplaced,
 } from "../api/hooks";
 import type { FleetSignals, SteeringPublished } from "../api/types";
-import { DraftEditLayer } from "./DraftEditLayer";
+import { DraftEditLayer, type DraftDrag } from "./DraftEditLayer";
 import { fleetChartWindow, type ChartWindow } from "./fleetChartWindow";
 import { FleetSignalChart } from "./FleetSignalChart";
 import { PatternRows } from "./PatternRows";
@@ -172,6 +172,8 @@ export function SignalEditor({
   const preview = useSignalPreview(previewEvent, new Date(tMin).toISOString(), new Date(tMax).toISOString());
   const draftBands = useMemo(() => (preview.data?.bands ?? []).filter((b) => b.value !== null), [preview.data]);
 
+  // Held here, not in the layer: the chart rebuilds the layer when a band is added in front of it.
+  const [drag, setDrag] = useState<DraftDrag | null>(null);
   const block = publishBlock(issues);
   const edit = (next: SignalDraft) => onDraft(next);
 
@@ -262,6 +264,8 @@ export function SignalEditor({
                 registry={registry}
                 bands={draftBands}
                 onChange={edit}
+                drag={drag}
+                onDrag={setDrag}
                 onRowTouched={(row: number, mode: SelectMode) => {
                   onSelect(slicesOfRows(shown, [row]), mode);
                   setReveal(row);

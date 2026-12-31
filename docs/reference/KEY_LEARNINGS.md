@@ -4063,3 +4063,10 @@ neighbours and the next round chased it: two live runs made every plan worse. St
 optimisers needs an optimiser that sees the whole horizon (or a person reading the before and after),
 not an hour-by-hour controller.
 
+## A recharts `<Customized>` layer is rebuilt when anything is added in front of it
+
+recharts 2 renders a `<Customized>` child with the key `recharts-customized-<index>`, its position among
+the chart's flattened children, and overrides any key the caller gives it. A series, a reference band
+or a selection shading added before it changes the index, so React mounts a new layer and its state
+is gone. Keep interaction state (a drag) in the component that owns the chart, and follow the pointer
+on the window rather than on an element the rebuild replaces.

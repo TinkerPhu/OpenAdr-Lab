@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { describe, it, expect, vi } from "vitest";
-import { DraftEditLayer } from "../components/DraftEditLayer";
+import { DraftEditLayer, type DraftDrag } from "../components/DraftEditLayer";
 import type { SignalDraft } from "../utils/signalDraft";
 import { dayPattern } from "../utils/dayPattern";
 import { buildSignalRegistry } from "../utils/signalRegistry";
@@ -113,6 +114,38 @@ describe("DraftEditLayer", () => {
     expect(screen.getByTestId("drag-readout")).toHaveTextContent("0.42");
     expect(screen.getByTestId("drag-readout")).toHaveTextContent("EUR/kWh");
     fireEvent.pointerUp(screen.getByTestId("handle-value-5"), { pointerId: 1 });
+    expect(screen.queryByTestId("drag-readout")).toBeNull();
+  });
+
+  it("DraftEditLayer_keeps_a_drag_going_when_the_chart_rebuilds_the_layer", () => {
+    // recharts names a <Customized> layer by its position among the chart's children, so a
+    // selection band or a series added in front of it rebuilds the layer in the middle of a drag.
+    const onChange = vi.fn();
+    function Chart({ build }: { build: number }) {
+      const [drag, setDrag] = useState<DraftDrag | null>(null);
+      return (
+        <svg>
+          <DraftEditLayer
+            key={build}
+            {...chartProps}
+            axisId="tariff"
+            draft={day()}
+            registry={REGISTRY}
+            bands={bands()}
+            onChange={onChange}
+            drag={drag}
+            onDrag={setDrag}
+          />
+        </svg>
+      );
+    }
+    const { rerender } = render(<Chart build={1} />);
+    fireEvent.pointerDown(screen.getByTestId("handle-value-5"), { pointerId: 1, clientX: 0, clientY: 0 });
+    rerender(<Chart build={2} />);
+    fireEvent.pointerMove(window, { pointerId: 1, clientY: 300 - 0.42 * 500 });
+    expect(screen.getByTestId("drag-readout")).toHaveTextContent("0.42");
+    expect(lastCall(onChange).intervals[5].values.PRICE).toBeCloseTo(0.42, 9);
+    fireEvent.pointerUp(window, { pointerId: 1 });
     expect(screen.queryByTestId("drag-readout")).toBeNull();
   });
 

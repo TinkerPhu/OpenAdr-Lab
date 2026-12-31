@@ -18217,7 +18217,11 @@ hour empty, so it now takes that hour from the same time a day later (`inForcePa
 the program id it was built with, which is empty when the programs have not loaded yet. The VTN rejects an
 empty identifier, so the preview answered 400 and drew nothing. The event now takes the page's program
 when it is built. The browser step now scrolls the chart into view: below the new cards, the handle sat
-outside the viewport, where `elementFromPoint` finds nothing.
+outside the viewport, where `elementFromPoint` finds nothing. Then the drag itself ended at its first move:
+pressing a handle selects its hour, the selection band is drawn in front of the edit layer, and recharts
+names a `<Customized>` layer by its position (`recharts-customized-<index>`, any key we give it is
+overridden), so the layer was rebuilt and its drag state lost. The editor now holds the drag
+(`DraftDrag`), and the layer follows the pointer on the window instead of on the pressed line.
 
 **Tests:** `dayPattern.test.ts`, `PatternRows.test.tsx`, `SignalEditor.test.tsx`,
 `PublishedTiles.test.tsx`, `planSignals.test.ts`, `PlanComparison.test.tsx`, `Steering.test.tsx`;

@@ -1,4 +1,4 @@
-import { useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { SignalBand } from "../api/types";
 import { patternIndexOfBand, snapValue } from "../utils/chartEdit";
 import { setValue, type EditableSeries } from "../utils/signalDraft";
@@ -27,6 +27,23 @@ export interface DraftEditLayerProps<S extends EditableSeries = EditableSeries>
   onChange: (draft: S) => void;
   /** The pattern row a handle was pressed on, so the page selects it and brings its cell into view. */
   onRowTouched?: (row: number, mode: "replace" | "add" | "toggle") => void;
+  /** The drag in progress, held by the caller. recharts names a `<Customized>` layer by its
+   *  position among the chart's children (it overrides any key), so a series or a selection band
+   *  added in front of it rebuilds the layer; state kept inside would end the drag. Without
+   *  `onDrag` the layer keeps it itself. */
+  drag?: DraftDrag | null;
+  onDrag?: (drag: DraftDrag | null) => void;
+}
+
+/** A handle being dragged: which row and signal it edits, and the readout to draw. */
+export interface DraftDrag {
+  /** The pressed band (`payloadType@from`), so the same handle is highlighted after a rebuild. */
+  id: string;
+  row: number;
+  payloadType: string;
+  label: string;
+  x: number;
+  y: number;
 }
 
 /** A pointer position in the chart's own svg coordinates, which is what its scales speak. */
@@ -57,23 +74,46 @@ const decimalsOf = (step: number) => (String(step).split(".")[1] ?? "").length;
  */
 export function DraftEditLayer<S extends EditableSeries>(props: DraftEditLayerProps<S>) {
   const { xAxisMap, yAxisMap, offset, axisId, draft, registry, bands, onChange, onRowTouched } = props;
-  const [active, setActive] = useState<{ id: string; label: string; x: number; y: number } | null>(
-    null,
-  );
+  const [own, setOwn] = useState<DraftDrag | null>(null);
+  const active = props.onDrag ? (props.drag ?? null) : own;
+  const setActive = props.onDrag ?? setOwn;
+  const layer = useRef<SVGGElement>(null);
 
   const xScale = xAxisMap && Object.values(xAxisMap)[0]?.scale;
   const yScale = yAxisMap?.[axisId]?.scale;
+
+  // The pointer is followed on the window, not on the pressed line: a rebuilt layer has a new
+  // line, which never saw the press, and the pointer leaves the line as soon as it moves.
+  useEffect(() => {
+    if (!active || !yScale) return;
+    const entry = registry[active.payloadType];
+    const move = (e: PointerEvent) => {
+      if (!layer.current || !entry) return;
+      const p = svgPoint(layer.current, e.clientX, e.clientY);
+      const next = snapValue(yScale.invert(p.y), entry);
+      setActive({ ...active, label: `${next.toFixed(decimalsOf(entry.step))} ${entry.unitLabel}`, x: p.x, y: p.y });
+      onChange(setValue(draft, active.row, active.payloadType, next));
+    };
+    const end = () => setActive(null);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+    };
+  }, [active, yScale, registry, draft, onChange, setActive]);
+
   if (!xScale || !yScale || !offset || draft.intervals.length === 0) return null;
 
-  const begin = (id: string, row: number) => (e: ReactPointerEvent<SVGElement>) => {
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-    setActive({ id, label: "", x: 0, y: 0 });
+  const begin = (id: string, row: number, payloadType: string) => (e: ReactPointerEvent<SVGElement>) => {
+    setActive({ id, row, payloadType, label: "", x: 0, y: 0 });
     onRowTouched?.(row, e.ctrlKey || e.metaKey ? "toggle" : e.shiftKey ? "add" : "replace");
   };
-  const end = () => setActive(null);
 
   return (
-    <g data-testid="draft-edit-layer">
+    <g data-testid="draft-edit-layer" ref={layer}>
       {bands.map((band, i) => {
         const entry = registry[band.payloadType];
         const fromMs = Date.parse(band.from);
@@ -84,7 +124,7 @@ export function DraftEditLayer<S extends EditableSeries>(props: DraftEditLayerPr
         const x1 = xScale(fromMs);
         const x2 = xScale(Date.parse(band.to));
         const y = yScale(band.value);
-        const id = `value-${i}`;
+        const id = `${band.payloadType}@${band.from}`;
 
         return (
           <g key={i}>
@@ -97,21 +137,7 @@ export function DraftEditLayer<S extends EditableSeries>(props: DraftEditLayerPr
               stroke={active?.id === id ? "#1976d2" : "transparent"}
               strokeWidth={active?.id === id ? 3 : 14}
               style={{ cursor: "ns-resize", touchAction: "none" }}
-              onPointerDown={begin(id, row)}
-              onPointerMove={(e) => {
-                if (active?.id !== id) return;
-                const p = svgPoint(e.currentTarget, e.clientX, e.clientY);
-                const next = snapValue(yScale.invert(p.y), entry);
-                setActive({
-                  id,
-                  label: `${next.toFixed(decimalsOf(entry.step))} ${entry.unitLabel}`,
-                  x: p.x,
-                  y: p.y,
-                });
-                onChange(setValue(draft, row, band.payloadType, next));
-              }}
-              onPointerUp={end}
-              onPointerCancel={end}
+              onPointerDown={begin(id, row, band.payloadType)}
             />
           </g>
         );
