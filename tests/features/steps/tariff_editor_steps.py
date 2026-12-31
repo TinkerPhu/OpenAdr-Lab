@@ -170,7 +170,8 @@ def step_open_editor(context, ven):
 def step_drag_handle(context):
     page = context.ui.page
     context.cells_before = _price_cells(page)
-    handle = page.locator('[data-testid^="handle-value-"]').first
+    # The editor holds PRICE and EXPORT_PRICE; this scenario edits and checks the PRICE row.
+    handle = page.locator('[data-testid^="handle-value-"][data-payload-type="PRICE"]').first
     # The editor card sits below the VENs and published cards: bring the chart into the
     # viewport, or elementFromPoint (and the mouse) cannot reach the handle.
     page.locator(f'{tid(f"{PREFIX}-editor")} .recharts-cartesian-grid').first.scroll_into_view_if_needed()

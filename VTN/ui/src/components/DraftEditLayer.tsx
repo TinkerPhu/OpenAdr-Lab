@@ -130,6 +130,7 @@ export function DraftEditLayer<S extends EditableSeries>(props: DraftEditLayerPr
           <g key={i}>
             <line
               data-testid={`handle-value-${i}`}
+              data-payload-type={band.payloadType}
               x1={x1}
               x2={x2}
               y1={y}

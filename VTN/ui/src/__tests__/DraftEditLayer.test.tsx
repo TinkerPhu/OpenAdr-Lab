@@ -169,6 +169,14 @@ describe("DraftEditLayer", () => {
     expect(screen.queryByTestId(/^handle-edge-/)).toBeNull();
   });
 
+  it("DraftEditLayer_names_the_signal_of_each_handle", () => {
+    const b = bands();
+    b[1] = { ...b[1], payloadType: "EXPORT_PRICE", value: 0.1 };
+    show({ draft: { ...day(), types: ["PRICE", "EXPORT_PRICE"] }, bands: b });
+    expect(screen.getByTestId("handle-value-0")).toHaveAttribute("data-payload-type", "PRICE");
+    expect(screen.getByTestId("handle-value-1")).toHaveAttribute("data-payload-type", "EXPORT_PRICE");
+  });
+
   it("has no handle for a band whose value was not readable", () => {
     const b = bands();
     b[2] = { ...b[2], value: null };
