@@ -15,9 +15,10 @@ const REGISTRY = buildSignalRegistry([
   { payloadType: "EXPORT_PRICE", units: "KWH", currency: "EUR" },
 ]);
 const sent: SteeringPublish[] = [];
+let programs: { id: string }[] = [{ id: "prog-1" }];
 vi.mock("../api/hooks", () => ({
   useSignalRegistry: () => ({ data: REGISTRY }),
-  usePrograms: () => ({ data: [{ id: "prog-1" }] }),
+  usePrograms: () => ({ data: programs }),
   useEvents: () => ({ data: [] }),
   useSignalPreview: () => ({ data: { bands: [], repeatsUntil: "2027-03-10T12:00:00Z" } }),
   useSteeringReplaced: () => ({ data: [{ eventID: "ev-old", eventName: "old tariff", vens: ["ven-1", "ven-2"] }] }),
@@ -100,6 +101,18 @@ describe("SignalEditor", () => {
     // From the interval holding now, repeating without an end.
     const event = sent[0].event as { intervalPeriod: { start: string }; duration?: string };
     expect(event.intervalPeriod.start).toBe("2026-12-31T12:00:00.000Z");
+  });
+
+  it("SignalEditor_publishes_to_the_program_that_loaded_after_the_draft_was_built", () => {
+    sent.length = 0;
+    programs = [];
+    const fleet = signals([["ven-1", 0.3, "a"]]);
+    const { rerender } = render(<Page fleet={fleet} />);
+    programs = [{ id: "prog-1" }];
+    rerender(<Page fleet={fleet} />);
+    fireEvent.click(screen.getByTestId("t-publish-btn"));
+    fireEvent.click(within(screen.getByRole("dialog")).getByTestId("t-publish-confirm"));
+    expect((sent[0].event as { programID: string }).programID).toBe("prog-1");
   });
 
   it("SignalEditor_disables_Publish_and_says_why_when_a_cell_is_empty", () => {

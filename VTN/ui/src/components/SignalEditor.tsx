@@ -154,9 +154,14 @@ export function SignalEditor({
   }, [draft, registry, types, signals, planned, groups, kind, nowMs, programID, onDraft]);
 
   const issues = useMemo(() => (shown && registry ? validateDraft(shown, registry) : []), [shown, registry]);
+  // The program is the page's, read when the event is built: a draft built before the programs
+  // loaded, or saved under an older program, must not carry its stale id onto the wire.
   const target = useMemo(
-    () => (shown ? { ...shown, targets: audience.targets, eventName: shown.eventName || `${kind.id} ${localStamp(nowMs)}` } : null),
-    [shown, audience.targets, kind.id, nowMs],
+    () =>
+      shown
+        ? { ...shown, programID: programID || shown.programID, targets: audience.targets, eventName: shown.eventName || `${kind.id} ${localStamp(nowMs)}` }
+        : null,
+    [shown, programID, audience.targets, kind.id, nowMs],
   );
   const competing = useMemo(() => (shown ? replacedPriorities(events.data ?? [], shown.types) : []), [events.data, shown]);
   const wanted = useMemo(

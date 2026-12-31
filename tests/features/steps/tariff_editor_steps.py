@@ -171,6 +171,9 @@ def step_drag_handle(context):
     page = context.ui.page
     context.cells_before = _price_cells(page)
     handle = page.locator('[data-testid^="handle-value-"]').first
+    # The editor card sits below the VENs and published cards: bring the chart into the
+    # viewport, or elementFromPoint (and the mouse) cannot reach the handle.
+    page.locator(f'{tid(f"{PREFIX}-editor")} .recharts-cartesian-grid').first.scroll_into_view_if_needed()
     box = handle.bounding_box()
     x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
     top = page.locator(f'{tid(f"{PREFIX}-editor")} .recharts-cartesian-grid').first.bounding_box()["y"] + 1

@@ -18212,6 +18212,13 @@ and the preview's `pattern` mode. The browser BDD scenario now drives the Steeri
 the whole fleet a second time (caught by `planSignals.test.ts`); the date receivers stop repeating
 is 2000 intervals from the first (20 d 20 h at 15 min), not 21 days.
 
+The first CI runs found three more. A pattern loaded before the tariff in force starts left the current
+hour empty, so it now takes that hour from the same time a day later (`inForcePatternValue`). The draft kept
+the program id it was built with, which is empty when the programs have not loaded yet. The VTN rejects an
+empty identifier, so the preview answered 400 and drew nothing. The event now takes the page's program
+when it is built. The browser step now scrolls the chart into view: below the new cards, the handle sat
+outside the viewport, where `elementFromPoint` finds nothing.
+
 **Tests:** `dayPattern.test.ts`, `PatternRows.test.tsx`, `SignalEditor.test.tsx`,
 `PublishedTiles.test.tsx`, `planSignals.test.ts`, `PlanComparison.test.tsx`, `Steering.test.tsx`;
 `steering_publish.rs`, `routes/steering_publish.rs`, `replan_progress.rs`, `planned_signals.rs`,
