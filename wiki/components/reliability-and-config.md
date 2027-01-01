@@ -2,8 +2,8 @@
 title: VEN Reliability & Config Hygiene
 type: component
 created: 2026-07-04
-updated: 2026-10-22
-synced_commit: f0ad9d2
+updated: 2027-01-01
+synced_commit: ee75a03d
 sources: [VEN/src/tasks/mod.rs, VEN/src/tasks/backoff.rs, VEN/src/tasks/poll_config.rs, VEN/src/boot/background.rs, VEN/src/boot/mod.rs, VEN/src/state/task_status.rs, VEN/src/routes/system.rs, VEN/src/routes/error.rs, VEN/src/entities/error.rs, VEN/src/profile/, VEN/src/tasks/obligation.rs, VEN/src/vtn.rs, VEN/src/controller/milp_planner/mod.rs, VEN/src/config.rs, lab-core/src/vtn_auth.rs, docs/guidelines/ERROR_HANDLING.md, docs/architecture/ven_milp_planner.md]
 tags: [reliability, config, error-handling, ven]
 ---
@@ -72,7 +72,11 @@ where this sits relative to `VtnPort`).
 `boot/mod.rs` loads the profile (`PROFILE_PATH`; absent means `Profile::default()` with a warning), then
 `Profile::validate()` (`profile/validate.rs`) runs before any task spawns. It checks the planner (step, horizon,
 zones, replan interval, phase-2 timeout, MIP gap), polling cadences, comms-loss and heuristics settings, and each asset's
-parameters. All violations are collected and printed together as `profile error: …` lines, and the process exits
+parameters, one function per profile section (R-118). Each asset kind's profile entry is declared once (R-159), and
+the planner settings once, in `PlannerParams` (R-156), so a default cannot differ between two copies; the PV array's
+`weather:` block and its reader live in `lab-forecast/src/pv_profile.rs`, shared with the forecaster
+([[weather-forecast]]); that block refuses unknown fields, so a retired PV constant fails loading with its name, and
+`validate_retired_sections` names a retired profile section. All violations are collected and printed together as `profile error: …` lines, and the process exits
 non-zero before touching the [[simulator]] or planner state.
 
 ## Config knobs, not magic numbers

@@ -2,8 +2,8 @@
 title: OpenADR 3 Security Model
 type: concept
 created: 2026-07-04
-updated: 2026-10-31
-synced_commit: 102f7fa
+updated: 2027-01-01
+synced_commit: ee75a03d
 sources: [docs/openadr_3_1_specs/]
 tags: [security, oauth2, tls, openadr, spec]
 ---

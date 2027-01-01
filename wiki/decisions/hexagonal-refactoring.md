@@ -2,8 +2,8 @@
 title: "Decision: Hexagonal Refactoring of the VEN Backend"
 type: decision
 created: 2026-07-04
-updated: 2026-10-31
-synced_commit: 102f7fa
+updated: 2027-01-01
+synced_commit: ee75a03d
 sources: [.claude/CLAUDE.md, ci/audits/audit_ven_architecture.py, docs/architecture/module_dependency_graph.md]
 tags: [decision, architecture, refactoring]
 ---

@@ -2,8 +2,8 @@
 title: Notification Feed
 type: component
 created: 2026-07-12
-updated: 2026-10-31
-synced_commit: 102f7fa
+updated: 2027-01-01
+synced_commit: ee75a03d
 sources: [VEN/src/services/notify.rs, VEN/src/entities/notification.rs, VEN/src/routes/notifications.rs, VEN/src/history_store/notifications.rs, VEN/ui/src/components/NotificationsBell.tsx, VEN/src/tasks/poll_signals.rs, VEN/src/tasks/poll_events/, VEN/ui/src/pages/Notifications.tsx]
 tags: [notifications, ux, phase4]
 ---

@@ -2,8 +2,8 @@
 title: VEN Code vs Documentation Audit
 type: query
 created: 2026-07-05
-updated: 2026-10-31
-synced_commit: 102f7fa
+updated: 2027-01-01
+synced_commit: ee75a03d
 sources: [ci/audits/audit_ven_architecture.py, ci/audits/audit_file_sizes.py, docs/reference/TECHNICAL_DEBTS.md, VEN/src/controller/milp_planner/session_flexibility.rs]
 tags: [audit, drift, refactoring, ven]
 ---

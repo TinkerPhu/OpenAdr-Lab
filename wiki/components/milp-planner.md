@@ -2,8 +2,8 @@
 title: MILP Planner
 type: component
 created: 2026-07-04
-updated: 2026-10-21
-synced_commit: e54936c
+updated: 2027-01-01
+synced_commit: ee75a03d
 sources: [docs/architecture/ven_milp_planner.md, docs/architecture/VEN_ARCHITECTURE.md, VEN/src/controller/milp_planner/, VEN/src/controller/milp_interactions.rs, VEN/src/controller/solver_port.rs, VEN/src/controller/asset_milp_port.rs, VEN/src/tasks/planning/, VEN/src/services/planning/, VEN/src/simulator/plan_context.rs, VEN/src/entities/time_grid.rs, VEN/src/entities/plan_cost.rs, VEN/src/entities/comfort_spend.rs, VEN/src/controller/milp_planner/solver_duals.rs, VEN/src/entities/asset.rs, VEN/src/entities/planner_params.rs, VEN/src/profile/validate.rs, VEN/src/assets/ev_milp.rs, VEN/src/assets/heater_milp.rs]
 tags: [planner, milp, highs, optimization]
 ---
@@ -93,7 +93,10 @@ that `RateChange` is held for a jittered interval (`planner.rate_change_trigger_
   subscription+reservation allowances all converge on the per-slot contractual
   import cap (`p_imp_max_cont_kw`, `input_stages.rs::capacity_limits`) — alert → 0 (overrides all),
   SIMPLE L1 → `simple_level1_import_cap_pct` × contract, L2 → baseline forecast,
-  L3 → 0, reservation allowance → min with the limit. The cap is a *soft*
+  L3 → 0, reservation allowance → min with the limit. A capacity *event* replaces the physical
+  cap rather than adding to it (`entities/capacity.rs::tightest_capacity_limit`, the tightest
+  overlapping limit), and every plan slot carries the cap it held to (`import_cap_kw`,
+  `export_cap_kw`), which the VTN's Steering page draws behind the plan ([[fleet-monitoring]]). The cap is a *soft*
   constraint (slack + violation penalty, warned in the plan), so no signal
   combination can make the solve infeasible and user deadlines yield
   automatically. See [[openadr-interface]] for the parsing side.
@@ -257,7 +260,10 @@ that `RateChange` is held for a jittered interval (`planner.rate_change_trigger_
 | Request-mode EV semantics (WP4.1) | `VEN/src/assets/ev_milp.rs` (via `AssetMilpContext`) |
 | Cross-asset interactions | `VEN/src/controller/milp_interactions.rs` |
 | Marginal-cost dual extraction (§9) | `solver_duals.rs` |
-| Plan translation + fallback plan | `results.rs` |
+| Plan translation + fallback plan | `results.rs` (`translate_to_plan` assembles named parts: slots, warnings, horizon; `allocation`, the one pricing rule; R-118) |
+| What a solution costs (bill, CO₂, energy moved, weighted terms) | `plan_economics.rs`, one formula per term |
+| Each asset's forecast and used power read back | `forecast_readback.rs::forecast_by_asset` |
+| Planner settings | `entities/planner_params.rs`: `PlannerParams` reads the profile's `planner:` block itself (R-156, one declaration instead of two), `profile/planner.rs::PlannerConfig` adds only `plan_zones` |
 | Per-session flexibility envelopes | `session_flexibility.rs` |
 | Planning loop | `VEN/src/tasks/planning/mod.rs` (entry) + `cycle.rs` (terminal rewards, cycle inputs) |
 | Acceptance gate + heater anchor | `VEN/src/services/planning/` (`service.rs`) |

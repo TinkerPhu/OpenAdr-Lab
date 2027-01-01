@@ -2,8 +2,8 @@
 title: Opportunistic Objective (dispatch without a plan)
 type: component
 created: 2026-10-21
-updated: 2026-10-31
-synced_commit: 102f7fa
+updated: 2027-01-01
+synced_commit: ee75a03d
 sources: [docs/architecture/VEN_ARCHITECTURE.md, VEN/src/controller/arbiter/, VEN/src/simulator/, tests/features/ven_opportunistic_objective.feature]
 tags: [objective, arbiter, baseline, fleet]
 ---
@@ -33,7 +33,9 @@ limits are respected identically ([[deviation-arbiter]]).
 asset reads its part back itself (`AssetMilpContext::solution_from_trace`). The plan has status
 `SIMULATED`, is always adopted, and carries marginal values per slot, so the UI and the fleet plan feed
 ([[fleet-monitoring]]) treat it like any plan. Coarse slots smooth what live dispatch does second by
-second; an export limit is not applied in the forecast (PV is not curtailed in it).
+second. The forecast curtails PV under an export limit as live dispatch does (R-148), fades a released
+irradiance offset with the same default smoothing constant as the live tick (R-158), and counts a live PV
+offset once ([[simulator]]).
 
 ## Requests
 

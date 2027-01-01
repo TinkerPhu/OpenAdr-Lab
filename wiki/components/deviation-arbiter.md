@@ -2,8 +2,8 @@
 title: Deviation Arbiter
 type: component
 created: 2026-07-28
-updated: 2026-10-21
-synced_commit: f0ad9d2
+updated: 2027-01-01
+synced_commit: ee75a03d
 sources: [VEN/src/controller/arbiter.rs, VEN/src/controller/arbiter/, VEN/src/entities/arbiter_residual.rs, VEN/src/tasks/sim_tick/arbiter_glue.rs, VEN/src/tasks/sim_tick/setpoints.rs, VEN/src/tasks/sim_tick/tick.rs, VEN/src/state/arbiter.rs, VEN/src/routes/hems/arbiter.rs, VEN/ui/src/components/devices/ArbiterSettingsCard.tsx, docs/architecture/VEN_ARCHITECTURE.md, docs/architecture/ven_milp_planner.md, docs/use-cases/HEMS-USE-CASE-OBSERVATION-MANUAL.md, docs/reference/KEY_LEARNINGS.md, docs/history/project_journal.md]
 tags: [arbiter, deviation, real-time, marginal-cost, ven]
 ---
@@ -154,4 +154,6 @@ state changes (`controller/arbiter/decision.rs`). Observation walkthrough:
 The arbiter and [[dispatcher]]'s `apply_surplus_ev_overlay` overlap in intent (both react to live PV
 surplus for EV charging) but are not both active: with `deviation_arbiter_enabled` the arbiter's EV
 lever is the one live reactive layer for a tick; the dispatcher's overlay runs only when the deviation
-pass is off (`setpoints.rs`), and the limit pass and `dispatch_stages` apply either way.
+pass is off (`setpoints.rs`), and the limit pass and `dispatch_stages` apply either way. Since R-146 the
+overlay takes each EV's share of the surplus through `opportunistic::allocate`, the same answer the
+[[opportunistic-objective]] pass gives, pinned by an equivalence test (f2927376, e183c880).

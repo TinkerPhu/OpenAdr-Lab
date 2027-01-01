@@ -2,8 +2,8 @@
 title: Sign Convention and Units
 type: concept
 created: 2026-07-04
-updated: 2026-10-31
-synced_commit: 102f7fa
+updated: 2027-01-01
+synced_commit: ee75a03d
 sources: [docs/REQUIREMENTS.md]
 tags: [domain, units, convention]
 ---

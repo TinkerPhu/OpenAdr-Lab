@@ -2,8 +2,8 @@
 title: VEN UI
 type: component
 created: 2026-07-04
-updated: 2026-10-21
-synced_commit: e54936c
+updated: 2027-01-01
+synced_commit: ee75a03d
 sources: [VEN/ui/src, lab-ui/src, docs/history/project_journal.md, docs/architecture/chart_diagrams.md, VEN/src/routes/timeline.rs, VEN/src/controller/timeline.rs, VEN/ui/src/pages/History.tsx, VEN/ui/src/pages/Planner.tsx, VEN/ui/src/components/sessions/SessionProgressBoard.tsx, VEN/ui/src/pages/Weather.tsx, VEN/ui/src/components/devices/ArbiterSettingsCard.tsx]
 tags: [ui, react, timeline]
 ---
@@ -34,8 +34,11 @@ React + TypeScript SPA (Vite build, nginx-served, port 8214) — the per-site da
   import/export commitment curves at a future time; **Plan History** shows persisted solve quality
   ([[history-store]]).
 - **Weather page** (`pages/Weather.tsx`): raw MQTT feed (`WeatherRawPanel`) and the
-  derived PV forecast (`WeatherDerivedPanel`) from [[weather-forecast]]'s `GET /weather`
-  — the UI face of that plugin, per the `ui-transparency` rule.
+  derived PV forecast (`WeatherDerivedPanel`) from [[weather-forecast]]'s `GET /weather`, each
+  array's model card (its fit name, each constant marked when it is a default, the location guard)
+  and which source every forecast is planned on (`ForecastSourcePanel`: the lab-forecaster's series or
+  the VEN's own computation, with age and refusal reason) — the UI face of that feed, per the
+  `ui-transparency` rule.
 - **Measurements page** (Diagnostics nav group, `pages/Measurement.tsx`): both real-
   measurement signals' (PV, baseline load) raw reading, freshness, and source-alive state
   from [[real-measurement-mqtt]]'s `GET /measurement` — same `ui-transparency` rationale.
@@ -100,12 +103,17 @@ Every chart in the app — Controller cells, History, the Devices comfort-curve 
 Diagnostics — is built from one primitive kit shared by **both** UIs (`lab-ui/`, imported as `@lab/ui`,
 an npm workspace) plus three named compositions: `TimeSeriesChart` (in `lab-ui`) and the VEN-specific
 `StackedTimeSeriesChart` and `CurveChart` under `VEN/ui/src/components/charts/`. The VTN UI's
-Fleet and Tariff charts use the same kit. Full architecture (why one kit, the cursor-correctness invariant that motivated
+Fleet and Steering charts use the same kit. Full architecture (why one kit, the cursor-correctness invariant that motivated
 it, per-composition behavior): `docs/architecture/chart_diagrams.md`. Two facts worth pulling
 up here rather than just linking. (`lab-ui/` also holds the code both UIs share that is not a
 chart: the Prometheus parser, the toolbar's `RefreshControls`, `debugLog`, the `JsonDialog`, the
 "value or dash" formatters in `unitFormat.ts`, and the TypeScript/ESLint base configs each UI
-extends; see the same document.)
+extends; see the same document.) Since R-155 (2026-12) the two UIs also share their whole frame, not
+only charts: one bootstrap (`mountApp.tsx`), one app frame with navigation and a page error boundary
+(`AppShell.tsx`, `PageErrorBoundary.tsx`: a failing page keeps the navigation, bb01b6cd), one reports
+list (`ReportsTable.tsx`), one events list, one count tile for both Dashboards (`CountCard.tsx`), one
+metric table for both Metrics pages (`MetricTable.tsx`), `PageHeading`, `SearchField`, and the local
+time formatting (`localTime.ts`) the [[fleet-monitoring]] Steering page draws its one clock with.
 
 - **Data-presence filtering is generic, not per-caller.** `TimeSeriesChart` itself hides any
   series with no non-null value anywhere in its data, for every current and future series a

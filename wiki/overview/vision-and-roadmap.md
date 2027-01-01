@@ -2,9 +2,9 @@
 title: Vision and Roadmap
 type: overview
 created: 2026-07-04
-updated: 2026-10-31
-synced_commit: 102f7fa
-sources: [docs/BACKLOG_OpenADR_Cert.md, docs/BACKLOG.md, docs/history/project_journal.md]
+updated: 2027-01-01
+synced_commit: ee75a03d
+sources: [docs/BACKLOG_OpenADR_Cert.md, docs/BACKLOG.md, docs/plans/fleet-monitor/vision.md, docs/reference/KEY_LEARNINGS.md, docs/history/project_journal.md]
 tags: [vision, roadmap, certification]
 ---
 
@@ -19,6 +19,14 @@ Where [[openadr-lab]] is headed, beyond the current branch.
   shared DR signals: herding on a common tariff, staggering the fleet with targeted group tariffs, and planning
   versus the [[opportunistic-objective]]. The open question is which dynamic tariff relaxes the fleet's summed grid
   power (`docs/plans/fleet_planning_experiment.md`); further unbuilt ideas live in `docs/BACKLOG.md`, per wiki policy.
+- **Steering a fleet of planners** — the Steering page (built 2026-12) lets the operator shape a tariff or
+  a limit and read its effect on every plan; its goals are in `docs/plans/fleet-monitor/vision.md`. An
+  automatic steering advisor (a per-hour feedback loop on the price) was built and removed again in 074:
+  two live runs made every plan worse, because each VEN plans 48 h at once and a price raised in one
+  hour moved load into its neighbours (docs/reference/KEY_LEARNINGS.md "A per-hour feedback loop cannot
+  steer a fleet of 48-hour planners"). The open next steps are what-if planning before a publish
+  (GB-80, a VEN route that plans with given signals without adopting the plan) and naming what held an
+  asset back (GB-81, the binding constraint per asset and slot), both in `docs/BACKLOG.md`.
 - **OpenADR certification readiness** — `docs/BACKLOG_OpenADR_Cert.md` audits the VEN
   against the OpenADR 3.1 certification requirements. Known blockers include: plain-HTTP
   transport (no TLS — "certification blocker", §2), no `/auth/server` token-endpoint

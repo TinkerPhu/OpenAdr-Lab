@@ -2,9 +2,9 @@
 title: Heuristics Pipeline (learned baselines)
 type: component
 created: 2026-07-16
-updated: 2026-10-22
-synced_commit: f0ad9d2
-sources: [VEN/src/services/heuristics.rs, VEN/src/profile/heuristics.rs, VEN/src/tasks/heuristics_job/mod.rs, VEN/src/tasks/daily_gate.rs, VEN/src/state/heuristics.rs, VEN/src/entities/design_vocabulary.rs, VEN/src/services/forecast.rs, VEN/src/assets/base_load.rs, VEN/src/simulator/tick_inputs.rs, VEN/src/tasks/sim_tick/context.rs, VEN/src/tasks/history_sampler/mod.rs, VEN/src/controller/report_intervals.rs, VEN/src/controller/reporter.rs, docs/architecture/forecasting_model.md, docs/architecture/real_measurement_mqtt.md, docs/history/project_journal.md]
+updated: 2027-01-01
+synced_commit: ee75a03d
+sources: [lab-forecast/src/base_load_learner.rs, VEN/src/services/heuristics.rs, VEN/src/profile/heuristics.rs, VEN/src/tasks/heuristics_job/mod.rs, VEN/src/tasks/daily_gate.rs, VEN/src/state/heuristics.rs, VEN/src/entities/design_vocabulary.rs, VEN/src/services/forecast.rs, VEN/src/assets/base_load.rs, VEN/src/simulator/tick_inputs.rs, VEN/src/tasks/sim_tick/context.rs, VEN/src/tasks/history_sampler/mod.rs, VEN/src/controller/report_intervals.rs, VEN/src/controller/reporter.rs, docs/architecture/forecasting_model.md, docs/architecture/real_measurement_mqtt.md, docs/history/project_journal.md]
 tags: [heuristics, forecasting, baseline, baseline-reports]
 ---
 
@@ -39,8 +39,9 @@ to recover.
 
 ## The learner: `services/heuristics.rs` (application ring)
 
-`learn_asset_heuristics(history, asset_id, now, cfg, previous)` is a pure aggregation over the asset's
-`tick_samples` in the rolling window:
+`learn_asset_heuristics(history, asset_id, now, cfg, previous)` feeds the asset's `tick_samples` in the
+rolling window to the one learner implementation, `lab-forecast/src/base_load_learner.rs` (moved there in
+T-OL-01 so the [[weather-forecast]] container's base-load forecast runs the same code on its own cache):
 
 - **Seven weekday buckets**, each a 24-hour curve of recency-weighted mean power (`0` = Monday … `6` = Sunday).
   Each cell is **shrunk toward the overall mean**: the cell mean gets weight `effective_days / (effective_days +
@@ -59,8 +60,9 @@ per-asset, because they tune the algorithm rather than an asset's physics. Defau
 EWMA half-life, shrinkage `k` = 2.5 days, 100 samples ([[reliability-and-config]]).
 
 The result is `AssetHeuristics` (`entities/design_vocabulary.rs`): `daytime_profile_kw: [Vec<f64>; 7]` ×
-`seasonal_factor`, sampled by `sample_kw(slot_t)`, the one formula the planner, the forecast timeline and the
-reports share, so they cannot diverge into several sampling rules.
+`seasonal_factor`, sampled by `sample_kw(slot_t)` (which calls `lab_forecast::base_load_learner::sample_profile_kw`),
+the one formula the planner, the forecast timeline and the reports share, so they cannot diverge into several
+sampling rules.
 
 ## Scheduling
 
@@ -74,9 +76,10 @@ blocking the control loop. It starts only when the history store is present. The
 ## The consumers
 
 The heuristic reaches the asset through the tick: `AssetTickFeeds` carries it per base load
-(`BaseLoad.heuristic`), and the asset itself answers "what will I draw at *t*" (`forecast_kw_at`: the heuristic
-when present, else the static configured baseline), per the asset-competence rule that interpretation has one
-authority ([[asset-layer]]).
+(`BaseLoad.heuristic`), and the asset itself answers "what will I draw at *t*" (`forecast_kw_at`: inside the
+steps of a base-load series received from the lab-forecaster, that series (`TickOverrides.base_load_received`);
+beyond it the heuristic when present; else the static configured baseline), per the asset-competence rule that
+interpretation has one authority ([[asset-layer]]).
 
 - **Planner** ([[milp-planner]]): the base load builds its own MILP context from `forecast_kw_at`, so each plan
   slot samples the learned curve instead of repeating a flat scalar across the horizon.

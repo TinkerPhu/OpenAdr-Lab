@@ -2,8 +2,8 @@
 title: HEMS Planning Concepts
 type: concept
 created: 2026-07-04
-updated: 2026-10-31
-synced_commit: 102f7fa
+updated: 2027-01-01
+synced_commit: ee75a03d
 sources: [docs/REQUIREMENTS.md, docs/architecture/VEN_ARCHITECTURE.md, VEN/src/routes/hems/, VEN/src/entities/device_session.rs, VEN/src/services/user_request.rs]
 tags: [hems, planning, sessions, domain]
 ---
@@ -74,7 +74,7 @@ a VTN-issued `CHARGE_STATE_SETPOINT` event still creates an `EvSession` directly
 (`tasks/poll_signals.rs`) with no linked `UserRequest`, so it would otherwise be invisible to
 `GET /user-requests`. `baseline_override`'s own `GET`/`POST`/`DELETE /baseline-override`
 routes are *not* part of this removal — investigation for BL-41 found `BaselineOverride` has
-no `/user-requests` equivalent at all (`CreateUserRequestBody`/`SessionType` don't model bulk
+no `/user-requests` equivalent at all (`CreateUserRequestParams` — the one body type since R-154, generated for the UI as `CreateUserRequestBody` — and `SessionType` don't model bulk
 per-slot forecast adjustment); it's a genuinely separate capability, split off as its own
 backlog item (BL-42) to give it a Devices-tab UI surface, since the backend route was already
 live and tested with none.

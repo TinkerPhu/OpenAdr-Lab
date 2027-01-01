@@ -2,8 +2,8 @@
 title: History store persistence format, time encoding, compaction, docker location
 type: query
 created: 2026-07-10
-updated: 2026-10-22
-synced_commit: f0ad9d2
+updated: 2027-01-01
+synced_commit: ee75a03d
 sources: [VEN/src/history_store/schema.rs, VEN/src/history_store/mod.rs, VEN/src/services/history_sampling.rs, VEN/src/tasks/history_sampler/mod.rs, VEN/src/boot/ports.rs, VEN/docker-compose.yml, VEN/src/profile/schema.rs, VEN/src/profile/defaults.rs]
 tags: [history, sqlite, time, retention, docker]
 ---

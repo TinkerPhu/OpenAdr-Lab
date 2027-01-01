@@ -2,8 +2,8 @@
 title: OpenADR-Spec-Implied Use Cases — Gap Analysis
 type: use-case
 created: 2026-07-04
-updated: 2026-10-22
-synced_commit: f0ad9d2
+updated: 2027-01-01
+synced_commit: ee75a03d
 sources: [docs/openadr_3_1_specs/, docs/BACKLOG_OpenADR_Cert.md, docs/architecture/VEN_ARCHITECTURE.md, docs/reference/WIRE_PROFILE.md, tests/features/, VEN/src/entities/capacity.rs, VEN/src/controller/openadr_interface.rs, VEN/src/controller/reporter.rs, lab-core/src/event_timing.rs]
 tags: [use-cases, openadr, gap-analysis, spec]
 ---
@@ -46,7 +46,7 @@ utility's business logic ([[experiment-harness]]).
 | VEN + resource registration & management | §6.7 | 🟡 | Registered by the seed script, not by the VEN; no resource objects; runtime credential/URL change needs a restart. A decision, not an obstacle (GB-51) |
 | Enrollment / connectivity check events | §6.2 | ✅ | `enrollment.feature` covers targeting; no-op events flow through the normal poll path |
 | Event priority between overlapping events | §7.1 | ✅ | Resolved **per segment** by ascending `priority`, newer `createdDateTime` breaking ties, each segment keeping the event it came from (GB-45, `lab_core::event_timing`; [[openadr-interface]]) |
-| Variable-duration intervals in one event | §7.4 | ✅ | ISO 8601 durations and `P9999Y` looping events follow one interval-timing rule for every parser (GB-48); the planner samples the tariff on its own grid ([[three-tier-plan-grid]]) |
+| Variable-duration intervals in one event | §7.4 | ✅/🟡 | ISO 8601 durations and `P9999Y` looping events follow one interval-timing rule for every parser (GB-48); the planner samples the tariff on its own grid ([[three-tier-plan-grid]]). Receivers unroll a looping event for at most 2000 intervals counted from its *first* interval, so an old `P9999Y` tariff silently stops applying; the fleet signals now name such events (`repetitionsEnded`) and GB-79 (count from now) is the open fix |
 | Baseline reporting for M&V | §7.5, `BASELINE` payload | ✅ | The event-blind heuristic forecast, as energy per interval, tagged `DATA_QUALITY` `"HEURISTIC"` ([[heuristics-pipeline]]); no confidence figure. See the Baseline/Forecast distinction in [[demand-response]] |
 
 ## Formal Use Case catalogue (User Guide §8)

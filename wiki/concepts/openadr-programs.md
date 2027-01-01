@@ -2,11 +2,11 @@
 title: OpenADR Programs
 type: concept
 created: 2026-07-06
-updated: 2026-10-31
-synced_commit: 102f7fa
+updated: 2027-01-01
+synced_commit: ee75a03d
 sources:
   - docs/openadr_3_1_specs/
-  - VEN/src/tasks/poll_programs.rs
+  - VEN/src/tasks/poll_resources.rs
   - VEN/src/entities/capacity.rs
   - openleadr-rs/openleadr-wire/src/program.rs
 tags: [openadr, program, enrollment, dr, spec, authorization]
@@ -257,7 +257,7 @@ agreement that gives both sides a stable vocabulary.
 ## Where this lab sits
 
 - Program **discovery** is implemented: the VEN polls `GET /programs` every
-  `poll.programs_secs` (profile default 30 s, `POLL_PROGRAMS_SECS` overrides, `VEN/src/tasks/poll_programs.rs`) into shared
+  `poll.programs_secs` (profile default 30 s, `POLL_PROGRAMS_SECS` overrides; one poll loop for programs and reports, `VEN/src/tasks/poll_resources.rs`) into shared
   state; events are polled and interpreted per [[openadr-interface]].
 - Program **enrollment** is simulated by hand-authored profile YAML with baked-in
   `clientID`/`clientSecret` — no BL-driven onboarding flow

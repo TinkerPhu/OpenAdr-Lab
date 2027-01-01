@@ -2,8 +2,8 @@
 title: Fleet Tooling
 type: component
 created: 2026-07-11
-updated: 2026-10-22
-synced_commit: f0ad9d2
+updated: 2027-01-01
+synced_commit: ee75a03d
 sources: [fleet.sh, scripts/gen_fleet_profiles.py, scripts/fleet_status.py, scripts/db_reset.sh, scripts/seed_vtn.py, scripts/personas.py, scripts/gen_fleet_mqtt_secrets.py, VEN/scale_out/README.md, VEN/scale_out/node2/docker-compose.yml, VEN/docker-compose.yml, VEN/profiles/README.md, VEN/src/config.rs, VEN/src/profile/polling.rs]
 tags: [fleet, docker, provisioning, ven, phase2]
 ---
@@ -17,6 +17,9 @@ generated:
   (`VEN/profiles/ven-N.yaml`, varied asset mixes) and hand-written compose files: `ven-1`…`ven-3` in
   `VEN/docker-compose.yml` on the primary host, `ven-4`…`ven-20` in `VEN/scale_out/node2/docker-compose.yml`
   on the second ([[deployment-topology]]). This is what the experiments and fleet monitoring run against.
+  `VEN/docker-compose.yml` also holds the `lab-forecaster` service, which publishes ven-1's site forecasts
+  ([[weather-forecast]]). Every Lab service rotates its docker log (3 × 50 MB): the VTN's log once reached
+  123 GB (7fc569e9).
 - **The generated fleet** — `fleet.sh up N`, an arbitrary-size disposable fleet of `fleet-ven-NNN` for load and
   scaling work, layered alongside the standing one (Phase 2, "Fleet Enablement").
 

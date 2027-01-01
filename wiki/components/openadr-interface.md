@@ -2,8 +2,8 @@
 title: OpenADR Interface (VEN)
 type: component
 created: 2026-07-04
-updated: 2026-10-21
-synced_commit: f0ad9d2
+updated: 2027-01-01
+synced_commit: ee75a03d
 sources: [docs/architecture/VEN_ARCHITECTURE.md, docs/reference/WIRE_PROFILE.md, VEN/src/vtn.rs, VEN/src/controller/vtn_port.rs, VEN/src/controller/openadr_interface.rs, VEN/src/controller/rate_schedule.rs, VEN/src/controller/wire_reject.rs, VEN/src/controller/token_scopes.rs, VEN/src/controller/reporter.rs, VEN/src/controller/report_payload.rs, VEN/src/controller/report_intervals.rs, VEN/src/controller/report_accumulator.rs, VEN/src/tasks/poll_events/, VEN/src/tasks/poll_signals.rs, VEN/src/tasks/obligation.rs, VEN/src/entities/capacity.rs, VEN/src/state/obligations.rs, VEN/src/services/obligation.rs, lab-core/src/]
 tags: [openadr, ven, translation, polling]
 ---
@@ -83,7 +83,10 @@ poll that changed capacity asks for `CapacityChange` even beside a rate change, 
 contractual constraint that must be acted on now, whereas a plain `RateChange` is held for a jittered
 interval ([[milp-planner]]). A trigger carries the ids of the events it was caused by
 (`PlanTriggerSignal::caused_by`, including arrived and expired together), so a replan can name the event
-behind it. Event *removal* on a poll means cancellation ([[openadr-3]]). Event polling is unconditional;
+behind it. An event is known by `(id, modificationDateTime)` (`tasks/poll_events/known_events.rs`,
+`KnownEvents`): one the VTN edits in place keeps its id but gets a new version, and counts as newly arrived —
+traced as `OpenAdrArrived`, recorded, named in the replan's causes and replanned for (GB-63; before, a
+`PUT` that rewrote a whole tariff went unnoticed). Event *removal* on a poll means cancellation ([[openadr-3]]). Event polling is unconditional;
 only the history write is skipped when persistent history is not configured.
 
 ## Outbound: reports

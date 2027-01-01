@@ -2,8 +2,8 @@
 title: "Source: Power Envelope Forecast Basis (external research)"
 type: source
 created: 2026-08-11
-updated: 2026-08-11
-synced_commit: 75e199d
+updated: 2027-01-01
+synced_commit: ee75a03d
 sources: [docs/external_research/power-envelope-forecast-basis.md]
 tags: [capacity, envelope, doe, dso, external-research, open]
 ---

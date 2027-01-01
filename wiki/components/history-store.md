@@ -2,8 +2,8 @@
 title: History Store (VEN local persistence + VTN recorder)
 type: component
 created: 2026-07-10
-updated: 2026-10-21
-synced_commit: f0ad9d2
+updated: 2027-01-01
+synced_commit: ee75a03d
 sources: [VEN/src/history_store/, VEN/src/controller/history_port.rs, VEN/src/entities/history.rs, VEN/src/tasks/history_sampler/, VEN/src/services/history_sampling.rs, VEN/src/services/forecast.rs, VEN/ui/src/pages/PlanHistory.tsx, VEN/src/routes/hems/history.rs, VEN/ui/src/pages/History.tsx, VTN/bff/src/recorder.rs]
 tags: [history, sqlite, persistence, vtn, recorder, ports]
 ---
@@ -126,7 +126,12 @@ them into a `lab_recorder.*` Postgres schema (`reports_received`, `events_publis
 `sqlx` runtime query API, not compile-time `query!` macros, to avoid `.sqlx` offline-cache overhead). It
 never touches openleadr-rs's own tables and is gated on `DATABASE_URL`: unset, the BFF runs unrecorded.
 Collections are read through `VtnClient::get_all_pages`, the BFF's one paginated-fetch path; dedup is a
-composite-PK `ON CONFLICT DO NOTHING`, since the recorder is a write-once log, not a live mirror. Every
+composite-PK `ON CONFLICT DO NOTHING`, since the recorder is a write-once log, not a live mirror. Each poll
+finds the newest stored version of every report with one indexed lookup (`recorder::latest_versions`) and
+skips versions already stored; received reports are kept 30 days, pruned in bounded batches every 30th poll
+(fix/recorder-db-speed, 2026-12-30: the table had grown to 8.7 GB and a per-report sort made every poll slow).
+The Steering page's drafts and published patterns live in the same schema (`steering_draft`,
+`steering_published`, [[fleet-monitoring]]). Every
 call goes through the BFF's single `bl-client` credential, which also reads `/vens` ([[vtn-stack]]).
 
 The recorder owns its whole lifecycle, including its first connection, so a database problem can never
@@ -134,7 +139,8 @@ take down the BFF: it connects with retry and reports `RecorderStatus` (connecte
 success, consecutive failures, last error) on `/api/health` (ui-transparency; a single failed startup
 connection once left it silently dead for nine days). The fleet's per-VEN telemetry has its own table in
 the same schema, `lab_recorder.fleet_telemetry` (1-minute rollups kept 90 days, raw 7 days, drops counted
-on `/api/health`), described in [[fleet-monitoring]].
+on `/api/health`), described in [[fleet-monitoring]]; a power history with steps of a minute or more is read
+from the rollup, with the raw minutes after the newest bucket.
 
 ## Notifications and settings (schema v2–v4)
 

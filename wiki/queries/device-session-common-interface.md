@@ -2,8 +2,8 @@
 title: "Query: Would a Common Interface for Device Sessions Help?"
 type: query
 created: 2026-07-04
-updated: 2026-10-31
-synced_commit: 102f7fa
+updated: 2027-01-01
+synced_commit: ee75a03d
 sources: [VEN/src/entities/user_request.rs, VEN/src/services/user_request.rs, VEN/src/entities/device_session.rs, VEN/src/assets/ev.rs, VEN/src/state/mod.rs, VEN/src/tasks/planning/]
 tags: [query, device-session, architecture, milp]
 ---

@@ -2,9 +2,9 @@
 title: Deployment Topology
 type: architecture
 created: 2026-07-04
-updated: 2026-10-31
-synced_commit: 102f7fa
-sources: [docs/architecture/VTN_ARCHITECTURE.md, .claude/CLAUDE.md, docs/guidelines/TESTING.md, fleet.sh, VEN/scale_out/node2/]
+updated: 2027-01-01
+synced_commit: ee75a03d
+sources: [docs/architecture/VTN_ARCHITECTURE.md, docs/architecture/forecast_publication.md, VEN/docker-compose.yml, .claude/CLAUDE.md, docs/guidelines/TESTING.md, fleet.sh, VEN/scale_out/node2/]
 tags: [deployment, docker, node1]
 ---
 
@@ -25,19 +25,20 @@ Everything runs in Docker on **Node1** (reached via ssh), directory
 | Lab MQTT broker (`lab-mqtt`) | — | 1884 |
 | VEN 1–3 | `ven-ven-{1,2,3}-1` | 8211–8213 |
 | VEN UI | `ven-ui-1` | 8214 |
+| Forecaster (`lab-forecaster`, VEN compose) | — | none: MQTT only |
 | Fleet VENs (Phase 2, optional) | `ven-fleet-ven-{i:03d}-1` | 8300+i |
 
 The [[vtn-stack]] and the three VEN containers are separate compose stacks joined by the
 external network. Caution from `.claude/CLAUDE.md`: the Pi also hosts **productive
 containers unrelated to this project — never stop them**. The Pi is also shared
 between parallel dev sessions: any docker build or test run there must hold the
-[[docker-host-lease-lock]] first (`ci/locks/docker_host_lock.sh`, `.claude/CLAUDE.md` §node1-lock). This is also the reason
+[[docker-host-lease-lock]] first (`ci/locks/docker_host_lock.sh`, `.claude/CLAUDE.md` §hosts-and-locks). This is also the reason
 [[fleet-tooling]]'s live verification deliberately stopped at N=3 rather than N=10 —
 the Pi already runs ~20 of those unrelated containers with limited headroom.
 
 ## Node2: build/test offload, not a second production stack
 
-**Node2** is a second docker host (`.claude/CLAUDE.md` §node2-lock) that runs `ven-4`
+**Node2** is a second docker host (`.claude/CLAUDE.md` §hosts-and-locks) that runs `ven-4`
 through `ven-20` (`VEN/scale_out/node2/docker-compose.yml`; the fleet is N=20 with ven-1..3 on Node1) plus build/test load taken off
 Node1 — it shares the same [[docker-host-lease-lock]] mechanism as Node1, its own
 independent lock (one fixed path per machine, whichever SSH alias reaches it), so the two can be used concurrently by different sessions.
@@ -58,7 +59,8 @@ tickets, and lends Node2/Node1 as extra test lanes through the same lease lock. 
 ## Lab broker
 
 `lab-mqtt` (port 1884, per-client ACL) carries VTN notifiers and the per-VEN fleet channel; the house
-broker on :1883 carries site measurements. Details: [[fleet-monitoring]].
+broker on :1883 carries site measurements, the weather feed and the forecasts the `lab-forecaster`
+container publishes for ven-1's site ([[weather-forecast]]). Details: [[fleet-monitoring]].
 
 ## Development environments
 

@@ -2,9 +2,9 @@
 title: Wire Contract — Declared Units and Meanings
 type: concept
 created: 2026-10-21
-updated: 2026-10-31
-synced_commit: 102f7fa
-sources: [docs/reference/WIRE_PROFILE.md, lab-core/src/wire_contract.rs, lab-core/src/event_timing.rs, tests/features/ven_wire_units.feature, .claude/CLAUDE.md]
+updated: 2027-01-01
+synced_commit: ee75a03d
+sources: [lab-forecast/src/forecast_payload.rs, docs/reference/WIRE_PROFILE.md, lab-core/src/wire_contract.rs, lab-core/src/event_timing.rs, tests/features/ven_wire_units.feature, .claude/CLAUDE.md]
 tags: [openadr-3, wire, units, payload-descriptors]
 ---
 
@@ -26,6 +26,12 @@ at the grid coupling point), `PRICE`/`EXPORT_PRICE` are per-`KWH` with `currency
 interval** (the spec's reading — an earlier lab convention of sending watts under it is gone, and
 `experiments/kpi.py` reads `units` from the report). Programs point at the profile document through a
 namespaced `openadr-lab.profile` attribute, so the contract is resolvable from the object itself.
+
+The same rule covers the lab's own MQTT forecast topics (profile **v4**): a forecast payload declares
+`quantity`, `unit`, `sign` and `reading` (plus `curtailment` for PV), is built only by constructors that
+cannot produce an undeclared one (`ForecastPayload::pv_natural` / `base_load`) and read by one validator,
+`ForecastPayload::parse` (`lab-forecast/src/forecast_payload.rs`), for producer and consumer alike
+([[weather-forecast]]). The OpenADR `PayloadReader` does not apply to these topics.
 
 ## Accept explicitly
 

@@ -2,8 +2,8 @@
 title: VEN Hexagonal Architecture
 type: architecture
 created: 2026-07-04
-updated: 2026-10-31
-synced_commit: 102f7fa
+updated: 2027-01-01
+synced_commit: ee75a03d
 sources: [.claude/CLAUDE.md, docs/architecture/VEN_ARCHITECTURE.md, docs/architecture/module_dependency_graph.md, VEN/src/]
 tags: [architecture, hexagonal, ports, ven]
 ---
@@ -35,7 +35,9 @@ inputs arrive only through the `AssetMilpContext` port. See [[milp-planner]] and
 | `AssetMilpContext` | planner input | solver receives `Vec<Box<dyn AssetMilpContext>>`; each asset declares its own part of the model and of the plan in `assets/<kind>_declared.rs`, so the planner core names no asset kind and the plan keys each asset by id ([[milp-planner]]) |
 | `SolverPort` | services → `controller/milp_planner` | `solve(SolveRequest) -> Plan` (`controller/solver_port.rs`); `MilpSolver` (in `milp_planner/mod.rs`) is the real implementation, wrapping `run_planner()`; `services::PlanningService::solve_plan` is the only caller |
 | `HistoryPort` | domain/routes/tasks → `history_store` | append/query/prune for ticks, grid samples, events received, reports sent, ledger periods, and forecast-accuracy samples (`controller/history_port.rs`); `SqliteHistoryStore` is the real implementation, all methods synchronous (`rusqlite`), called from async contexts via `tokio::task::spawn_blocking` — see [[history-store]] |
-| `WeatherForecastPort` | services/tasks → `weather.rs` | `latest()`/`is_alive()` (`controller/weather_port.rs`); `MqttWeatherAdapter` is the real implementation — see [[weather-forecast]] |
+| `WeatherForecastPort` | services/tasks → `weather.rs` | `latest()`/`is_alive()` (`controller/weather_port.rs`); `MqttWeatherAdapter` is the real implementation. The PV and base-load forecasts themselves now arrive from the `lab-forecaster` container and are held on `state.received_forecasts` (`lab_forecast::received_forecasts`) — see [[weather-forecast]] |
+| `SettingsPort` | routes/services → `history_store` | key/value per asset for user preferences such as comfort-curve overrides (`controller/settings_port.rs`); current state, not history, so a sibling of `HistoryPort` implemented by the same SQLite adapter |
+| `TelemetryPort` | tasks → the lab broker | the live fleet feed: telemetry, trace, plan, objective (`controller/telemetry_port.rs`), lossy by design beside the durable OpenADR reports — see [[fleet-monitoring]] |
 | `MeasurementPort` | tasks/routes → `measurement.rs` | `latest_kw()`/`is_alive()` (`controller/measurement_port.rs`); `MqttMeasurementAdapter` is the real implementation, one instance per signal (PV, baseline load) — see [[real-measurement-mqtt]] |
 
 The ports are real traits with a concrete implementation and a mock
@@ -80,8 +82,9 @@ the `SimHandle` ports ([[milp-planner]]).
 
 File-size caps: 500 **production** lines in `VEN/src/`, 200 in `tasks/` —
 non-blank lines excluding `#[cfg(test)]` blocks and test-only paths, exactly
-what `ci/audits/audit_file_sizes.py` measures (the allowlist is empty and stays so). The audit
-passes repo-wide.
+what `ci/audits/audit_file_sizes.py` measures (the allowlist is empty and stays so). Since R-157 the
+500-line cap also covers every other Rust crate: `VTN/bff/src/`, `lab-core/src/`, `lab-forecast/src/`
+and `forecaster/src/`. The audit passes repo-wide.
 
 The rationale for this ring shape is in [[hexagonal-refactoring]]; the two-speed runtime
 behaviour of the rings is described in [[hems-planning]]. `.claude/CLAUDE.md`

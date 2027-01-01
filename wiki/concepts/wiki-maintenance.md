@@ -2,8 +2,8 @@
 title: Wiki Maintenance Workflow
 type: concept
 created: 2026-07-04
-updated: 2026-10-31
-synced_commit: 102f7fa
+updated: 2027-01-01
+synced_commit: ee75a03d
 sources: [wiki/CLAUDE.md, scripts/wiki_lint.sh, .claude/skills/, docs/reference/SESSION_START.md]
 tags: [wiki, workflow, meta]
 ---

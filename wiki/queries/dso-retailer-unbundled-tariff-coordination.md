@@ -2,8 +2,8 @@
 title: DSO/Retailer Coordination on Tariffs When Grid and Energy Sales Are Legally Unbundled
 type: query
 created: 2026-07-31
-updated: 2026-10-31
-synced_commit: 102f7fa
+updated: 2027-01-01
+synced_commit: ee75a03d
 sources:
   - docs/openadr_3_1_specs/
   - openleadr-rs/openleadr-wire/src/program.rs

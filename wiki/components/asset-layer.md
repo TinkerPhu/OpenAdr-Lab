@@ -2,8 +2,8 @@
 title: Asset Layer
 type: component
 created: 2026-07-04
-updated: 2026-10-31
-synced_commit: 102f7fa
+updated: 2027-01-01
+synced_commit: ee75a03d
 sources: [VEN/src/assets/, VEN/src/simulator/mod.rs, VEN/src/entities/asset.rs, VEN/src/entities/asset_params.rs, VEN/src/entities/sim_inject.rs, VEN/src/controller/asset_milp_port.rs, docs/architecture/VEN_ARCHITECTURE.md, docs/architecture/ven_asset_interface_spec.md]
 tags: [assets, abstraction, ven]
 ---

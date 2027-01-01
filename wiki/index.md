@@ -4,15 +4,15 @@ Catalog of all wiki pages. Updated on every ingest/sync. Rules: `CLAUDE.md` · s
 
 ## Overview
 - [[openadr-lab]] — system-level summary: VTN stack, the 20-VEN fleet, VEN HEMS, what flows between them
-- [[vision-and-roadmap]] — swarm behaviour (the standing fleet and group-tariff experiments), certification readiness, 3.1 conformance, upstream PRs
+- [[vision-and-roadmap]] — swarm behaviour (the standing fleet and group-tariff experiments), steering a fleet of planners (the removed advisor, what-if planning next), certification readiness, 3.1 conformance, upstream PRs
 
 ## Architecture
 - [[ven-hexagonal-architecture]] — ring map, ports, enforced invariants
-- [[vtn-stack]] — openleadr-rs 3.1, PostgreSQL, single-credential BFF, signal workbench, operator UI
+- [[vtn-stack]] — openleadr-rs 3.1, PostgreSQL, single-credential BFF, signal editor and steering routes, VEN tags, operator UI
 - [[deployment-topology]] — Node1 docker stacks, port map, WSL dev environment, Node2 build/test-offload host (no local UI)
 - [[testing-strategy]] — four suites, VEN test pyramid, test-first and determinism rules
-- [[ci-pipeline]] — Node3 runner: handoff tickets, suite selection by path, multi-host lanes, deploy tickets, web board, merge gates
-- [[fleet-monitoring]] — lab-mqtt fleet channel (telemetry/trace/plan/objective), per-VEN ACL, BFF fleet modules (plan, service level, signal bands), Fleet page tariff groups, lab-core crate
+- [[ci-pipeline]] — Node3 runner: handoff tickets, suite selection by path, UI unit tier, multi-host lanes with build and suite time limits, deploy tickets, host check and backup, web board, merge gates
+- [[fleet-monitoring]] — lab-mqtt fleet channel (telemetry/trace/plan/objective), per-VEN ACL, BFF fleet modules (plan, planned signals, replan progress, signal effect, service level, signal bands), Fleet page, the Steering page (fleet cockpit), lab-core crate
 
 ## Components
 - [[milp-planner]] — two-phase HiGHS MILP on one shared model skeleton, assets declare their own part (no kind in the core), adoption gate, absolute replan grid with per-VEN phase, comfort curve, peak-demand penalty, file map
@@ -24,12 +24,12 @@ Catalog of all wiki pages. Updated on every ingest/sync. Rules: `CLAUDE.md` · s
 - [[reliability-and-config]] — supervised background tasks + `/tasks/status`, `DomainError` variants and the `routes/error.rs` mapping, poll backoff, boot-time profile validation, config knobs (profile vs env)
 - [[history-store]] — HistoryPort + SqliteHistoryStore (schema v12), 1-minute sampler, forecast-accuracy and plan-quality history, EV plugged/curtailment-source rows, BFF recorder (single credential, health status, fleet telemetry link), SettingsPort
 - [[fleet-tooling]] — standing ven-1..20 fleet, fleet.sh (up/down/status), bulk 3.1 VEN provisioning, per-VEN broker credentials, db_reset
-- [[experiment-harness]] — scenario YAMLs (S-1..S-10), real-time runner and resumable batch, stakeholder KPIs with measured limit compliance, comparison reports
+- [[experiment-harness]] — scenario YAMLs (S-1..S-10), real-time runner and resumable batch, stakeholder KPIs with measured limit compliance, comparison reports, the offline PV model fit
 - [[notifications]] — user notification feed: ring + SSE + persistence, edge-triggered producers, dedup_key rolling-window collapse + history viewer
 - [[heuristics-pipeline]] — base-load learner: seven weekday buckets shrunk toward the overall mean, EWMA window, profile knobs, daily job, asset-owned forecast, forecast accuracy, BASELINE reports
 - [[opportunistic-objective]] — non-planning dispatch on the same site: one `opportunistic_step` live and as forecast, for planner-vs-baseline comparison
 - [[deviation-arbiter]] — two passes on one lever machinery (deviation correction, limit enforcement), per-asset levers, tick order and dispatch stages, held-correction release, lag bridge, residual escalation to replan, `/arbiter-settings` and diagnostics
-- [[weather-forecast]] — MQTT-ingested external forecast → physics-based PV generation, wired into both the planner and the live simulator's PV ground truth; source-liveness E2E coverage (R-56)
+- [[weather-forecast]] — MQTT weather feed → the fitted PV model (pv-weather-2) and the learned base load, published by the lab-forecaster container and read by the VEN with its own fallback; PV transform; location guard
 - [[real-measurement-mqtt]] — PV / base-load MQTT feeds: env-var gate plus the measured asset's own `measurement.enabled`, per-asset reading feed, precedence over weather and the learned heuristic, `GET /measurement`, forecast convergence (28d half-life / 56d window)
 
 ## Concepts

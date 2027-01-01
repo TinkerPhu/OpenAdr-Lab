@@ -2,8 +2,8 @@
 title: Dispatcher
 type: component
 created: 2026-07-04
-updated: 2026-10-31
-synced_commit: 102f7fa
+updated: 2027-01-01
+synced_commit: ee75a03d
 sources: [VEN/src/controller/dispatcher.rs, VEN/src/tasks/sim_tick/, VEN/src/controller/arbiter/stages.rs, VEN/src/controller/monitor.rs, docs/architecture/VEN_ARCHITECTURE.md]
 tags: [dispatcher, realtime, ledger]
 ---

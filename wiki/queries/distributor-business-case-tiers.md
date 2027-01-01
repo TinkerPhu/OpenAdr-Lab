@@ -2,8 +2,8 @@
 title: Distributor Business Case — Tiered VTN/VEN Rollout
 type: query
 created: 2026-07-06
-updated: 2026-10-22
-synced_commit: f0ad9d2
+updated: 2027-01-01
+synced_commit: ee75a03d
 sources:
   - docs/openadr_3_1_specs/
   - docs/REQUIREMENTS.md

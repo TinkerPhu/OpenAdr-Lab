@@ -2,8 +2,8 @@
 title: Tariffs and Capacity State
 type: concept
 created: 2026-07-04
-updated: 2026-10-31
-synced_commit: 102f7fa
+updated: 2027-01-01
+synced_commit: ee75a03d
 sources: [docs/REQUIREMENTS.md, VEN/src/entities/tariff_snapshot.rs, lab-core/src/time_series.rs, lab-core/src/event_priority.rs, VEN/src/controller/milp_planner/stale_rates.rs, VEN/src/controller/milp_planner/input_stages.rs, VEN/src/entities/capacity.rs, VEN/src/entities/design_vocabulary.rs, VEN/src/controller/rate_schedule.rs, VEN/src/history_store/schema.rs]
 tags: [tariff, capacity, domain, envelope]
 ---

@@ -2,8 +2,8 @@
 title: Simulator
 type: component
 created: 2026-07-04
-updated: 2026-10-22
-synced_commit: f0ad9d2
+updated: 2027-01-01
+synced_commit: ee75a03d
 sources: [VEN/src/simulator/, VEN/src/state/mod.rs, VEN/src/routes/sim.rs, VEN/src/entities/sim_inject.rs, VEN/src/tasks/sim_tick/, VEN/src/boot/serve.rs, docs/architecture/asset_simulation.md, docs/architecture/VEN_ARCHITECTURE.md]
 tags: [simulator, physics, determinism]
 ---
@@ -115,6 +115,10 @@ Simulator snapshots feed the [[milp-planner]] inputs (live SoC, temperatures, pl
 initial values) and the flexibility envelope; per-asset history ring buffers ground the obligation reports sent
 by [[openadr-interface]] and the `/timeline` API. The PV forecast projects the live irradiance offset forward
 with per-slot exponential decay, so a UI slider drag is visible in the plan and fades realistically. The
+smoothing defaults (`DEFAULT_PV_TAU_S`, `DEFAULT_BASE_LOAD_ALPHA`) are declared once, in
+`entities/sim_inject.rs` (R-158): the forecast once ran with a 0.1 s constant and dropped a released offset
+within a step while live faded it over ~47 min, and the planner's preview now sees a released sim override
+fade as live plays it (c1b8f8ec). The
 forward re-simulation starts from each asset's real current state, never from the plan's solve-time snapshot.
 Heater-tank thermal behaviour has its own MILP-facing model
 (docs/architecture/heater_tank_milp_planning_model.md).

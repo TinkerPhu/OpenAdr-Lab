@@ -2,8 +2,8 @@
 title: Experiment Harness
 type: component
 created: 2026-07-11
-updated: 2026-10-22
-synced_commit: f0ad9d2
+updated: 2027-01-01
+synced_commit: ee75a03d
 sources: [experiments/, VEN/src/tasks/sim_tick/tick.rs, docs/guidelines/FLEET_EXPERIMENT_DESIGN.md, docs/reference/R97_PLANNER_BENCHMARKS.md]
 tags: [experiments, kpi, scenarios, phase3]
 ---
@@ -136,6 +136,16 @@ solve-cost experiments (parameters, commit, results), deliberately outside the b
 in `docs/reference/R97_PLANNER_BENCHMARKS.md`: measurements that cannot be regenerated do
 not live where a cleanup can take them, and when the prose and the rows disagree the rows
 win ([[milp-planner]]).
+
+## PV model fit (`experiments/pv_fit/`)
+
+A separate, offline experiment (2026-12) fitted the live PV model's constants to 2.5 years of SRF weather
+forecasts and the lab's measured inverter output (`model_a.py`, `horizon.py` for the terrain horizon,
+`extract.sh` for the one-day-per-query data pull, README there). It evaluates the Rust model itself
+through the `pv_model_eval` binary (`rust_model.py`), so what is fitted is what runs; the fitted constants
+went into the VEN profile and became pv-weather-2 ([[weather-forecast]]). The site position and the raw
+data stay in gitignored files; only the method and the constants are in the repository. Refits are
+manual, and a test pins the model's output so an equations change forces one.
 
 ## Verified
 
