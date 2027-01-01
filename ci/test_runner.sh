@@ -76,6 +76,70 @@ check "result.md lists the suites run"    "1" "$(grep -c '^- run: e2e ui$' "$TIC
 check "result.md lists the suites skipped" "1" "$(grep -c '^- skipped: cargo resilience rust-vtn$' "$TICKET_DIR/result.md")"
 check "result.md names the deciding path" "1" "$(grep -c 'VEN/ui/a.tsx -> ui e2e' "$TICKET_DIR/result.md")"
 
+echo "supersede_queued"
+# A queued ticket whose commit a newer queued ticket contains, and which that ticket would land too,
+# is not run. The CI checkout's origin is a bare repository the branches are pushed to.
+git init -q --bare "$TMP/origin.git" && git -C "$CI_REPO" remote add origin "$TMP/origin.git"
+git checkout -q --detach origin/main
+echo 1 >> VEN/src/a.rs && git commit -qam tiles && TILES="$(git rev-parse HEAD)"
+echo 2 >> VEN/src/a.rs && git commit -qam stacked && STACKED="$(git rev-parse HEAD)"
+git checkout -q --detach origin/main
+echo 3 >> docs/a.md && git commit -qam other && OTHER="$(git rev-parse HEAD)"
+git push -q origin "$TILES:refs/heads/tiles" "$STACKED:refs/heads/stacked" "$OTHER:refs/heads/other"
+fresh_board() { rm -rf "$BOARD_DIR" && mkdir -p "$BOARD_DIR"; }
+ticket() { # <name> <branch> <sha> [KEY=value...]
+    local n="$1" b="$2" s="$3"; shift 3
+    board_create "$n" SESSION_ID=s BRANCH="$b" SHA="$s" "$@" >/dev/null
+}
+fresh_board
+ticket 20270101T1000Z_a_tiles tiles "$TILES"
+ticket 20270101T1100Z_a_other other "$OTHER"
+ticket 20270101T1200Z_a_stacked stacked "$STACKED"
+supersede_queued >/dev/null 2>&1
+check "a ticket the newer one contains is superseded" "superseded" "$(board_status 20270101T1000Z_a_tiles)"
+check "its result names the ticket that lands it" "1" "$(grep -c "superseded by: 20270101T1200Z_a_stacked" "$BOARD_DIR/20270101T1000Z_a_tiles/result.md")"
+check "an unrelated branch stays queued"          "queued" "$(board_status 20270101T1100Z_a_other)"
+check "the newest stays queued"                   "queued" "$(board_status 20270101T1200Z_a_stacked)"
+check "the runner then picks the unrelated one"   "20270101T1100Z_a_other" "$(board_next_queued)"
+fresh_board
+ticket 20270101T1000Z_a_stacked stacked "$STACKED"
+ticket 20270101T1100Z_a_tiles tiles "$TILES"
+supersede_queued >/dev/null 2>&1
+check "an older ticket containing the newer one stays" "queued" "$(board_status 20270101T1000Z_a_stacked)"
+fresh_board
+ticket 20270101T1000Z_a_other other "$OTHER"
+ticket 20270101T1100Z_a_other other "$TILES"
+supersede_queued >/dev/null 2>&1
+check "a re-push of the same branch replaces it"  "superseded" "$(board_status 20270101T1000Z_a_other)"
+fresh_board
+ticket 20270101T1000Z_a_tiles tiles "$TILES"
+ticket 20270101T1100Z_a_stacked stacked "$STACKED" KIND=check TIERS=quick
+supersede_queued >/dev/null 2>&1
+check "a check ticket does not replace a merge"   "queued" "$(board_status 20270101T1000Z_a_tiles)"
+fresh_board
+ticket 20270101T1000Z_a_tiles tiles "$TILES" KIND=check TIERS=quick
+ticket 20270101T1100Z_a_stacked stacked "$STACKED"
+supersede_queued >/dev/null 2>&1
+check "a merge ticket with more tiers replaces a check" "superseded" "$(board_status 20270101T1000Z_a_tiles)"
+fresh_board
+ticket 20270101T1000Z_a_tiles tiles "$TILES" ALL_SUITES=yes
+ticket 20270101T1100Z_a_stacked stacked "$STACKED"
+supersede_queued >/dev/null 2>&1
+check "all suites asked for is not replaced by fewer" "queued" "$(board_status 20270101T1000Z_a_tiles)"
+fresh_board
+ticket 20270101T1000Z_a_main main "$TILES" KIND=deploy
+ticket 20270101T1100Z_a_main main "$STACKED" KIND=deploy
+supersede_queued >/dev/null 2>&1
+check "a deploy ticket is never superseded"       "queued" "$(board_status 20270101T1000Z_a_main)"
+fresh_board
+ticket 20270101T1000Z_a_tiles tiles "$TILES"
+board_set_status 20270101T1000Z_a_tiles running
+ticket 20270101T1100Z_a_stacked stacked "$STACKED"
+supersede_queued >/dev/null 2>&1
+check "a running ticket is left alone"            "running" "$(board_status 20270101T1000Z_a_tiles)"
+check "superseded is a finished status"           "yes" "$(case " $BOARD_FINISHED " in *" superseded "*) echo yes ;; *) echo no ;; esac)"
+fresh_board
+
 echo "main"
 # One queued ticket that finishes (merged): the run ended normally, so the timer's service must not
 # be marked failed. Before the fix the loop's last test (`queued && break`) made main exit 1.

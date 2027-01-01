@@ -18369,3 +18369,17 @@ compares the listed VENs (`routes/steering.rs::listed_vens`). BDD: `fleet_object
 
 Issue: `cargo fmt` had not been applied to `steering_sql_tests.rs` in the tiles commit (a file only
 compiled for `--ignored` SQL tests is still formatted by `cargo fmt --check`); formatted here.
+## CI: a ticket a newer hand-off contains is skipped or stopped (ci/supersede-queued)
+
+2027-01-01. User observation: iterative hand-offs pile up and each waits for the full run of the one
+before. Assessed: stopping a run pays only when the newer ticket contains its commit (the same branch
+pushed again, or a branch stacked on it); for unrelated branches it only throws work away. Built in two
+steps, as agreed with the user. `runner.sh::supersede_queued` finishes every queued ticket a newer queued
+one covers (`ticket_covers`: same branch or an ancestor commit, at least the same kind, tiers and suites;
+deploys never) as `superseded` before each pick-up. During the full tier, `lanes.sh::superseded_now`
+stops a running ticket the same way while more than 15 minutes of its expected time are left (the
+newer ticket lands sooner by what was left; closer to the end the verdict is banked). `ci-wait.sh`
+exits 4 on `superseded`; result.md names the ticket to follow.
+
+Key learning: one-by-one hand-offs of work stacked on each other cost one full run each; stacking them
+and handing off the newest now costs one run, because the older tickets are dropped.

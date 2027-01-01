@@ -56,6 +56,8 @@ ticket t_conflict conflict
 check "conflict exits 1"                  1 "$(run t_conflict)"
 ticket t_green green
 check "green (check only) exits 0"        0 "$(run t_green)"
+ticket t_superseded superseded
+check "superseded exits 4"                4 "$(run t_superseded)"
 check "the ticket is left as it was"     "red" "$(cat "$BOARD_DIR/t_red/status")"
 check "the result stays in the ticket"    1 "$(grep -c 'verdict' "$BOARD_DIR/t_red/result.md")"
 check "an unacked ticket is still listed" 1 "$(BOARD_NO_MAIN= bash "$HERE/board.sh" list | grep -c t_red)"

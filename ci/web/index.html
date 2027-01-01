@@ -8,13 +8,13 @@
 :root {
   --bg: #f6f7f9; --panel: #fff; --text: #1c2430; --muted: #66707e; --line: #dde1e7;
   --merged: #2e7d4f; --deployed: #2e7d4f; --green: #5b9a3c; --red: #c0392b; --conflict: #b9770e;
-  --stale: #8a6d3b; --error: #8e44ad; --queued: #7a8594; --running: #1f6fd1; --unknown: #999;
+  --stale: #8a6d3b; --superseded: #a0a7b0; --error: #8e44ad; --queued: #7a8594; --running: #1f6fd1; --unknown: #999;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #12161c; --panel: #1b212a; --text: #e6eaf0; --muted: #93a0b0; --line: #2c3541;
     --merged: #4fb87a; --deployed: #4fb87a; --green: #8fcf6a; --red: #ef6b5b; --conflict: #e0a030;
-    --stale: #c7a36a; --error: #be84dc; --queued: #8c98a8; --running: #5aa2f5; --unknown: #888;
+    --stale: #c7a36a; --superseded: #6f7782; --error: #be84dc; --queued: #8c98a8; --running: #5aa2f5; --unknown: #888;
   }
 }
 * { box-sizing: border-box; }
@@ -36,7 +36,7 @@ tbody tr:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
 .tablewrap { overflow-x: auto; }
 .badge { display: inline-block; padding: 1px 8px; border-radius: 10px; color: #fff; font-size: 12px; }
 .s-merged, .s-deployed { background: var(--merged); } .s-green { background: var(--green); }
-.s-red { background: var(--red); } .s-conflict { background: var(--conflict); } .s-stale { background: var(--stale); }
+.s-red { background: var(--red); } .s-conflict { background: var(--conflict); } .s-stale { background: var(--stale); } .s-superseded { background: var(--superseded); }
 .s-error { background: var(--error); } .s-queued { background: var(--queued); } .s-running { background: var(--running); }
 .s-unknown { background: var(--unknown); }
 .muted { color: var(--muted); }
@@ -97,7 +97,7 @@ const dt = s => s ? new Date(s) : null;
 const hm = s => { const d = dt(s); return d ? d.toLocaleString([], {month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"}) : "-"; };
 const dur = s => { if (s == null) return "-"; s = Math.round(s); const h = Math.floor(s/3600), m = Math.floor(s%3600/60);
   return h ? `${h}h ${m}m` : m ? `${m}m ${s%60}s` : `${s}s`; };
-const colorVar = st => `var(--${["merged","deployed","green","red","conflict","stale","error","queued","running"].includes(st) ? st : "unknown"})`;
+const colorVar = st => `var(--${["merged","deployed","green","red","conflict","stale","superseded","error","queued","running"].includes(st) ? st : "unknown"})`;
 const suiteChips = t => t.suites_run == null ? "" :
   t.suites_run.map(x => `<span class="chip" title="run">${esc(x)}</span>`).join("") +
   t.suites_skipped.map(x => `<span class="chip skip" title="skipped: the change cannot affect it">${esc(x)}</span>`).join("");

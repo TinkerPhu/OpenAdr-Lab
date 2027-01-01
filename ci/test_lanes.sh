@@ -158,6 +158,30 @@ check "the failed lane is marked red" "red" "$(awk -F'|' '$1=="Node2"{print $3}'
 check "the cancelled home lane's containers were tidied" "1" "$(grep -c '^tidy_containers Node3' "$CALLS")"
 check "the failed extra lane is released" "1" "$(grep -c '^lock release Node2' "$CALLS")"
 
+echo "full_tier, a newer ticket that contains this one stops the lanes"
+# The running ticket "t" and a newer queued "u" of the same branch (a re-push): with the plan's 3300 s
+# ahead, more than the minimum is left, so the lanes stop and the ticket is not green.
+mkdir -p "$BOARD_DIR/t" && printf 'BRANCH=fix/x\nSHA=%040d\n' 1 > "$BOARD_DIR/t/request.env"
+board_create u SESSION_ID=s BRANCH=fix/x SHA="$(printf '%040d' 2)" >/dev/null
+export CI_SUPERSEDE_POLL_S=1; SUPERSEDE_POLL_S=1
+BEHAVE="Node3:e2e=0,30 Node2:resilience=0,30"
+run_full "e2e resilience"
+check "returns not green" 1 "$RC"
+check "it did not wait for the suites" "1" "$([ "$SECONDS" -lt 20 ] && echo 1 || echo 0)"
+check "it names the newer ticket" "u" "$SUPERSEDED_BY"
+check "no suite is blamed" "" "$FAILED_STEP"
+check "both lanes are marked cancelled" "cancelled cancelled" "$(awk -F'|' '$1!="skipped"{printf "%s ", $3}' "$TICKET_DIR/lanes" | sed 's/ $//')"
+check "the lanes say why" "2" "$(grep -c 'stopped: superseded by u' "$TICKET_DIR/lanes")"
+check "the extra lane is released" "1" "$(grep -c '^lock release Node2' "$CALLS")"
+SUPERSEDE_MIN_LEFT_S=4000; BEHAVE="Node3:e2e=0,2"
+run_full "e2e"
+check "with less than the minimum left it runs to the end" "0|" "$RC|$SUPERSEDED_BY"
+SUPERSEDE_MIN_LEFT_S=900; rm -rf "$BOARD_DIR/u" "$BOARD_DIR/t"
+BEHAVE="Node3:e2e=0,2"
+run_full "e2e"
+check "with no newer ticket it runs to the end" "0|" "$RC|$SUPERSEDED_BY"
+BEHAVE=""
+
 echo "full_tier, an infrastructure failure moves the suite home"
 BEHAVE="Node2:resilience=255"
 run_full "e2e resilience"

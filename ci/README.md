@@ -6,7 +6,7 @@ Node1/Node2/Node3 are one lab's deployment, named only through environment varia
 
 | Path | What it is |
 |---|---|
-| `runner.sh`, `board.sh` | the runner (rebase, quick tier, full tier, fast-forward main) and the handoff board it works through |
+| `runner.sh`, `board.sh` | the runner (skip or stop a ticket a newer one covers, rebase, quick tier, full tier, fast-forward main) and the handoff board it works through |
 | `ci-handoff.sh`, `ci-wait.sh`, `ci-next.sh` | a session hands a branch over / waits for the verdict in the background / picks it up later by hand (`CI_HOST` required; `ci-lib.sh` is what they share) |
 | `lanes.sh` | the full tier on several hosts: lane planning, the sessions' lock, cancel on red, a time limit per suite: its images are built first (`run_all_tests.sh --build-only`, `suite_build_timeout_s`: 3 h), then its tests run (`suite_timeout_s`: rust-vtn 3 h, resilience 1 h, e2e 4 h), so a cold build cannot use up the tests' time (GB-77); a suite past either fails the ticket, its row says "image build timed out" or "timed out" (sourced by `runner.sh`) |
 | `deploy.sh` | build release images of `origin/main` and switch a production host over |
@@ -92,7 +92,7 @@ switches on `POST /api/tickets/<name>/clear` and `POST /api/clear-finished`, sen
 deleted); a queued or running ticket answers 409. Without a token every POST answers 403. The page
 asks for the token once and keeps it in the browser's localStorage; the token travels over plain HTTP,
 so keep the board on the LAN. Merged and deployed tickets also move by themselves after
-`CI_WEB_KEEP_MERGED_H` hours (default 24, 0 = never); red, conflict, green, error and stale tickets
+`CI_WEB_KEEP_MERGED_H` hours (default 24, 0 = never); red, conflict, green, error, stale and superseded tickets
 stay until cleared. The timeline shows the last 24 hours.
 
 Estimates are the median duration of finished tickets of the same class (audits, quick, full),

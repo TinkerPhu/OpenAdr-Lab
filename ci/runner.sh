@@ -35,8 +35,9 @@ export GIT_COMMITTER_NAME="Node3 CI runner" GIT_COMMITTER_EMAIL="ci@node3.invali
 
 STEPS=()          # "name|exit|seconds"
 FAILED_STEP=""
-VERDICT=""        # merged | green | red | conflict | stale | error | requeue
+VERDICT=""        # merged | green | red | conflict | stale | error | requeue (superseded: never run)
 NOTE=""           # one line for result.md
+SUPERSEDED_BY=""  # the newer ticket that stopped this one's full tier (lanes.sh::superseded_now)
 
 log() { echo "[$(date -u +%H:%M:%SZ)] $*"; }
 
@@ -181,7 +182,10 @@ test_and_merge() {
         TESTED_SHA="$(git -C "$CI_REPO" rev-parse HEAD)"
         select_suites
         if ! quick_tier "$SUITES_RUN"; then VERDICT=red
-        elif [[ ",$TIERS," == *,full,* ]] && ! full_tier "$SUITES_RUN"; then VERDICT=red
+        elif [[ ",$TIERS," == *,full,* ]] && ! full_tier "$SUITES_RUN"; then
+            if [ -n "$SUPERSEDED_BY" ]; then
+                VERDICT=superseded; NOTE="stopped: $SUPERSEDED_BY contains this commit (follow it: bash ci/ci-wait.sh $SUPERSEDED_BY --ack)"
+            else VERDICT=red; fi
         elif [ "$KIND" != merge ] || [ -n "$SUITES_UNRUN" ]; then
             VERDICT=green; NOTE="tested, not merged (kind $KIND, tiers $TIERS${SUITES_UNRUN:+, not run: $SUITES_UNRUN})"
         else
@@ -226,9 +230,56 @@ deploy_flow() { # $1 = ticket
     then VERDICT=deployed; else VERDICT=red; fi
 }
 
+# ticket_covers <newer> <older> - 0 when running <newer> makes running <older> pointless: <newer> is
+# the same branch pushed again, or its commit contains <older>'s, and it asks for at least as much (a
+# merge covers a check, not the other way round; at least the same tiers; all suites if <older> asked
+# for them). Deploy tickets cover nothing and are covered by nothing.
+ticket_covers() {
+    local kn ko tn to tier
+    kn="$(board_get "$1" KIND)"; ko="$(board_get "$2" KIND)"; kn="${kn:-merge}"; ko="${ko:-merge}"
+    tn="$(board_get "$1" TIERS)"; to="$(board_get "$2" TIERS)"; tn="${tn:-quick,full}"; to="${to:-quick,full}"
+    [ "$kn" != deploy ] && [ "$ko" != deploy ] || return 1
+    [ "$kn" = "$ko" ] || [ "$kn" = merge ] || return 1
+    for tier in ${to//,/ }; do [[ ",$tn," == *",$tier,"* ]] || return 1; done
+    [ "$(board_get "$2" ALL_SUITES)" != yes ] || [ "$(board_get "$1" ALL_SUITES)" = yes ] || return 1
+    [ "$(board_get "$1" BRANCH)" = "$(board_get "$2" BRANCH)" ] && return 0
+    if [ -z "${COVER_FETCHED:-}" ]; then   # a stacked branch's commits, once per search
+        git -C "$CI_REPO" fetch -q origin 2>/dev/null; COVER_FETCHED=1
+    fi
+    git -C "$CI_REPO" merge-base --is-ancestor "$(board_get "$2" SHA)" "$(board_get "$1" SHA)" 2>/dev/null
+}
+
+# covering_ticket <ticket> - the first queued ticket newer than <ticket> that covers it (ticket_covers), or nothing
+covering_ticket() {
+    local u COVER_FETCHED=""
+    for u in $(board_tickets); do
+        [[ "$u" > "$1" ]] && [ "$(board_status "$u")" = queued ] || continue
+        ticket_covers "$u" "$1" && { echo "$u"; return 0; }
+    done
+    return 0
+}
+
+# supersede_queued - every queued ticket a newer queued ticket covers finishes as superseded without
+# running; its result.md names the ticket that lands it. A running ticket is stopped only by the full
+# tier (lanes.sh::superseded_now). Iterative hand-offs of one line of work then cost one run, not one each.
+supersede_queued() {
+    local t u
+    for t in $(board_tickets); do
+        [ "$(board_status "$t")" = queued ] || continue
+        u="$(covering_ticket "$t")"; [ -n "$u" ] || continue
+        board_write "$BOARD_DIR/$t/result.md" "# CI result: $t
+
+- verdict: **superseded**
+- superseded by: $u ($(board_get "$u" BRANCH) @ $(board_get "$u" SHA | cut -c1-8)), which contains this commit
+- not run: follow the newer ticket (bash ci/ci-wait.sh $u --ack)"
+            board_set_status "$t" superseded
+            log "ticket $t superseded by $u"
+    done
+}
+
 process_ticket() {
     local t="$1" attempt rc
-    TICKET_DIR="$BOARD_DIR/$t"; TICKET_NAME="$t"; STEPS=(); FAILED_STEP=""; VERDICT=""; NOTE=""; TESTED_SHA=""; unset CHANGED_WHY; SUITES_RUN=""; SUITES_SKIPPED=""; SUITES_UNRUN=""
+    TICKET_DIR="$BOARD_DIR/$t"; TICKET_NAME="$t"; STEPS=(); FAILED_STEP=""; SUPERSEDED_BY=""; VERDICT=""; NOTE=""; TESTED_SHA=""; unset CHANGED_WHY; SUITES_RUN=""; SUITES_SKIPPED=""; SUITES_UNRUN=""
     BRANCH="$(board_get "$t" BRANCH)"; SHA="$(board_get "$t" SHA)"
     TIERS="$(board_get "$t" TIERS)"; KIND="$(board_get "$t" KIND)"
     TIERS="${TIERS:-quick,full}"; KIND="${KIND:-merge}"; ALL_SUITES="$(board_get "$t" ALL_SUITES)"
@@ -271,7 +322,7 @@ main() {
             board_set_status "$t" queued
         fi
     done
-    while t="$(board_next_queued)"; [ -n "$t" ]; do
+    while supersede_queued; t="$(board_next_queued)"; [ -n "$t" ]; do
         process_ticket "$t"
         # A requeued ticket waits for the next timer tick instead of spinning on a busy lock.
         if [ "$(board_status "$t")" = queued ]; then break; fi

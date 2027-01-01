@@ -24,7 +24,7 @@ set -uo pipefail
 export LC_ALL=C
 
 BOARD_DIR="${BOARD_DIR:-/srv/ci/board}"
-BOARD_FINISHED="merged deployed green red conflict stale error"
+BOARD_FINISHED="merged deployed green red conflict stale error superseded"
 
 # ── Naming ───────────────────────────────────────────────────────────────────
 

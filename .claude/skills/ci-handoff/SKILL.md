@@ -32,7 +32,7 @@ If it is not, say so and merge the old way (manual gate, own docker host run).
    - If the session ends before the wait returns, nothing is lost: the ticket keeps its status and
      `result.md`, and the user brings the result with `bash ci/ci-next.sh` (without `--ack` the
      ticket stays listed there too). `ci-wait.sh` exit codes: 0 merged/deployed/green, 1 red,
-     conflict, stale or error, 3 gave up (default after 24 h; the ticket is still waiting).
+     conflict, stale or error, 3 gave up (default after 24 h; the ticket is still waiting), 4 superseded.
    - **Work in progress** (`--kind check` on a milestone of an unfinished branch): do not stop. Keep
      working on new commits; the ticket tests the commit it recorded, so later pushes do not
      disturb it. Do not hand the branch off again while that ticket is in flight; fold its result
@@ -53,6 +53,10 @@ cut to 80 lines; the whole file and the logs stay in the ticket on Node3.
 - **conflict**: the rebase onto `origin/main` conflicts. `git fetch && git rebase origin/main`,
   resolve, push, hand off again. (The project journal merges by union and never conflicts.)
 - **stale**: `main` moved under the run three times; hand off again.
+- **superseded**: a newer queued ticket contains this commit (the same branch pushed again, or a branch
+  stacked on it), so this one was skipped, or stopped in its full tier with more than 15 min left. Start `ci-wait.sh` on the ticket `result.md` names; its
+  merge lands this commit too. Handing off each step of one line of work as a stacked branch therefore
+  costs one run, not one each.
 - **error**: read `result.md`; usually the commit was not pushed or the key was refused.
 - **green**: tested but not merged (check-only hand-off): report it.
 

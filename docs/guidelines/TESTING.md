@@ -325,7 +325,7 @@ Pinned by `ci/test_lanes.sh` (planning, acquisition, cancel, infrastructure move
 Automatic, while the session lives: `bash ci/ci-wait.sh <ticket> --ack` run in the background polls the
 board over ssh (every 30 s, retrying dropped connections, no model turns spent) and exits with the
 verdict and the first 80 lines of `result.md`; exit 0 merged/deployed/green, 1 red/conflict/stale/error,
-3 gave up (`--max-wait`, default 24 h). Nothing is consumed: the ticket keeps its status and
+4 superseded, 3 gave up (`--max-wait`, default 24 h). Nothing is consumed: the ticket keeps its status and
 `result.md`, so if the wait, the session or the laptop is gone the manual route below still works
 (`--ack` only hides the ticket from the `ci-next.sh` list). Pinned by `ci/test_wait.sh`.
 
@@ -349,9 +349,17 @@ any docker host checkout to main. **Anything else:** fix, push, hand off again.
 | `conflict` | the rebase onto `origin/main` conflicts: rebase locally, resolve, push, hand off again |
 | `stale` | `origin/main` kept moving under the run (someone merged by hand) three times |
 | `error` | the runner could not run the ticket (commit not on origin, push refused, ...) |
+| `superseded` | not run to the end: a newer queued ticket covers it (`runner.sh::ticket_covers`: the same branch pushed again, or a commit containing this one, asking for at least as much; deploys excepted); `result.md` names that ticket (`test_runner.sh` "supersede_queued") |
 
 ### What the runner does
 
+0. Before each pick-up, finishes every queued ticket a newer queued one covers as `superseded`
+   (`supersede_queued`). A running ticket is stopped the same way during its full tier
+   (`lanes.sh::superseded_now`, checked every `CI_SUPERSEDE_POLL_S`, default 60 s) while more than
+   `CI_SUPERSEDE_MIN_LEFT_S` (default 900 s) of its expected time (the longest lane's suite medians) is
+   left: the newer ticket then lands sooner by what was left. Closer to the end it finishes and banks
+   its verdict (user request 2027-01-01; `test_runner.sh` "supersede_queued", `test_lanes.sh` "a newer
+   ticket that contains this one stops the lanes").
 1. Takes the Node3 lock (`LOCK_OWNER=ci-runner`), fetches, checks out the commit and rebases it
    onto `origin/main`. What is tested is exactly what would land; nobody else moves `main`.
 2. **Docs-only change** (only `docs/`, `wiki/`, `openspec/`, top-level `*.md`): the five audits,

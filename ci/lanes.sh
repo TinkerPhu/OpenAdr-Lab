@@ -20,6 +20,8 @@ LANE_HOSTS_CONF="${CI_LANE_HOSTS:-}"          # extra hosts, priority order; emp
 LANE_LEASE_MIN=45                              # an extra lane's lock; the heartbeat renews it
 LANE_HEARTBEAT_S="${CI_LANE_HEARTBEAT_S:-900}"
 LANE_POLL_S="${CI_LANE_POLL_S:-5}"
+SUPERSEDE_POLL_S="${CI_SUPERSEDE_POLL_S:-60}"          # how often a running full tier looks for a newer ticket
+SUPERSEDE_MIN_LEFT_S="${CI_SUPERSEDE_MIN_LEFT_S:-900}" # less than this left: finish and bank the verdict
 LANE_GUARD_HOSTS="${CI_LANE_GUARD_HOSTS-Node1}"  # hosts that also serve something else
 LANE_MAX_LOAD="${CI_LANE_MAX_LOAD:-2.0}"
 LANE_MIN_MEM_MB="${CI_LANE_MIN_MEM_MB:-1500}"
@@ -290,9 +292,32 @@ lanes_result_block() {
 # lane_step_name <suite> <host> - the step row: run_all_tests.sh --e2e [Node3]
 lane_step_name() { echo "run_all_tests.sh $(suite_flags "$1") [$2]"; }
 
-# full_tier <selected suites> - 0 when every full-tier suite passed
+# superseded_now <expected seconds> <start epoch> - 0, with SUPERSEDED_BY set, when a newer queued ticket
+# covers this one (runner.sh::covering_ticket) and more than SUPERSEDE_MIN_LEFT_S of the full tier's
+# expected time is left: the newer ticket then lands sooner, by what is left, than after this one. Looks
+# at most every SUPERSEDE_POLL_S (user request 2027-01-01: cancel a run a newer hand-off contains).
+superseded_now() {
+    local now; now=$(date +%s)
+    [ $((now - SUPERSEDE_CHECKED)) -ge "$SUPERSEDE_POLL_S" ] || return 1
+    SUPERSEDE_CHECKED=$now
+    [ $(( $1 - (now - $2) )) -gt "$SUPERSEDE_MIN_LEFT_S" ] || return 1
+    SUPERSEDED_BY="$(covering_ticket "$TICKET_NAME")"
+    [ -n "$SUPERSEDED_BY" ]
+}
+
+# lanes_expected_s - the longest lane's planned seconds (the sum of its suites' medians on that host)
+lanes_expected_s() {
+    local i s sum max=0
+    for i in "${!plan_hosts[@]}"; do
+        sum=0; for s in ${plan_suites[i]}; do sum=$((sum + $(lane_suite_seconds "$s" "${plan_hosts[i]}"))); done
+        [ "$sum" -le "$max" ] || max=$sum
+    done
+    echo "$max"
+}
+
+# full_tier <selected suites> - 0 when every full-tier suite passed (not when a newer ticket stopped it)
 full_tier() {
-    local suites="" s n line i h rows pid cancelled=no pending any_test d
+    local suites="" s n line i h rows pid cancelled=no pending any_test d expected t_start
     local -a plan_hosts=() plan_suites=() pids=() cancelled_lane=()
     for s in $1; do [ -z "$(suite_flags "$s")" ] || suites="$suites $s"; done
     suites="${suites# }"; [ -n "$suites" ] || return 0
@@ -313,7 +338,9 @@ full_tier() {
         pids[i]=$!
     done
     set +m
-    # Wait for every lane; the first suite that fails a test stops the others.
+    SUPERSEDED_BY=""; SUPERSEDE_CHECKED=0; expected="$(lanes_expected_s)"; t_start=$(date +%s)
+    # Wait for every lane; the first suite that fails a test stops the others, and so does a newer
+    # ticket that contains this one while enough is left.
     while :; do
         pending=0; any_test=""
         for i in "${!plan_hosts[@]}"; do
@@ -330,13 +357,21 @@ full_tier() {
                 cancelled_lane[i]="stopped: a suite failed on $any_test"
                 kill -TERM -- "-${pids[i]}" 2>/dev/null
             done
+        elif [ "$cancelled" = no ] && superseded_now "$expected" "$t_start"; then
+            cancelled=yes
+            log "$SUPERSEDED_BY contains this commit and more than $((SUPERSEDE_MIN_LEFT_S / 60)) min are left: stopping the lanes"
+            for i in "${!plan_hosts[@]}"; do
+                [ -e "$TICKET_DIR/lane.${plan_hosts[i]}.done" ] && continue
+                cancelled_lane[i]="stopped: superseded by $SUPERSEDED_BY"
+                kill -TERM -- "-${pids[i]}" 2>/dev/null
+            done
         fi
         sleep "$LANE_POLL_S"
     done
     wait
     fold_lanes "$cancelled"
     [ "$LANE_PUBLISHED" = no ] || { lane_unpublish; LANE_PUBLISHED=no; }
-    [ -z "$FAILED_STEP" ]
+    [ -z "$FAILED_STEP" ] && [ -z "$SUPERSEDED_BY" ]
 }
 
 # fold_lanes - the lanes' rows into STEPS and the lanes file; an infrastructure failure on an
@@ -366,7 +401,7 @@ fold_lanes() {
         [ -z "${cancelled_lane[i]:-}" ] || [ "$state" = red ] || state=cancelled
         LANE_LINES[i]="$h|$su|$state|$secs|$note"
     done
-    if [ -n "$moved" ] && [ -z "$FAILED_STEP" ]; then
+    if [ -n "$moved" ] && [ -z "$FAILED_STEP" ] && [ -z "$SUPERSEDED_BY" ]; then
         rows="$TICKET_DIR/lane.$CI_HOME_NAME.moved"
         ( run_lane "$CI_HOME_NAME" "$rows" $moved )
         secs=0

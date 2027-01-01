@@ -9,7 +9,8 @@
 # session is woken with the verdict and needs no ci-next. The polling happens in this shell, so
 # waiting costs no model turns however long the queue and the run take.
 #
-# Exit code: 0 merged, deployed or green; 1 red, conflict, stale or error; 3 gave up waiting.
+# Exit code: 0 merged, deployed or green; 1 red, conflict, stale or error; 3 gave up waiting;
+# 4 superseded: a newer ticket contains this commit and was run instead (result.md names it: wait for that one).
 # A dropped ssh connection is retried, never taken for a verdict.
 #
 # Nothing is consumed: the ticket on the CI host keeps its status and result.md, and without
@@ -49,7 +50,7 @@ while :; do
                 echo
                 echo "The full result and logs stay in the ticket on $CI_HOST. $BY_HAND"
                 [ "$ACK" = no ] || ci_board ack "$NAME" || true
-                case "$STATUS" in merged|deployed|green) exit 0 ;; *) exit 1 ;; esac ;;
+                case "$STATUS" in merged|deployed|green) exit 0 ;; superseded) exit 4 ;; *) exit 1 ;; esac ;;
         esac
     fi
     if [ "$SECONDS" -ge "$MAX_WAIT" ]; then
