@@ -18355,3 +18355,17 @@ in different messages.
 **Checked:** BFF 167 tests (new: `published_peak`, the crossing-slots effect test), fmt, clippy; the
 SQL round trip against a throwaway Postgres 16 on Node2; VTN UI 439 tests, tsc, eslint 0 errors;
 the two card tests failed against the old `PlanComparison`.
+
+## An objective switch is compared like a publish (feat/steering-objective-switch)
+
+2027-01-01. User request: "when changing objective, also treat it the same as publish. start a progress bar
+and set current plan as old plan to compare with". The Steering page's fleet plan card now opens on the
+newest change, a publish or an objective switch (`utils/planChange.ts::planChanges`, the switch from
+`fleetObjective.ts::objectiveSwitch`, changes up to 10 minutes apart being one switch). The one
+`PlanChange` type (since, eventId?, vens) drives the fleet plan query and the effect query through one
+client helper (`setChange`); the BFF effect route reads an event only when `eventID` is given, otherwise it
+compares the listed VENs (`routes/steering.rs::listed_vens`). BDD: `fleet_objective_control.feature`
+"An objective switch is compared like a publish, against the plan from before it".
+
+Issue: `cargo fmt` had not been applied to `steering_sql_tests.rs` in the tiles commit (a file only
+compiled for `--ignored` SQL tests is still formatted by `cargo fmt --check`); formatted here.

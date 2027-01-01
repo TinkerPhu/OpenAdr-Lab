@@ -40,6 +40,16 @@ Feature: The fleet commands its VENs' objectives (fleet objective control)
     And within 120 seconds the BFF serves the plan of "ven-1" as an "opportunistic" plan with a kW per asset
     And that plan is not the one the fleet plan listed from before the change
 
+  # The Steering page compares an objective switch as it does a publish: the plan from just before
+  # it against now, with a bar over the switched VENs (SignalEffectCard.test.tsx, planChange.ts).
+  Scenario: An objective switch is compared like a publish, against the plan from before it
+    Given within 30 seconds VEN-1 runs its profile objective and no fleet command
+    And I wait for the fleet plan to carry the plan the VEN is working to
+    When the fleet commands "ven-1" to run "opportunistic"
+    Then within 30 seconds the BFF notes when the objective of "ven-1" changed
+    And within 180 seconds the fleet plan since that change counts "ven-1" replanned, 1 of 1
+    And the effect of that change shows "ven-1" replanned against its plan from before
+
   # A USAGE_FORECAST asked for at frequency 0 (ad hoc) goes out when the plan's objective changes,
   # not only on the 15-minute cadence (openspec `opportunistic-objective` 6.4).
   Scenario: A VEN reports its usage forecast at once when the fleet switches its objective

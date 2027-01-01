@@ -1,4 +1,5 @@
 import type { FleetVenLive, VenObjective } from "../api/types";
+import { compareVenNames } from "./venOrder";
 
 /**
  * The objectives a fleet-wide switch may offer: those every VEN that declares its objectives
@@ -26,23 +27,36 @@ export function objectiveCounts(vens: FleetVenLive[]): Record<string, number> {
 /** Objective changes this close together are one switch: the BFF moves a fleet one VEN at a time. */
 const SWITCH_GAP_MS = 10 * 60_000;
 
+/** The newest objective switch: when it began, the VENs it moved (in number order), and to what. */
+export type ObjectiveSwitch = { at: string; vens: string[]; mix: string };
+
 /**
- * When the newest objective switch began: the first change of the newest run of changes (as the BFF
- * saw them, `objectiveChangedAt`), so a fleet switch is measured from before its first VEN changed,
- * not from its last.
+ * The newest objective switch: the newest run of changes (as the BFF saw them,
+ * `objectiveChangedAt`), measured from its first change, so a fleet switch is compared from before
+ * its first VEN changed, not from its last.
  */
-export function latestObjectiveSwitch(vens: FleetVenLive[]): string | undefined {
+export function objectiveSwitch(vens: FleetVenLive[]): ObjectiveSwitch | undefined {
   const changes = vens
-    .map((v) => v.objectiveChangedAt)
-    .filter((t): t is string => typeof t === "string")
-    .sort((a, b) => Date.parse(a) - Date.parse(b));
-  let start: string | undefined;
+    .filter((v): v is FleetVenLive & { objectiveChangedAt: string } => typeof v.objectiveChangedAt === "string")
+    .sort((a, b) => Date.parse(a.objectiveChangedAt) - Date.parse(b.objectiveChangedAt));
+  let run: typeof changes = [];
   let previousMs = -Infinity;
-  for (const t of changes) {
-    if (Date.parse(t) - previousMs > SWITCH_GAP_MS) start = t;
-    previousMs = Date.parse(t);
+  for (const v of changes) {
+    const ms = Date.parse(v.objectiveChangedAt);
+    run = ms - previousMs > SWITCH_GAP_MS ? [v] : [...run, v];
+    previousMs = ms;
   }
-  return start;
+  if (run.length === 0) return undefined;
+  return {
+    at: run[0].objectiveChangedAt,
+    vens: run.map((v) => v.venName).sort(compareVenNames),
+    mix: objectiveMix(objectiveCounts(run)),
+  };
+}
+
+/** When the newest objective switch began (`objectiveSwitch`). */
+export function latestObjectiveSwitch(vens: FleetVenLive[]): string | undefined {
+  return objectiveSwitch(vens)?.at;
 }
 
 /** "opportunistic 3 · min_cost 2": the objectives behind a fleet view, most VENs first. */

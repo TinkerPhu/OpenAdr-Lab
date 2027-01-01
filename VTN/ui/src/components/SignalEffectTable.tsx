@@ -1,6 +1,6 @@
 import { Alert, Stack, Typography } from "@mui/material";
 import { useSignalEffect } from "../api/hooks";
-import type { SignalFreedom, VenSignalEffect } from "../api/types";
+import type { PlanChange, SignalFreedom, VenSignalEffect } from "../api/types";
 import { HourStrip } from "./HourStrip";
 import { hourSlices, selectModeOf, type SelectMode, type Slices } from "../utils/dayPattern";
 import type { CursorKeys } from "@lab/ui/TimeSeriesChart";
@@ -54,16 +54,15 @@ function FreedomLine({ f }: { f: SignalFreedom }) {
  * only that VEN on the page (`onPickVen`): the page's one plan chart is the per-VEN chart.
  */
 export function SignalEffectTable({
-  eventId,
-  since,
+  change,
   window,
   selection,
   onSelect,
   chosenVens = [],
   onPickVen,
 }: {
-  eventId: string;
-  since: string;
+  /** The published signal or objective switch whose effect the rows show. */
+  change: PlanChange;
   /** The page's time window: only its hours are shown. */
   window?: { tMin: number; tMax: number };
   /** The page's selection of time slices; absent: the hours are not selectable. */
@@ -74,7 +73,7 @@ export function SignalEffectTable({
   /** A click on a VEN's row: show only that VEN on the page. */
   onPickVen?: (ven: string) => void;
 }) {
-  const effect = useSignalEffect(eventId, since);
+  const effect = useSignalEffect(change);
   // A failed refresh keeps the last table; only no table at all says it cannot be read.
   if (effect.isError && !effect.data) {
     return (

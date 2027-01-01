@@ -6,6 +6,13 @@ function requestId(): string {
   return `${Date.now()}-${++reqCounter}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+/** A change's query parameters, the same for the fleet plan and the effect routes. */
+function setChange(q: URLSearchParams, change: PlanChange) {
+  q.set("since", change.since);
+  if (change.eventId) q.set("eventID", change.eventId);
+  if (change.vens.length > 0) q.set("vens", change.vens.join(","));
+}
+
 export class BffApi {
   constructor(public baseUrl: string = "") {}
 
@@ -124,11 +131,7 @@ export class BffApi {
   async fleetPlan(atIso?: string, change?: PlanChange): Promise<FleetPlan> {
     const q = new URLSearchParams();
     if (atIso) q.set("at", atIso);
-    if (change) {
-      q.set("since", change.since);
-      if (change.eventId) q.set("eventID", change.eventId);
-      if (change.vens.length > 0) q.set("vens", change.vens.join(","));
-    }
+    if (change) setChange(q, change);
     const qs = q.toString();
     const r = await this.getReq(`/api/fleet/plan${qs ? `?${qs}` : ""}`);
     if (!r.ok) throw new Error(`fleet plan ${r.status}`);
@@ -288,8 +291,10 @@ export class BffApi {
     return (await r.json()).published;
   }
 
-  async signalEffect(eventId: string, since: string): Promise<SignalEffect> {
-    const q = `?eventID=${encodeURIComponent(eventId)}&since=${encodeURIComponent(since)}`;
+  async signalEffect(change: PlanChange): Promise<SignalEffect> {
+    const params = new URLSearchParams();
+    setChange(params, change);
+    const q = `?${params}`;
     const r = await this.getReq(`/api/steering/effect${q}`);
     if (!r.ok) throw new Error(`signal effect ${r.status}`);
     return r.json();

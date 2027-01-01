@@ -245,6 +245,38 @@ def step_plan_before_change(context, ven):
     context.plan_before_change = mine[0]["planId"]
 
 
+@then('within {seconds:d} seconds the fleet plan since that change counts "{ven}" replanned, {done:d} of {total:d}')
+def step_switch_progress(context, seconds, ven, done, total):
+    # What the Steering page's bar asks for an objective switch: the change, its VENs, no event.
+    params = {"since": context.objective_changed_at, "vens": ven}
+
+    def progress():
+        r = bff_get("/api/fleet/plan", params=params)
+        assert r.ok, f"GET /api/fleet/plan {params}: {r.status_code} {r.text[:200]}"
+        return r.json().get("replanProgress")
+
+    found = poll_until(
+        progress,
+        lambda p: p is not None and p["replanned"] == done,
+        timeout=seconds,
+        interval=5,
+        description=f"{ven} replanned since the objective switch",
+    )
+    assert (found["replanned"], found["total"]) == (done, total), found
+    assert [v["venName"] for v in found["replannedVens"]] == [ven], found
+
+
+@then('the effect of that change shows "{ven}" replanned against its plan from before')
+def step_switch_effect(context, ven):
+    params = {"since": context.objective_changed_at, "vens": ven}
+    r = bff_get("/api/steering/effect", params=params)
+    assert r.ok, f"GET /api/steering/effect {params}: {r.status_code} {r.text[:200]}"
+    rows = r.json()["vens"]
+    assert [v["ven"] for v in rows] == [ven], "only the switched VEN is compared"
+    assert rows[0]["replanned"] and rows[0]["beforePlanId"], rows[0]
+    assert rows[0]["beforePlanId"] != rows[0]["afterPlanId"], rows[0]
+
+
 @then('within {seconds:d} seconds the BFF serves the plan of "{ven}" as an "{objective}" plan with a kW per asset')
 def step_bff_serves_ven_plan(context, seconds, ven, objective):
     def plan():

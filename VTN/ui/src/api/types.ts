@@ -249,13 +249,16 @@ export type FleetPlanPoint = {
   contributingVens: number;
 };
 
-/** A change whose replan progress a fleet plan query asks for. */
+/**
+ * A change to the fleet's plan: a published event, or an objective switch (no `eventId`). The fleet
+ * plan query counts its replans, the effect query compares each VEN's plan before it with now.
+ */
 export type PlanChange = {
-  /** When the change happened (ISO 8601). */
+  /** When the change happened (ISO 8601): the event's creation, the switch's first change. */
   since: string;
   /** The event it published, so a VEN counts only after it saw it. */
   eventId?: string;
-  /** The VENs it targeted; empty means every VEN. */
+  /** The VENs it targeted, or the VENs the switch moved; empty means every VEN. */
   vens: string[];
 };
 

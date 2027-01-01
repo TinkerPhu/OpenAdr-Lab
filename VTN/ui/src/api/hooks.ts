@@ -164,11 +164,12 @@ export function useFleetPlan(atIso?: string, enabled = true, change?: PlanChange
 }
 
 /** What one published signal did, polled while the VENs replan (`GET /api/steering/effect`). */
-export function useSignalEffect(eventId: string, since: string) {
+/** What one change did per VEN: a published event, or an objective switch of the listed VENs. */
+export function useSignalEffect(change: PlanChange) {
   const { api } = useBffContext();
   return useQuery({
-    queryKey: ["steering", "effect", eventId, since],
-    queryFn: () => api.signalEffect(eventId, since),
+    queryKey: ["steering", "effect", change.eventId, change.since, change.vens],
+    queryFn: () => api.signalEffect(change),
     refetchInterval: 30_000,
     // The previous publish's table stays until the new one's arrives.
     placeholderData: (previous) => previous,

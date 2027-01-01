@@ -6,8 +6,8 @@ import type { SignalEffect } from "../api/types";
 let answer: { data?: SignalEffect; isError?: boolean } = {};
 const asked: unknown[] = [];
 vi.mock("../api/hooks", () => ({
-  useSignalEffect: (eventId: string, since: string) => {
-    asked.push([eventId, since]);
+  useSignalEffect: (change: { eventId?: string; since: string }) => {
+    asked.push([change.eventId, change.since]);
     return answer;
   },
 }));
@@ -45,7 +45,7 @@ const effect = (over: Partial<SignalEffect> = {}): SignalEffect => ({
 describe("SignalEffectTable", () => {
   it("SignalEffectTable_shows_what_each_asset_moved_and_the_freedom_a_tariff_took", () => {
     answer = { data: effect() };
-    render(<SignalEffectTable eventId="ev-1" since="2026-12-28T14:00:00Z" />);
+    render(<SignalEffectTable change={{ eventId: "ev-1", since: "2026-12-28T14:00:00Z", vens: [] }} />);
     expect(asked).toContainEqual(["ev-1", "2026-12-28T14:00:00Z"]);
     expect(screen.getByTestId("signal-effect-ven-1-assets")).toHaveTextContent("ev +7.0 / −7.0 kWh");
     // The row reads left to right: the VEN, its change per hour (8 kW before, 1 after), then totals.
@@ -59,14 +59,14 @@ describe("SignalEffectTable", () => {
   it("SignalEffectTable_shows_only_the_hours_of_the_page_window", () => {
     answer = { data: effect() };
     const window = { tMin: Date.parse("2026-12-28T19:00:00Z"), tMax: Date.parse("2026-12-30T19:00:00Z") };
-    render(<SignalEffectTable eventId="ev-1" since="2026-12-28T14:00:00Z" window={window} />);
+    render(<SignalEffectTable change={{ eventId: "ev-1", since: "2026-12-28T14:00:00Z", vens: [] }} window={window} />);
     // The only compared hour (18:00-19:00Z) ended at the window's start: no column for it.
     expect(screen.getByTestId("signal-effect-ven-1")).toHaveTextContent(/^ven-1yes/);
   });
 
   it("SignalEffectTable_names_the_envelope_a_limit_cuts", () => {
     answer = { data: effect({ freedom: { envelopeCutKwh: 8, venHoursTouched: 2, extraCostEur: null } }) };
-    render(<SignalEffectTable eventId="ev-2" since="2026-12-28T14:00:00Z" />);
+    render(<SignalEffectTable change={{ eventId: "ev-2", since: "2026-12-28T14:00:00Z", vens: [] }} />);
     expect(screen.getByTestId("signal-effect-freedom")).toHaveTextContent(
       "envelope cut 8.0 kWh · 2 VEN-hours touched · extra cost unknown",
     );
@@ -74,7 +74,7 @@ describe("SignalEffectTable", () => {
 
   it("SignalEffectTable_says_so_when_the_effect_cannot_be_read", () => {
     answer = { isError: true };
-    render(<SignalEffectTable eventId="ev-3" since="2026-12-28T14:00:00Z" />);
+    render(<SignalEffectTable change={{ eventId: "ev-3", since: "2026-12-28T14:00:00Z", vens: [] }} />);
     expect(screen.getByTestId("signal-effect-unavailable")).toBeInTheDocument();
   });
 
@@ -83,12 +83,12 @@ describe("SignalEffectTable", () => {
     answer = { data: effect() };
     const picked: string[] = [];
     const { rerender } = render(
-      <SignalEffectTable eventId="ev-4" since="2026-12-28T14:00:00Z" onPickVen={(v) => picked.push(v)} />,
+      <SignalEffectTable change={{ eventId: "ev-4", since: "2026-12-28T14:00:00Z", vens: [] }} onPickVen={(v) => picked.push(v)} />,
     );
     fireEvent.click(screen.getByTestId("signal-effect-ven-2"));
     expect(picked).toEqual(["ven-2"]);
     rerender(
-      <SignalEffectTable eventId="ev-4" since="2026-12-28T14:00:00Z" chosenVens={["ven-2"]} onPickVen={() => {}} />,
+      <SignalEffectTable change={{ eventId: "ev-4", since: "2026-12-28T14:00:00Z", vens: [] }} chosenVens={["ven-2"]} onPickVen={() => {}} />,
     );
     expect(screen.getByTestId("signal-effect-ven-2")).toHaveClass("Mui-selected");
     expect(screen.getByTestId("signal-effect-ven-1")).not.toHaveClass("Mui-selected");
@@ -98,7 +98,7 @@ describe("SignalEffectTable", () => {
     const none = effect();
     none.vens = none.vens.map((v) => ({ ...v, hours: [] }));
     answer = { data: none };
-    render(<SignalEffectTable eventId="ev-5" since="2026-12-28T14:00:00Z" />);
+    render(<SignalEffectTable change={{ eventId: "ev-5", since: "2026-12-28T14:00:00Z", vens: [] }} />);
     expect(screen.getByTestId("signal-effect-no-hours")).toBeInTheDocument();
   });
 });

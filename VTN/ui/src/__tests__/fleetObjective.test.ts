@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  fleetObjectiveChoices, latestObjectiveSwitch, objectiveCounts, objectiveMix, sourceLabel,
+  fleetObjectiveChoices, latestObjectiveSwitch, objectiveCounts, objectiveMix, objectiveSwitch, sourceLabel,
 } from "../utils/fleetObjective";
 import { instantBefore } from "../utils/fleetPlan";
 import type { FleetVenLive } from "../api/types";
@@ -79,6 +79,25 @@ describe("latestObjectiveSwitch", () => {
       "2026-10-17T12:05:00Z",
     );
     expect(latestObjectiveSwitch([ven("ven-1")])).toBeUndefined();
+  });
+
+  it("objectiveSwitch_names_the_vens_of_the_newest_switch_in_number_order_and_what_they_switched_to", () => {
+    const on = (name: string, at: string, objective: string) => ({
+      ...ven(name, [objective]),
+      objectiveChangedAt: at,
+    });
+    const vens = [
+      on("ven-1", "2026-10-17T08:00:00Z", "min_cost"),
+      on("ven-10", "2026-10-17T10:04:00Z", "opportunistic"),
+      on("ven-2", "2026-10-17T10:00:00Z", "opportunistic"),
+      on("ven-3", "2026-10-17T10:02:00Z", "min_cost"),
+    ];
+    expect(objectiveSwitch(vens)).toEqual({
+      at: "2026-10-17T10:00:00Z",
+      vens: ["ven-2", "ven-3", "ven-10"],
+      mix: "opportunistic 2 · min_cost 1",
+    });
+    expect(objectiveSwitch([ven("ven-1")])).toBeUndefined();
   });
 });
 

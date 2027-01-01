@@ -54,15 +54,37 @@ async fn fleet_flexibility(ctx: &AppCtx) -> (Vec<String>, BTreeMap<String, Flexi
 
 #[derive(Debug, Deserialize)]
 pub struct EffectQuery {
+    /// The published signal; absent for a change without one (an objective switch).
     #[serde(rename = "eventID")]
-    pub event_id: String,
-    /// When the signal changed (the event's `createdDateTime`, or its last edit); "before" is the
-    /// plan each VEN had stored just before this instant.
+    pub event_id: Option<String>,
+    /// When the signal changed (the event's `createdDateTime`, or its last edit; the switch's
+    /// first change); "before" is the plan each VEN had stored just before this instant.
     pub since: chrono::DateTime<Utc>,
+    /// Without an event: the VENs the change reached, comma-separated; absent is every VEN.
+    pub vens: Option<String>,
 }
 
-/// `GET /api/steering/effect?eventID=&since=`: what one published signal did to the targeted VENs'
-/// plans, per VEN, asset and hour, the fleet sum, and its freedom score (`signal_effect::effect`).
+/// The VENs of `known` a change without an event reached: those listed, every VEN when none is.
+fn listed_vens(listed: &[String], known: &[String]) -> Vec<String> {
+    let every = listed.is_empty();
+    known
+        .iter()
+        .filter(|v| every || listed.contains(v))
+        .cloned()
+        .collect()
+}
+
+/// An event's intervals, its import limits per interval, and the VENs of `known` it reaches.
+type Span = (chrono::DateTime<Utc>, chrono::DateTime<Utc>);
+type EventSignal = (
+    Vec<Span>,
+    Vec<(chrono::DateTime<Utc>, chrono::DateTime<Utc>, f64)>,
+    Vec<String>,
+);
+
+/// `GET /api/steering/effect?eventID=&since=` (or `?since=&vens=` for an objective switch): what
+/// one change did to the reached VENs' plans, per VEN, asset and hour, the fleet sum, and its
+/// freedom score (`signal_effect::effect`). A change without an event takes no intervals.
 pub async fn get_effect(
     State(ctx): State<AppCtx>,
     Query(q): Query<EffectQuery>,
@@ -70,9 +92,43 @@ pub async fn get_effect(
     use crate::signal_effect::{effect, Signal};
     let pool = store(&ctx).await?;
     let now = Utc::now();
+    let (known, flex) = fleet_flexibility(&ctx).await;
+    let (intervals, limits, reached) = match &q.event_id {
+        Some(id) => event_signal(&ctx, id, &known).await?,
+        None => (
+            vec![],
+            vec![],
+            listed_vens(&ven_list(q.vens.as_deref()), &known),
+        ),
+    };
+    let before =
+        crate::fleet_plan::latest_plans_at(&pool, q.since - chrono::Duration::milliseconds(1))
+            .await
+            .map_err(|e| failed("plan read", e))?;
+    let after = crate::fleet_plan::latest_plans_at(&pool, now)
+        .await
+        .map_err(|e| failed("plan read", e))?;
+    let grid = crate::signal_effect::hour_grid(now, crate::signal_effect::EFFECT_HOURS);
+    let signal = Signal {
+        since: q.since,
+        vens: &reached,
+        intervals: &intervals,
+        limits: &limits,
+    };
+    Ok(Json(json!(effect(
+        &signal, &before, &after, &known, &flex, &grid
+    ))))
+}
+
+/// Reads one event from the VTN: its intervals, import limits and reached VENs (`EventSignal`).
+async fn event_signal(
+    ctx: &AppCtx,
+    event_id: &str,
+    known: &[String],
+) -> Result<EventSignal, RouteError> {
     let raw = ctx
         .business
-        .get_json(&format!("/events/{}", q.event_id), None)
+        .get_json(&format!("/events/{event_id}"), None)
         .await
         .map_err(|e| failed("event read", e))?;
     let event: lab_core::event_timing::OadrEvent = serde_json::from_value(raw).map_err(|e| {
@@ -100,29 +156,12 @@ pub async fn get_effect(
             Some((i.start, i.end, kw))
         })
         .collect();
-    let before =
-        crate::fleet_plan::latest_plans_at(&pool, q.since - chrono::Duration::milliseconds(1))
-            .await
-            .map_err(|e| failed("plan read", e))?;
-    let after = crate::fleet_plan::latest_plans_at(&pool, now)
-        .await
-        .map_err(|e| failed("plan read", e))?;
-    let (known, flex) = fleet_flexibility(&ctx).await;
     let reached = crate::ven_targets::reached_vens(
         &crate::fleet_signals::event_targets(&event),
-        &known,
-        &crate::ven_targets::read(&ctx).await,
+        known,
+        &crate::ven_targets::read(ctx).await,
     );
-    let grid = crate::signal_effect::hour_grid(now, crate::signal_effect::EFFECT_HOURS);
-    let signal = Signal {
-        since: q.since,
-        vens: &reached,
-        intervals: &intervals,
-        limits: &limits,
-    };
-    Ok(Json(json!(effect(
-        &signal, &before, &after, &known, &flex, &grid
-    ))))
+    Ok((intervals, limits, reached))
 }
 
 /// `GET /api/fleet/plan-accuracy?vens=`: how far the summed plan of those VENs (absent: every
@@ -148,14 +187,24 @@ pub async fn get_plan_accuracy(
 mod tests {
     use axum::http::{Method, StatusCode};
 
+    use super::listed_vens;
     use crate::test_support::send;
     use crate::AppCtx;
+
+    #[test]
+    fn listed_vens_keeps_the_known_listed_ones_in_known_order_and_none_listed_is_every_ven() {
+        let known: Vec<String> = ["ven-1", "ven-2", "ven-10"].map(String::from).to_vec();
+        let listed: Vec<String> = ["ven-10", "ven-1", "ven-99"].map(String::from).to_vec();
+        assert_eq!(listed_vens(&listed, &known), ["ven-1", "ven-10"]);
+        assert_eq!(listed_vens(&[], &known), known);
+    }
 
     #[tokio::test]
     async fn the_steering_routes_need_the_store() {
         for uri in [
             "/api/fleet/plan-accuracy",
             "/api/steering/effect?eventID=e1&since=2026-12-24T10:00:00Z",
+            "/api/steering/effect?since=2026-12-24T10:00:00Z&vens=ven-2,ven-3",
         ] {
             let (status, _) = send(AppCtx::for_test(), Method::GET, uri, None).await;
             assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{uri}");

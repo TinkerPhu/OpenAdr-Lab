@@ -522,7 +522,12 @@ the Fleet page.
   **Signals ▾** switches each tariff group and each limit on or off, with All and None. The kW axis
   fits the plan, not the limits: a limit far above the plan is cut off at the plot's top edge
   (user decision 2027-01-01; `FleetPlanChart.test.tsx`). Any earlier event can be picked instead of
-  the newest.
+  the newest. **An objective switch counts as a change like a publish** (user request 2027-01-01): the
+  card opens on whichever is newer, the newest publish or the newest switch of the VENs' objectives
+  (changes no more than 10 minutes apart form one switch), titled "before “objective switch: min_cost 11
+  · opportunistic 9”"; the plan from just before the switch is the old plan, the switched VENs get
+  progress chips, and the change table compares them the same way (`SignalEffectCard.test.tsx`,
+  `fleet_objective_control.feature` "An objective switch is compared like a publish …").
 - **Progress:** one chip per targeted VEN, carrying its name, filled from the left in the order the
   VENs replanned, the rest in number order (ven-2 before ven-10), with the count. A VEN counts once
   the plan it works to was adopted after it saw the event. **A new publish keeps the card:** the
