@@ -34,12 +34,14 @@ import { DraftEditLayer, type DraftDrag } from "./DraftEditLayer";
 import { fleetChartWindow, type ChartWindow } from "./fleetChartWindow";
 import { FleetSignalChart } from "./FleetSignalChart";
 import { PatternRows } from "./PatternRows";
+import { CellOperations } from "./CellOperations";
 import {
   dayPattern,
   intervalStartMs,
   patternMinutes,
   PATTERN_MINUTES,
   rotateToNow,
+  rowsInSlices,
   sliceRanges,
   slicesOf,
   slicesOfRows,
@@ -102,6 +104,7 @@ export function SignalEditor({
   window,
   draft,
   onDraft,
+  publishedId,
   selection,
   onSelect,
   signals,
@@ -117,6 +120,8 @@ export function SignalEditor({
   window: ChartWindow;
   draft: SignalDraft | null;
   onDraft: (draft: SignalDraft) => void;
+  /** The published entry the draft was loaded from, unedited; Save as names its tile too. */
+  publishedId?: number;
   selection: Slices;
   onSelect: (slices: number[], mode: SelectMode) => void;
   /** What the VTN announces over the window (`useFleetSignals`). */
@@ -189,7 +194,7 @@ export function SignalEditor({
         <Button size="small" variant="outlined" onClick={loadCurrent} disabled={!registry} data-testid={`${idPrefix}-load-current`}>
           Load current…
         </Button>
-        {shown && <SavedDrafts kind={kind} idPrefix={idPrefix} draft={shown} nowMs={nowMs} onLoad={onDraft} />}
+        {shown && <SavedDrafts kind={kind} idPrefix={idPrefix} draft={shown} publishedId={publishedId} nowMs={nowMs} onLoad={onDraft} />}
         <TextField
           size="small"
           label="Event name"
@@ -288,6 +293,7 @@ export function SignalEditor({
             revealRow={reveal}
             idPrefix={idPrefix}
           />
+          <CellOperations draft={shown} entries={registry} rows={rowsInSlices(shown, selection)} onChange={edit} idPrefix={idPrefix} />
           {lastResult && <PublishedNote result={lastResult} idPrefix={idPrefix} />}
         </>
       )}
@@ -439,12 +445,14 @@ function SavedDrafts({
   kind,
   idPrefix,
   draft,
+  publishedId,
   nowMs,
   onLoad,
 }: {
   kind: SignalKind;
   idPrefix: string;
   draft: SignalDraft;
+  publishedId?: number;
   nowMs: number;
   onLoad: (d: SignalDraft) => void;
 }) {
@@ -514,7 +522,7 @@ function SavedDrafts({
               variant="contained"
               disabled={naming.trim() === "" || save.isPending}
               data-testid={`${idPrefix}-save-confirm`}
-              onClick={() => save.mutate({ kind: kind.id, name: naming.trim(), draft }, { onSuccess: () => setNaming(null) })}
+              onClick={() => save.mutate({ kind: kind.id, name: naming.trim(), draft, publishedId }, { onSuccess: () => setNaming(null) })}
             >
               Save
             </Button>

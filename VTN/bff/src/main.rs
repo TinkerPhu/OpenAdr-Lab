@@ -12,6 +12,7 @@ mod fleet_signals;
 mod fleet_store;
 mod plan_accuracy;
 mod planned_signals;
+mod published_peak;
 mod recorder;
 mod replan_progress;
 mod routes;

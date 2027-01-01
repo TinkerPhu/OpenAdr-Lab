@@ -177,6 +177,38 @@ def step_open_editor(context, ven):
     page.wait_for_selector('[data-testid^="handle-value-"]', state="attached", timeout=60000)
 
 
+@when("I select the editor columns {first:d} to {last:d} and add {delta:g} to the import price")
+def step_cell_operation(context, first, last, delta):
+    page = context.ui.page
+    context.cells_before = _price_cells(page)
+    context.op_columns = set(range(first, last + 1))
+    page.click(tid(f"{PREFIX}-col-{first}"))
+    page.click(tid(f"{PREFIX}-col-{last}"), modifiers=["Shift"])
+    page.wait_for_selector(f'{tid(f"{PREFIX}-ops-count")}:has-text("{last - first + 1} columns selected")', timeout=5000)
+    page.select_option(tid(f"{PREFIX}-ops-signal"), "PRICE")
+    page.select_option(tid(f"{PREFIX}-ops-op"), "add")
+    page.fill(tid(f"{PREFIX}-ops-operand"), str(delta))
+    page.click(tid(f"{PREFIX}-ops-apply"))
+    context.op_delta = delta
+
+
+@then("only those columns' import price changed, each by the amount added")
+def step_cell_operation_result(context):
+    page = context.ui.page
+    after = poll_until(
+        lambda: _price_cells(page),
+        lambda c: any(c.get(k) != v for k, v in context.cells_before.items()),
+        timeout=10,
+        description="the operation reaches the rows",
+    )
+    for cell, before in context.cells_before.items():
+        col = int(cell.rsplit("-", 1)[1])
+        if col in context.op_columns:
+            assert abs(float(after[cell]) - (float(before) + context.op_delta)) < 1e-9, (cell, before, after[cell])
+        else:
+            assert after[cell] == before, (cell, before, after[cell])
+
+
 @when("I drag a price handle on the chart to the top of the plot")
 def step_drag_handle(context):
     page = context.ui.page

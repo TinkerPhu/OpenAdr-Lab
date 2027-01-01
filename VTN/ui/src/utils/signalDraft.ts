@@ -97,6 +97,22 @@ export function setValue<S extends EditableSeries>(
   return withRow(draft, row, (r) => ({ ...r, values: { ...r.values, [type]: value } }));
 }
 
+/** Replaces `type` on each of `rows` by `f` of its old value: the one way a selection is edited. */
+export function mapRows<S extends EditableSeries>(
+  draft: S,
+  type: string,
+  rows: number[],
+  f: (old: number | null) => number | null,
+): S {
+  const set = new Set(rows);
+  return {
+    ...draft,
+    intervals: draft.intervals.map((r, i) =>
+      set.has(i) ? { ...r, values: { ...r.values, [type]: f(r.values[type]) } } : r,
+    ),
+  };
+}
+
 /** Sets `type` to `value` on each of `rows`: Enter on a selection of cells. */
 export function fillRows<S extends EditableSeries>(
   draft: S,
@@ -104,13 +120,7 @@ export function fillRows<S extends EditableSeries>(
   rows: number[],
   value: number | null,
 ): S {
-  const set = new Set(rows);
-  return {
-    ...draft,
-    intervals: draft.intervals.map((r, i) =>
-      set.has(i) ? { ...r, values: { ...r.values, [type]: value } } : r,
-    ),
-  };
+  return mapRows(draft, type, rows, () => value);
 }
 
 function parseCell(token: string): number | null {

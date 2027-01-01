@@ -232,6 +232,45 @@ def step_published_first(context, ven):
     assert len(newest["draft"]["intervals"]) == 24, newest
 
 
+def _newest_published():
+    r = bff_get("/api/steering/published", params={"kind": "tariff"})
+    assert r.status_code == 200, r.text
+    return r.json()["published"][0]
+
+
+@when('I save that published tariff as a draft named "{name}"')
+def step_save_published(context, name):
+    newest = _newest_published()
+    assert newest["eventID"] == context.steering_publish["event"]["id"], newest
+    # What the page sends for Save as on a pattern loaded from its tile, unedited.
+    r = bff_put(
+        "/api/steering/drafts",
+        json={"kind": "tariff", "name": name, "draft": newest["draft"], "publishedId": newest["id"]},
+    )
+    assert r.status_code == 200, r.text
+    context.add_cleanup(lambda: bff_delete(f"/api/steering/drafts?kind=tariff&name={name}"))
+
+
+@then('the published tariffs list that publish first, named "{name}"')
+def step_published_named(context, name):
+    newest = _newest_published()
+    assert newest["eventID"] == context.steering_publish["event"]["id"], newest
+    assert newest["savedName"] == name, newest
+    assert name in _drafts(), "the save keeps the draft as well"
+
+
+@then("within {seconds:d} seconds the published tariffs give that publish a lowest peak import")
+def step_published_peak(context, seconds):
+    newest = poll_until(
+        _newest_published,
+        lambda p: p["eventID"] == context.steering_publish["event"]["id"] and p.get("lowestPeakImportKw") is not None,
+        timeout=seconds,
+        interval=10,
+        description="a lowest peak import once the targeted VEN replanned on the publish",
+    )
+    assert newest["lowestPeakImportKw"] >= 0, newest
+
+
 def _drafts():
     r = bff_get("/api/steering/drafts", params={"kind": "tariff"})
     assert r.status_code == 200, r.text

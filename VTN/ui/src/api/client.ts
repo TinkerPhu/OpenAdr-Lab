@@ -270,8 +270,9 @@ export class BffApi {
     return (await r.json()).drafts;
   }
 
-  async saveSteeringDraft(kind: string, name: string, draft: unknown): Promise<void> {
-    const r = await this.jsonReq("PUT", "/api/steering/drafts", { kind, name, draft });
+  /** Saves a draft; with `publishedId` (the draft is that published pattern, unedited) its tile is named too. */
+  async saveSteeringDraft(kind: string, name: string, draft: unknown, publishedId?: number): Promise<void> {
+    const r = await this.jsonReq("PUT", "/api/steering/drafts", { kind, name, draft, publishedId });
     if (!r.ok) throw new Error(`save draft ${r.status}`);
   }
 

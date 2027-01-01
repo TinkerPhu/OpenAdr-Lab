@@ -25,7 +25,7 @@ const plan = (points: FleetPlanPoint[], over: Partial<FleetPlan> = {}): FleetPla
 const after = new Date(PUBLISHED + 60_000).toISOString();
 const before = new Date(PUBLISHED - 3_600_000).toISOString();
 
-const queries: Record<string, { data?: FleetPlan; isError?: boolean }> = {};
+const queries: Record<string, { data?: FleetPlan; isError?: boolean; isPlaceholderData?: boolean }> = {};
 const askedFor: (string | undefined)[] = [];
 const changes: unknown[] = [];
 const signalsAsOf: (string | undefined)[] = [];
@@ -127,6 +127,23 @@ describe("PlanComparison", () => {
       ["ven-1", "false"],
     ]);
     expect(screen.getByTestId("plan-replan-progress")).toHaveTextContent("2 / 3");
+  });
+
+  it("PlanComparison_keeps_the_plans_and_the_bar_when_a_refresh_fails", () => {
+    queries.result.isError = true;
+    show();
+    expect(screen.queryByTestId("plan-comparison-unavailable")).toBeNull();
+    expect(screen.getByTestId("plan-chart-stub")).toBeInTheDocument();
+    expect(screen.getByTestId("plan-replan-progress")).toHaveTextContent("2 / 2");
+  });
+
+  it("PlanComparison_right_after_a_new_publish_keeps_the_previous_plans_and_empties_the_bar", () => {
+    // The hooks hand back the previous change's answer while the new one loads.
+    queries.result.isPlaceholderData = true;
+    show();
+    expect(screen.getByTestId("plan-chart-stub")).toBeInTheDocument();
+    expect(screen.getByTestId("plan-replan-progress")).toHaveTextContent("0 / 2");
+    expect(screen.getAllByTestId(/^replan-chip-/).map((c) => c.dataset.done)).toEqual(["false", "false"]);
   });
 
   it("draws the result with the reference behind it", () => {

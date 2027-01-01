@@ -433,4 +433,8 @@ export type PublishedPattern = {
   audience: string;
   vens: string[];
   draft: unknown;
+  /** The name it was saved under from its tile (Save as), if it was. */
+  savedName?: string | null;
+  /** The lowest peak import of the fleet plans made with it, once every targeted VEN replanned. */
+  lowestPeakImportKw?: number | null;
 };

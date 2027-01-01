@@ -92,6 +92,12 @@ export function SteeringPage() {
     const of = (id: SignalKind["id"]) => (d: SignalDraft) => setDrafts((all) => ({ ...all, [id]: d }));
     return { tariff: of("tariff"), limit: of("limit") };
   }, []);
+  // The published tile the draft was last loaded from: drawn selected, and, while the draft is still
+  // that very object, the one a Save as names too. Any edit makes a new draft, so an edited pattern
+  // names nothing (the tile stays selected).
+  const [fromTile, setFromTile] = useState<{ kind: SignalKind["id"]; id: number; draft: SignalDraft } | null>(null);
+  const tileOf = (kind: SignalKind["id"]) =>
+    fromTile && fromTile.kind === kind && fromTile.draft === drafts[kind] ? fromTile.id : undefined;
   const mine = useMemo(() => scoped(signals.data, selected), [signals.data, selected]);
   const minePlanned = useMemo(() => scoped(planned.data, selected), [planned.data, selected]);
 
@@ -117,7 +123,12 @@ export function SteeringPage() {
         kind={openKind}
         signals={signals.data}
         nowMs={nowMs}
-        onLoad={(d) => onDraft[openKind.id](rotateToNow(d, nowMs))}
+        selectedId={fromTile?.kind === openKind.id ? fromTile.id : undefined}
+        onLoad={(d, id) => {
+          const loaded = rotateToNow(d, nowMs);
+          setFromTile({ kind: openKind.id, id, draft: loaded });
+          onDraft[openKind.id](loaded);
+        }}
       />
 
       <Paper sx={{ p: 2 }} data-testid="steering-act-card">
@@ -137,6 +148,7 @@ export function SteeringPage() {
               window={COCKPIT_WINDOW}
               draft={drafts[l.kind.id]}
               onDraft={onDraft[l.kind.id]}
+              publishedId={tileOf(l.kind.id)}
               selection={selection}
               onSelect={onSelect}
               signals={mine}

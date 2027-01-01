@@ -49,6 +49,13 @@ Feature: Steering the fleet from one page (fleet steering)
     Then the publish removed the earlier tariff for "ven-2" and kept the limit
     And the published tariffs list that publish first, for "ven-2"
 
+  Scenario: A published tariff saved by name keeps its tile under that name, with the lowest peak planned with it
+    Given I create a rate-system program and save its ID
+    When the Steering editor publishes a daily tariff of 0.42 EUR/kWh to "ven-2"
+    And I save that published tariff as a draft named "bdd balance"
+    Then the published tariffs list that publish first, named "bdd balance"
+    And within 180 seconds the published tariffs give that publish a lowest peak import
+
   Scenario: A tariff draft saved by name is listed with its pattern and can be deleted
     When I save a tariff draft named "bdd evening" through the BFF
     Then the saved tariff drafts list "bdd evening" with its 24 intervals

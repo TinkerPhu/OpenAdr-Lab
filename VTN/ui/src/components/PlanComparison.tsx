@@ -6,7 +6,7 @@ import { instantBefore } from "../utils/fleetPlan";
 import { planSignals } from "../utils/planSignals";
 import { sliceRanges, type SelectMode, type Slices } from "../utils/dayPattern";
 import { FleetPlanChart } from "./FleetPlanChart";
-import { ReplanChips } from "./ReplanChips";
+import { ReplanChips, startedOver } from "./ReplanChips";
 import { hourRange } from "./SignalEffectTable";
 import { localHhmm } from "@lab/ui/localTime";
 
@@ -142,7 +142,9 @@ export function PlanComparison({
     [signals, vens, nowMs, window],
   );
 
-  if (reference.isError || result.isError) {
+  // A failed refresh keeps the last answer on screen (react-query keeps `data` beside `isError`);
+  // only a comparison with nothing to show says the store is unavailable.
+  if ((reference.isError && !reference.data) || (result.isError && !result.data)) {
     return (
       <Typography variant="body2" color="text.secondary" data-testid="plan-comparison-unavailable">
         No plan history: the telemetry store is not connected, so there is nothing to compare.
@@ -168,7 +170,10 @@ export function PlanComparison({
   }
 
   const delta = planDelta(reference.data, result.data);
-  const progress = result.data.replanProgress;
+  // Right after a new publish the card keeps the previous change's plans on screen until the new
+  // ones arrive; only its progress starts over.
+  const progress =
+    result.data.replanProgress && result.isPlaceholderData ? startedOver(result.data.replanProgress) : result.data.replanProgress;
 
   return (
     <Stack spacing={1}>

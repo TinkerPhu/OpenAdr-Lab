@@ -21,7 +21,10 @@ const published = (id: number, eventID: string, kind: string, at: string): Publi
   draft,
 });
 const lists: Record<string, PublishedPattern[]> = {
-  tariff: [published(1, "ev-old", "tariff", "2026-12-31T08:00:00Z"), published(2, "ev-live", "tariff", "2026-12-31T11:00:00Z")],
+  tariff: [
+    { ...published(1, "ev-old", "tariff", "2026-12-31T08:00:00Z"), savedName: "balance 01", lowestPeakImportKw: 38.04 },
+    published(2, "ev-live", "tariff", "2026-12-31T11:00:00Z"),
+  ],
   limit: [published(3, "ev-cap", "limit", "2026-12-31T10:00:00Z")],
 };
 vi.mock("../api/hooks", () => ({
@@ -51,11 +54,26 @@ describe("PublishedTiles", () => {
     expect(tiles.map((t) => t.dataset.live)).toEqual(["true", "false"]);
   });
 
-  it("PublishedTiles_loads_a_clicked_tile_into_the_editor", () => {
+  it("PublishedTiles_loads_a_tile_on_a_double_click_only_and_draws_the_selected_one", () => {
     const onLoad = vi.fn();
-    render(<PublishedTiles kind={LIMIT_KIND} signals={live} nowMs={NOW} onLoad={onLoad} />);
+    const { rerender } = render(<PublishedTiles kind={LIMIT_KIND} signals={live} nowMs={NOW} onLoad={onLoad} />);
     fireEvent.click(screen.getByTestId("published-tile-ev-cap"));
-    expect(onLoad).toHaveBeenCalledWith(draft);
+    expect(onLoad).not.toHaveBeenCalled();
+    fireEvent.doubleClick(screen.getByTestId("published-tile-ev-cap"));
+    expect(onLoad).toHaveBeenCalledWith(draft, 3);
+    expect(screen.getByTestId("published-tile-ev-cap")).toHaveAttribute("data-selected", "false");
+    rerender(<PublishedTiles kind={LIMIT_KIND} signals={live} nowMs={NOW} onLoad={onLoad} selectedId={3} />);
+    expect(screen.getByTestId("published-tile-ev-cap")).toHaveAttribute("data-selected", "true");
+  });
+
+  it("PublishedTiles_names_a_tile_as_it_was_saved_and_shows_its_lowest_peak_second", () => {
+    render(<PublishedTiles kind={TARIFF_KIND} signals={live} nowMs={NOW} onLoad={() => {}} />);
+    expect(screen.getByTestId("published-name-ev-old")).toHaveTextContent("balance 01");
+    expect(screen.getByTestId("published-peak-ev-old")).toHaveTextContent("Lowest peak 38.0 kW");
+    expect(screen.getByTestId("published-name-ev-live")).toHaveTextContent("tariff 2");
+    expect(screen.getByTestId("published-peak-ev-live")).toHaveTextContent("Lowest peak: not yet");
+    const lines = screen.getByTestId("published-tile-ev-old").querySelectorAll(".MuiTypography-root");
+    expect(lines[1]).toHaveTextContent("Lowest peak");
   });
 
   it("eventsInForce_lists_the_events_holding_now_only", () => {

@@ -205,13 +205,18 @@ pub async fn get_drafts(
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SaveDraftRequest {
     pub kind: String,
     pub name: String,
     pub draft: Value,
+    /// The published entry the draft was loaded from, unedited: its tile takes the name.
+    pub published_id: Option<i64>,
 }
 
-/// `PUT /api/steering/drafts`: saves the draft under its name, replacing one of that name.
+/// `PUT /api/steering/drafts`: saves the draft under its name, replacing one of that name. With
+/// `publishedId` (the draft is a published pattern loaded from its tile, unedited) that tile is
+/// named too, so it stays in the Published card under the name it was saved as.
 pub async fn put_draft(
     State(ctx): State<AppCtx>,
     Json(req): Json<SaveDraftRequest>,
@@ -225,6 +230,11 @@ pub async fn put_draft(
     steering_library::save_draft(&pool, kind, name, &req.draft, Utc::now())
         .await
         .map_err(|e| failed("saving the draft", e))?;
+    if let Some(id) = req.published_id {
+        steering_library::name_published(&pool, kind, id, name)
+            .await
+            .map_err(|e| failed("naming the published pattern", e))?;
+    }
     Ok(Json(json!({ "saved": name })))
 }
 
@@ -251,16 +261,21 @@ pub async fn delete_draft(
     Ok(Json(json!({ "deleted": name })))
 }
 
-/// `GET /api/steering/published?kind=`: the last published patterns, newest first.
+/// `GET /api/steering/published?kind=`: the last published patterns, newest first, each with the
+/// lowest peak import the fleet planned with it (`published_peak`, brought up to date here).
 pub async fn get_published(
     State(ctx): State<AppCtx>,
     Query(q): Query<KindQuery>,
 ) -> Result<Json<Value>, RouteError> {
     let kind = kind_of(&q.kind)?;
     let pool = store(&ctx).await?;
-    let published = steering_library::published(&pool, kind)
+    let mut published = steering_library::published(&pool, kind)
         .await
         .map_err(|e| failed("reading the published list", e))?;
+    let known: Vec<String> = ctx.fleet.read().await.keys().cloned().collect();
+    crate::published_peak::bring_up_to_date(&pool, &mut published, &known, Utc::now())
+        .await
+        .map_err(|e| failed("reading the plans made with the published patterns", e))?;
     Ok(Json(json!({ "published": published })))
 }
 

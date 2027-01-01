@@ -216,6 +216,32 @@ async fn the_library_keeps_drafts_by_name_and_the_last_ten_published(pool: &PgPo
         "the oldest two are gone"
     );
     assert!(lib::published(pool, "limit").await.unwrap().is_empty());
+
+    // Save as on a tile names it; the peak is stored with the instant it is complete up to.
+    let newest = &published[0];
+    assert_eq!((newest.saved_name.clone(), newest.peak_through), (None, None));
+    assert!(lib::name_published(pool, "tariff", newest.id, "balance 01").await.unwrap());
+    assert!(!lib::name_published(pool, "limit", newest.id, "x").await.unwrap(), "another kind's entry");
+    lib::record_peak(pool, newest.id, Some(38.5), h(20)).await.unwrap();
+    let again = lib::published(pool, "tariff").await.unwrap();
+    assert_eq!(again[0].saved_name.as_deref(), Some("balance 01"));
+    assert_eq!((again[0].lowest_peak_import_kw, again[0].peak_through), (Some(38.5), Some(h(20))));
+}
+
+async fn plans_adopted_between_replays_a_window_in_adoption_order(pool: &PgPool) {
+    let plan = |id: &str, at: DateTime<Utc>| {
+        json!({"id": id, "created_at": at.to_rfc3339(),
+               "slots": [{"start": at.to_rfc3339(), "end": (at + Duration::hours(1)).to_rfc3339(),
+                          "net_import_kw": 3.0, "net_export_kw": 0.0}]})
+    };
+    let rows: Vec<_> = [("ven-7", "w1", h(100)), ("ven-8", "w2", h(102)), ("ven-7", "w3", h(101))]
+        .iter()
+        .map(|(ven, id, at)| crate::fleet_plan::PlanRow::from_message(ven, &plan(id, *at), *at).unwrap())
+        .collect();
+    crate::fleet_plan::insert_plan_batch(pool, &rows).await.unwrap();
+    let got = crate::fleet_plan::plans_adopted_between(pool, h(100), h(102)).await.unwrap();
+    let ids: Vec<&str> = got.iter().map(|p| p.plan_id.as_str()).collect();
+    assert_eq!(ids, ["w3", "w2"], "after `from`, up to and with `to`, oldest first");
 }
 
 #[tokio::test]
@@ -227,4 +253,5 @@ async fn steering_sql_round_trips() {
     latest_versions_reads_each_report_s_newest_and_retention_drops_the_old(&pool).await;
     power_series_reads_the_rollup_and_the_raw_minutes_after_it(&pool).await;
     the_library_keeps_drafts_by_name_and_the_last_ten_published(&pool).await;
+    plans_adopted_between_replays_a_window_in_adoption_order(&pool).await;
 }

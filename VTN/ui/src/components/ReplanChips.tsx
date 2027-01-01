@@ -1,18 +1,38 @@
 import { Box, Stack, Typography } from "@mui/material";
 import type { ReplanProgress } from "../api/types";
 import { localHhmm } from "@lab/ui/localTime";
+import { compareVenNames } from "../utils/venOrder";
+
+/**
+ * The bar of a change that has just happened, before its own progress arrives: the same VENs,
+ * none of them replanned yet.
+ */
+export function startedOver(p: ReplanProgress): ReplanProgress {
+  const all = [...(p.replannedVens ?? []).map((v) => v.venName), ...p.pending];
+  return {
+    ...p,
+    replanned: 0,
+    settled: false,
+    pending: all,
+    replannedVens: [],
+    label: `0 of ${p.total} VENs replanned`,
+  };
+}
 
 /**
  * How far the targeted VENs are through replanning on a change, as a bar of discrete steps: one
  * chip per VEN carrying its name, the VENs that have replanned filled from the left in the order
- * they finished, those still to replan empty after them, and the count. While any chip is empty
+ * they finished, those still to replan empty after them in number order (ven-2 before ven-10), and
+ * the count. While any chip is empty
  * the plan comparison beside it is part way there.
  */
 export function ReplanChips({ progress }: { progress: ReplanProgress }) {
   const done = progress.replannedVens ?? [];
   const chips = [
     ...done.map((v) => ({ name: v.venName, done: true, title: `${v.venName}: replanned at ${localHhmm(v.adoptedAt)}` })),
-    ...progress.pending.map((name) => ({ name, done: false, title: `${name}: not replanned yet` })),
+    ...[...progress.pending]
+      .sort(compareVenNames)
+      .map((name) => ({ name, done: false, title: `${name}: not replanned yet` })),
   ];
   return (
     <Stack direction="row" spacing={1} alignItems="center" data-testid="replan-chips">

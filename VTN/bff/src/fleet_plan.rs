@@ -164,7 +164,7 @@ pub async fn insert_plan_batch(pool: &PgPool, rows: &[PlanRow]) -> Result<()> {
 /// A re-published retained message arrives again with the same id and is ignored by the insert,
 /// so "latest" is by adoption time, not by arrival.
 pub async fn latest_plans_at(pool: &PgPool, at: DateTime<Utc>) -> Result<Vec<StoredPlan>> {
-    let rows: Vec<(String, String, DateTime<Utc>, Value)> = sqlx::query_as(
+    let rows: Vec<PlanTuple> = sqlx::query_as(
         "SELECT DISTINCT ON (ven_name) ven_name, plan_id, created_at, payload_json
          FROM lab_recorder.fleet_plan
          WHERE created_at <= $1
@@ -173,8 +173,33 @@ pub async fn latest_plans_at(pool: &PgPool, at: DateTime<Utc>) -> Result<Vec<Sto
     .bind(at)
     .fetch_all(pool)
     .await?;
-    Ok(rows
-        .into_iter()
+    Ok(stored_plans(rows))
+}
+
+/// Every plan adopted in `(from, to]`, in adoption order: with `latest_plans_at(from)` it replays
+/// what the fleet worked to at each instant of the window.
+pub async fn plans_adopted_between(
+    pool: &PgPool,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+) -> Result<Vec<StoredPlan>> {
+    let rows: Vec<PlanTuple> = sqlx::query_as(
+        "SELECT ven_name, plan_id, created_at, payload_json
+         FROM lab_recorder.fleet_plan
+         WHERE created_at > $1 AND created_at <= $2
+         ORDER BY created_at, ven_name",
+    )
+    .bind(from)
+    .bind(to)
+    .fetch_all(pool)
+    .await?;
+    Ok(stored_plans(rows))
+}
+
+type PlanTuple = (String, String, DateTime<Utc>, Value);
+
+fn stored_plans(rows: Vec<PlanTuple>) -> Vec<StoredPlan> {
+    rows.into_iter()
         .filter_map(|(ven_name, plan_id, created_at, payload)| {
             // A stored payload that no longer parses is skipped, like an unreadable message.
             Some(StoredPlan {
@@ -185,7 +210,7 @@ pub async fn latest_plans_at(pool: &PgPool, at: DateTime<Utc>) -> Result<Vec<Sto
                 payload,
             })
         })
-        .collect())
+        .collect()
 }
 
 /// Drop plans past `PLAN_RETENTION_DAYS`.

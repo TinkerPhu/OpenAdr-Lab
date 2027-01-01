@@ -6,6 +6,11 @@
 //! published list holds at most `PUBLISHED_KEPT` per kind; older entries are deleted when a new one
 //! is recorded. Whether one is still in force is not stored: the UI reads that from the fleet's
 //! signals, which are the only answer to it.
+//!
+//! A published entry also keeps the name it was saved under (Save as on the pattern loaded from its
+//! tile) and the lowest peak import the fleet planned while it was the newest publish
+//! (`published_peak`), with the instant that figure is complete up to, so only newer plans are read
+//! on the next visit.
 
 use anyhow::Result;
 use chrono::{DateTime, Utc};
@@ -42,6 +47,17 @@ pub async fn init_schema(pool: &PgPool) -> Result<()> {
     )
     .execute(pool)
     .await?;
+    for column in [
+        "saved_name TEXT",
+        "lowest_peak_import_kw DOUBLE PRECISION",
+        "peak_through TIMESTAMPTZ",
+    ] {
+        sqlx::query(&format!(
+            "ALTER TABLE lab_recorder.steering_published ADD COLUMN IF NOT EXISTS {column}"
+        ))
+        .execute(pool)
+        .await?;
+    }
     sqlx::query(
         "CREATE INDEX IF NOT EXISTS steering_published_kind_at
          ON lab_recorder.steering_published (kind, published_at DESC)",
@@ -76,6 +92,14 @@ pub struct Published {
     /// The VENs chosen; empty is the whole fleet.
     pub vens: Value,
     pub draft: Value,
+    /// The name the pattern was saved under from its tile (Save as), if it was.
+    pub saved_name: Option<String>,
+    /// The lowest peak import of the fleet plans made with it (`published_peak`); None until a
+    /// plan has settled on it.
+    pub lowest_peak_import_kw: Option<f64>,
+    /// Up to when `lowest_peak_import_kw` has read the plans; None: not read yet.
+    #[serde(skip)]
+    pub peak_through: Option<DateTime<Utc>>,
 }
 
 /// Saves `draft` under `name`, replacing a draft of that name.
@@ -176,7 +200,8 @@ pub async fn record_published(
 /// The published patterns of `kind`, newest first, at most `PUBLISHED_KEPT`.
 pub async fn published(pool: &PgPool, kind: &str) -> Result<Vec<Published>> {
     let rows = sqlx::query(
-        "SELECT id, kind, event_id, event_name, published_at, audience, vens, draft
+        "SELECT id, kind, event_id, event_name, published_at, audience, vens, draft,
+                saved_name, lowest_peak_import_kw, peak_through
          FROM lab_recorder.steering_published
          WHERE kind = $1 ORDER BY published_at DESC, id DESC LIMIT $2",
     )
@@ -195,6 +220,41 @@ pub async fn published(pool: &PgPool, kind: &str) -> Result<Vec<Published>> {
             audience: r.get("audience"),
             vens: r.get("vens"),
             draft: r.get("draft"),
+            saved_name: r.get("saved_name"),
+            lowest_peak_import_kw: r.get("lowest_peak_import_kw"),
+            peak_through: r.get("peak_through"),
         })
         .collect())
+}
+
+/// Names the published entry `id` of `kind` as its pattern was saved; false when there is none.
+pub async fn name_published(pool: &PgPool, kind: &str, id: i64, name: &str) -> Result<bool> {
+    let done = sqlx::query(
+        "UPDATE lab_recorder.steering_published SET saved_name = $3 WHERE kind = $1 AND id = $2",
+    )
+    .bind(kind)
+    .bind(id)
+    .bind(name)
+    .execute(pool)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// Stores the lowest peak import of entry `id`, read from the plans up to `through`.
+pub async fn record_peak(
+    pool: &PgPool,
+    id: i64,
+    lowest_peak_import_kw: Option<f64>,
+    through: DateTime<Utc>,
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE lab_recorder.steering_published
+         SET lowest_peak_import_kw = $2, peak_through = $3 WHERE id = $1",
+    )
+    .bind(id)
+    .bind(lowest_peak_import_kw)
+    .bind(through)
+    .execute(pool)
+    .await?;
+    Ok(())
 }

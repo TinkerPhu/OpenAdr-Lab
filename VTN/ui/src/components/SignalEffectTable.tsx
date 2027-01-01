@@ -4,6 +4,7 @@ import type { SignalFreedom, VenSignalEffect } from "../api/types";
 import { HourStrip } from "./HourStrip";
 import { hourSlices, selectModeOf, type SelectMode, type Slices } from "../utils/dayPattern";
 import type { CursorKeys } from "@lab/ui/TimeSeriesChart";
+import { byVenName } from "../utils/venOrder";
 
 const HOUR_MS = 3_600_000;
 
@@ -74,7 +75,8 @@ export function SignalEffectTable({
   onPickVen?: (ven: string) => void;
 }) {
   const effect = useSignalEffect(eventId, since);
-  if (effect.isError) {
+  // A failed refresh keeps the last table; only no table at all says it cannot be read.
+  if (effect.isError && !effect.data) {
     return (
       <Alert severity="info" data-testid="signal-effect-unavailable">
         The per-VEN effect cannot be read: the plan store or the event is not available.
@@ -82,7 +84,9 @@ export function SignalEffectTable({
     );
   }
   if (!effect.data) return null;
-  const { vens, freedom } = effect.data;
+  const { freedom } = effect.data;
+  // In number order (ven-2 before ven-10), as every VEN list on the page.
+  const vens = byVenName(effect.data.vens, (e) => e.ven);
   const inWindow = (start: string) =>
     !window || (Date.parse(start) + HOUR_MS > window.tMin && Date.parse(start) < window.tMax);
   const hourStarts = [...new Set(vens.flatMap((e) => e.hours.map((h) => h.start)))].filter(inWindow).sort();

@@ -4086,3 +4086,18 @@ the tariff, silently, while the VTN still held it as valid. A cap that keeps an 
 finite must be anchored to the reader's window (skip whole repetitions before `from`, then count), so
 it bounds the work per read and never the lifetime of the thing read. A test for such a cap needs a
 declaration older than the cap; tests that start the series at "now" cannot see the bug.
+
+## A query's error flag does not mean its data is gone (2027-01-01)
+
+react-query keeps the last good `data` when a refetch fails and sets `isError` beside it. A component
+that tests `isError` first replaces a perfectly good view with its "unavailable" text for as long as
+one poll fails, which on a busy Pi is "sometimes" (the Steering page's progress bar and chart
+vanished that way). Show the error state only when there is no data; a stale-but-present answer
+stays on screen. The same `placeholderData: (previous) => previous` keeps a view while its key moves
+(a new publish), and `isPlaceholderData` tells the component which parts of it to reset.
+
+## An hour of a plan is every slot that overlaps it, weighted by the overlap (2027-01-01)
+
+A VEN's plan starts at the minute it was made and uses 5-, 10- and 15-minute slots, so most slots
+beyond the first tier cross an hour's edges. A per-hour reading that keeps only slots lying inside
+the hour silently drops those hours; weight each slot by its overlap and require full coverage.

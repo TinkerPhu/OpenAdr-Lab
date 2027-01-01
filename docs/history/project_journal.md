@@ -18316,3 +18316,42 @@ after about 20 days.
 
 **Checked:** the three new `event_timing` tests fail with the skipping switched off and pass with it;
 lab-core 126 tests; the affected VEN and BFF modules; VTN UI tests of the two changed texts.
+
+## Steering page: tiles that keep their name and show their peak, cell operations, a card that survives a publish (feat/steering-tiles-and-cell-ops)
+
+**Why (user, 2027-01-01):** Save as on a published pattern seemed to drop its tile; the tile should
+stay under the saved name and show, second, the smallest peak import the fleet planned with it. A
+tile loads on a double click and is then selected. Set / Add / Gain on the selected cells came back
+(the column operators were removed with the Tariff page). A new publish blanked the fleet plan
+card; it should keep its content and only empty the bar, VENs in number order. The bar sometimes
+vanished. The user asked why some fields hold a dash and whether short- and long-term plans come
+in different messages.
+
+**What:**
+- BFF: `steering_published` gained `saved_name`, `lowest_peak_import_kw`, `peak_through` (added by
+  `ALTER TABLE … ADD COLUMN IF NOT EXISTS`). `PUT /api/steering/drafts` with `publishedId` names the
+  entry. `published_peak.rs` replays the plans of each entry's window (`latest_plans_at` at its
+  start plus the new `fleet_plan::plans_adopted_between`), sums each fleet plan with `fleet_plan`,
+  counts it only when `replan_progress` says every targeted VEN replanned, and keeps the smallest
+  peak from each plan's adoption on. A closed window's figure is stored, so a visit reads only the
+  plans adopted since `peak_through`.
+- The change table compared an hour only when every slot lay inside it. A VEN's plan runs 5-minute
+  slots for 8 h, then 10, then 15 minutes, from the minute it planned (:35, :45), so those slots
+  cross the hour's edges: most VENs showed 7 compared hours and then empty cells. `hour_means` now
+  weights each slot by its overlap with the hour. (Answer to the user: one plan message per replan,
+  three slot widths in it; the dashes mean "not known" or "nothing moved", `·` a change under
+  0.05 kW, an empty cell an hour not compared.)
+- UI: `CellOperations` under the rows, rendered from `CELL_OPERATIONS` (`utils/cellOperations.ts`),
+  on the one row primitive `mapRows` (`fillRows` now calls it too) and the chart's `snapValue`.
+  Tiles: saved name, "Lowest peak … kW", double click loads and selects. The plan hooks keep the
+  previous answer (`placeholderData`); the card empties only the bar (`startedOver`) while it shows
+  the previous publish. The pending chips and the table rows follow `compareVenNames`.
+- The bar vanished because a failed 30 s refresh sets `isError` beside the last good `data`, and the
+  card then showed "No plan history" instead of everything. Both the card and the table now say so
+  only when they have nothing to show.
+- The "stopped repeating on 2026-12-15" notes came from the BFF still running the code before GB-79;
+  the BFF was deployed from main (d53ce9af).
+
+**Checked:** BFF 167 tests (new: `published_peak`, the crossing-slots effect test), fmt, clippy; the
+SQL round trip against a throwaway Postgres 16 on Node2; VTN UI 439 tests, tsc, eslint 0 errors;
+the two card tests failed against the old `PlanComparison`.

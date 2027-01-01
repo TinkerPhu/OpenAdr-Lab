@@ -36,21 +36,36 @@ export function eventsInForce(signals: FleetSignals | undefined, nowMs: number):
   return ids;
 }
 
+/** The tile's second line: the lowest peak import the fleet planned with the pattern. */
+export function lowestPeakLine(p: PublishedPattern): string {
+  const kw = p.lowestPeakImportKw;
+  return kw === null || kw === undefined ? "Lowest peak: not yet" : `Lowest peak ${kw.toFixed(1)} kW`;
+}
+
 /**
  * The thin card of the last published patterns of the editor's open tab (newest first, the BFF keeps
- * 10 per kind): one tile each, with its 24 h line, name, time and audience. A tile still in force for
- * some VEN has a green border. A click loads its draft into the editor.
+ * 10 per kind): one tile each, with its 24 h line, its name (the name it was saved as, if it was),
+ * the lowest peak import the fleet planned with it, and its time and audience. The peak is the
+ * smallest over the fleet plans made while it was the newest publish, counted once every VEN it
+ * reached had replanned on it (the BFF's `published_peak`). A tile still in force for some VEN has
+ * a green border. A double click (or Enter) loads its draft into the editor and selects the tile,
+ * which stays selected until another one is loaded; Save as on that draft names the tile. A single
+ * click does nothing, so a stray one cannot replace the draft being edited.
  */
 export function PublishedTiles({
   kind,
   signals,
   nowMs,
   onLoad,
+  selectedId,
 }: {
   kind: SignalKind;
   signals?: FleetSignals;
   nowMs: number;
-  onLoad: (draft: SignalDraft) => void;
+  /** The published entry last loaded into the editor: its tile is drawn selected. */
+  selectedId?: number;
+  /** Loads a tile's draft; `id` is its published entry, which a Save as of the draft names. */
+  onLoad: (draft: SignalDraft, id: number) => void;
 }) {
   const published = useSteeringPublished(kind.id);
   const all: PublishedPattern[] = [...(published.data ?? [])].sort(
@@ -71,16 +86,20 @@ export function PublishedTiles({
         {all.map((p) => {
           const draft = p.draft as SignalDraft;
           const live = inForce.has(p.eventID);
+          const name = p.savedName || p.eventName || p.eventID;
+          const selected = p.id === selectedId;
           return (
             <Box
               key={`${p.kind}-${p.id}`}
               role="button"
               tabIndex={0}
-              title={`${p.eventName ?? p.eventID}: ${p.audience}, published ${localStamp(p.publishedAt)}${live ? ", in force" : ""}. Click to load it into the editor.`}
+              title={`${name}: ${p.audience}, published ${localStamp(p.publishedAt)}${live ? ", in force" : ""}. ${lowestPeakLine(p)}: the smallest peak import of the fleet plans made while it was the newest publish, once every VEN it reached had replanned. Double-click to load it into the editor.`}
               data-testid={`published-tile-${p.eventID}`}
               data-live={live ? "true" : "false"}
-              onClick={() => onLoad(draft)}
-              onKeyDown={(e) => e.key === "Enter" && onLoad(draft)}
+              data-selected={selected ? "true" : "false"}
+              aria-pressed={selected}
+              onDoubleClick={() => onLoad(draft, p.id)}
+              onKeyDown={(e) => e.key === "Enter" && onLoad(draft, p.id)}
               sx={{
                 cursor: "pointer",
                 flex: "0 0 auto",
@@ -89,13 +108,19 @@ export function PublishedTiles({
                 border: 2,
                 borderRadius: 1,
                 borderColor: live ? "success.main" : "divider",
+                bgcolor: selected ? "action.selected" : undefined,
+                outline: selected ? 2 : 0,
+                outlineColor: "primary.main",
               }}
             >
               <svg width={W} height={H} style={{ display: "block" }}>
                 <polyline points={sparkPoints(draft)} fill="none" stroke={kind.colors[0]} strokeWidth={1.5} />
               </svg>
-              <Typography variant="caption" component="div" noWrap>
-                {p.eventName ?? p.eventID}
+              <Typography variant="caption" component="div" noWrap data-testid={`published-name-${p.eventID}`}>
+                {name}
+              </Typography>
+              <Typography variant="caption" component="div" noWrap data-testid={`published-peak-${p.eventID}`}>
+                {lowestPeakLine(p)}
               </Typography>
               <Typography variant="caption" component="div" color="text.secondary" noWrap>
                 {localStamp(p.publishedAt)} · {p.audience}

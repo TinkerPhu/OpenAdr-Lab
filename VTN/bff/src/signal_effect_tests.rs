@@ -190,3 +190,46 @@ fn hour_grid_is_hourly_from_the_next_full_hour_and_at_most_two_days() {
     assert_eq!(grid[0], (t(4), t(8)));
     assert!(grid.windows(2).all(|w| w[0].1 == w[1].0));
 }
+
+/// A plan in 10-minute slots from `offset_min` past the grid start: net `kw(i)` in slot i.
+fn offset_plan(id: &str, offset_min: i64, n: i64, kw: impl Fn(i64) -> f64) -> StoredPlan {
+    let mut p = plan(id, &[]);
+    p.slots = (0..n)
+        .map(|i| PlanSlot {
+            start: t(0) + Duration::minutes(offset_min + 10 * i),
+            end: t(0) + Duration::minutes(offset_min + 10 * (i + 1)),
+            net_import_kw: kw(i),
+            import_tariff_eur_kwh: Some(0.30),
+            export_tariff_eur_kwh: Some(0.08),
+            ..PlanSlot::default()
+        })
+        .collect();
+    p
+}
+
+#[test]
+fn ven_effect_compares_an_hour_whose_slots_cross_its_edges() {
+    // The VENs' plans run 10- and 15-minute slots from the minute they were made (:35, :45), so
+    // slots cross the hour's edges. Hour 1 (60-120 min) is covered by slots from 55 to 125 min:
+    // each counts with the part of it inside the hour.
+    let before = offset_plan("p1", -5, 20, |_| 2.0);
+    let after = offset_plan("p2", -5, 20, |i| if i == 6 { 8.0 } else { 2.0 });
+    let e = ven_effect("ven-1", Some(&before), Some(&after), &grid()[..2]);
+    assert_eq!(
+        e.hours.len(),
+        2,
+        "both hours are covered, though no slot starts on them"
+    );
+    // Slot 6 runs 55-65 min: 5 minutes in hour 0, 5 in hour 1, each +6 kW for 5 of 60 minutes.
+    assert!(
+        (e.hours[0].after_kw - 2.5).abs() < 1e-9,
+        "{}",
+        e.hours[0].after_kw
+    );
+    assert!(
+        (e.hours[1].after_kw - 2.5).abs() < 1e-9,
+        "{}",
+        e.hours[1].after_kw
+    );
+    assert!((e.net_change_kwh - 1.0).abs() < 1e-9, "10 minutes at +6 kW");
+}

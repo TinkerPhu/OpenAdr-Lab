@@ -44,6 +44,8 @@ type EditorProps = {
   window?: unknown;
   audience?: { targets: string[] };
   draft: { eventName: string } | null;
+  onDraft: (d: unknown) => void;
+  publishedId?: number;
   selection: Slices;
   onSelect: (slices: number[], mode: "replace" | "add" | "toggle") => void;
 };
@@ -51,8 +53,14 @@ vi.mock("../components/SignalEditor", () => ({
   SignalEditor: (p: EditorProps) => {
     seen.workbench.push([p.kind.id, p.idPrefix, p.window, p.audience?.targets]);
     return (
-      <div data-testid={`${p.idPrefix}-stub`} data-draft={p.draft?.eventName ?? ""} data-selected={[...p.selection].join(",")}>
+      <div
+        data-testid={`${p.idPrefix}-stub`}
+        data-draft={p.draft?.eventName ?? ""}
+        data-published-id={p.publishedId ?? ""}
+        data-selected={[...p.selection].join(",")}
+      >
         <button data-testid={`${p.idPrefix}-select-stub`} onClick={() => p.onSelect([40, 41], "replace")} />
+        <button data-testid={`${p.idPrefix}-edit-stub`} onClick={() => p.onDraft({ ...p.draft, eventName: "edited" })} />
       </div>
     );
   },
@@ -64,10 +72,11 @@ vi.mock("../components/SignalEffectCard", () => ({
   },
 }));
 vi.mock("../components/PublishedTiles", () => ({
-  PublishedTiles: (p: { kind: { id: string }; onLoad: (d: unknown) => void }) => (
+  PublishedTiles: (p: { kind: { id: string }; onLoad: (d: unknown, id: number) => void; selectedId?: number }) => (
     <button
       data-testid="published-stub"
       data-kind={p.kind.id}
+      data-selected-id={p.selectedId ?? ""}
       onClick={() =>
         p.onLoad({
           eventName: "evening cap",
@@ -77,7 +86,7 @@ vi.mock("../components/PublishedTiles", () => ({
           recurrence: { kind: "forever" },
           targets: [],
           priority: null,
-        })
+        }, 7)
       }
     />
   ),
@@ -167,5 +176,17 @@ describe("SteeringPage", () => {
     expect(screen.getByTestId("published-stub")).toHaveAttribute("data-kind", "limit");
     fireEvent.click(screen.getByTestId("published-stub"));
     expect(screen.getByTestId("steer-limit-stub")).toHaveAttribute("data-draft", "evening cap");
+  });
+
+  it("SteeringPage_lets_a_save_of_a_loaded_tile_name_it_until_the_draft_is_edited", () => {
+    renderSteering("/steering?lever=limits");
+    fireEvent.click(screen.getByTestId("published-stub"));
+    expect(screen.getByTestId("steer-limit-stub")).toHaveAttribute("data-published-id", "7");
+    expect(screen.getByTestId("steer-tariff-stub")).toHaveAttribute("data-published-id", "");
+    fireEvent.click(screen.getByTestId("steer-limit-edit-stub"));
+    expect(screen.getByTestId("steer-limit-stub")).toHaveAttribute("data-published-id", "");
+    expect(screen.getByTestId("published-stub")).toHaveAttribute("data-selected-id", "7");
+    fireEvent.click(screen.getByTestId("steering-lever-tariff"));
+    expect(screen.getByTestId("published-stub")).toHaveAttribute("data-selected-id", "");
   });
 });

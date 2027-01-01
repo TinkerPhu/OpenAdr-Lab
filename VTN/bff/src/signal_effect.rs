@@ -84,12 +84,12 @@ struct HourMeans {
     assets: BTreeMap<String, f64>,
 }
 
+/// The plan's means over `[start, end)`, each slot weighted by the part of it inside: a VEN's slots
+/// start at the minute it planned (10 and 15 minutes from :35, say), so they cross the hour's
+/// edges. None unless the slots cover the whole span.
 fn hour_means(slots: &[PlanSlot], start: DateTime<Utc>, end: DateTime<Utc>) -> Option<HourMeans> {
-    let inside: Vec<_> = slots
-        .iter()
-        .filter(|s| s.start >= start && s.end <= end)
-        .collect();
-    let seconds = |s: &PlanSlot| (s.end - s.start).num_seconds() as f64;
+    let seconds = |s: &PlanSlot| (s.end.min(end) - s.start.max(start)).num_seconds().max(0) as f64;
+    let inside: Vec<_> = slots.iter().filter(|s| seconds(s) > 0.0).collect();
     let total: f64 = inside.iter().map(|s| seconds(s)).sum();
     if inside.is_empty() || total < (end - start).num_seconds() as f64 {
         return None;

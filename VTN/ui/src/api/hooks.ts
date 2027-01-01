@@ -123,6 +123,7 @@ export function usePlannedSignals(aheadMinutes: number, atIso?: string) {
     enabled: aheadMinutes > 0,
     // The plans of a past instant do not change.
     refetchInterval: atIso ? false : 30_000,
+    placeholderData: (previous) => previous,
     // A 503 means the plan store is not connected; the chart then shows the announced tariff only.
     retry: false,
   });
@@ -154,6 +155,9 @@ export function useFleetPlan(atIso?: string, enabled = true, change?: PlanChange
     queryFn: () => api.fleetPlan(atIso, change),
     enabled,
     refetchInterval: atIso ? false : 30_000,
+    // A new publish moves the instant: the previous plans stay drawn until the new ones arrive
+    // (`isPlaceholderData` tells the card they are the previous change's).
+    placeholderData: (previous) => previous,
     // A 503 means the store is not connected; the card says so, so do not hammer it.
     retry: false,
   });
@@ -166,6 +170,8 @@ export function useSignalEffect(eventId: string, since: string) {
     queryKey: ["steering", "effect", eventId, since],
     queryFn: () => api.signalEffect(eventId, since),
     refetchInterval: 30_000,
+    // The previous publish's table stays until the new one's arrives.
+    placeholderData: (previous) => previous,
     retry: false,
   });
 }
@@ -361,9 +367,13 @@ export function useSaveSteeringDraft() {
   const { api } = useBffContext();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ kind, name, draft }: { kind: string; name: string; draft: unknown }) =>
-      api.saveSteeringDraft(kind, name, draft),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["steering", "drafts"] }),
+    mutationFn: ({ kind, name, draft, publishedId }: { kind: string; name: string; draft: unknown; publishedId?: number }) =>
+      api.saveSteeringDraft(kind, name, draft, publishedId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["steering", "drafts"] });
+      // A tile named by the save shows its new name at once.
+      qc.invalidateQueries({ queryKey: ["steering", "published"] });
+    },
   });
 }
 

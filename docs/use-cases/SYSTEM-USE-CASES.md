@@ -351,7 +351,8 @@ An operator changes the price schedule the fleet is told about and wants to see 
 - **A price step** of 0.01 or 0.001 EUR/kWh for typing and dragging (1 or 0.1 kW for limits).
 - **Selection like a spreadsheet:** the last edited cells stay selected; click, Shift-click (a range), Ctrl-click (add or remove); Enter writes the typed value into every selected cell, the arrow keys move, Esc clears. A paste fills along the intervals, one line per signal. The selection is the page's: it is shaded on the editor's chart and on the fleet plan, on both days.
 - **Load current…** loads the tariff in force for the chosen VENs. When they have different tariffs, it asks which one, listing each with its VENs; where the VTN announces nothing, it offers what the VENs plan with.
-- **Saved drafts** are kept by the BFF by name: **Save as…** and the **Saved ▾** list (load, delete).
+- **Set, Add, Gain ×** under the rows change the selected columns at once: of one row (import or export price, import or export limit) or of all rows, each result snapped to the step and kept inside the range; an empty cell stays empty unless it is set (`cellOperations.test.ts`, `CellOperations.test.tsx`; `tariff_editor.feature` "An amount added to the selected columns …").
+- **Saved drafts** are kept by the BFF by name: **Save as…** and the **Saved ▾** list (load, delete). Save as on a pattern loaded from a Published tile, unedited, also names that tile: the tile stays and shows the saved name (user decision 2027-01-01).
 - **Publish** starts the pattern at the interval holding now and removes, for the chosen VENs, every still-active event of the same kind (tariff or limits); expired events stay as history. An event that also reaches VENs not chosen stays, and the new one wins over it by priority. The dialog names what it removes and how far ahead receivers read it today: each VEN unrolls a repeating event at most 2000 intervals ahead of its now (83 days at 60 min, 20 days at 15 min), so a persistent pattern applies for as long as it is declared.
 - **No banners:** what keeps Publish disabled (an empty cell, a value out of range) is marked on the cell and named beside the button.
 - Every published price declares its unit and currency (`payloadDescriptors`).
@@ -479,9 +480,15 @@ the Fleet page.
   stays UTC.
 - **Four cards, top to bottom:**
   1. **VENs**, kept in view while scrolling: whom the page steers and their objective.
-  2. **Published**: the last 10 published patterns of the open tab as small tiles (a 24 h line,
-     name, time, audience). The one still in force has a green border. A click loads it into the
-     editor.
+  2. **Published**: the last 10 published patterns of the open tab as small tiles: a 24 h line,
+     the name (the name it was saved as, if it was), **the lowest peak import** the fleet planned
+     with it, then time and audience. The lowest peak is the smallest peak import over the fleet
+     plans made while the pattern was the newest publish, counted only once every VEN it reached had
+     replanned on it, from each plan's adoption onward ("Lowest peak: not yet" until then). The one
+     still in force has a green border. A **double click** loads it into the editor and selects the
+     tile until another is loaded; a single click does nothing (user decisions 2027-01-01;
+     `PublishedTiles.test.tsx`, `published_peak.rs`, `fleet_steering.feature` "A published tariff
+     saved by name keeps its tile …").
   3. **The editor** (UC 13), with a Tariff and a Limits tab. The tabs switch only this card and
      are kept in the address (`?lever=`).
   4. **The fleet plan**: the plan before the last publish against the plan now, then what each VEN
@@ -517,12 +524,18 @@ the Fleet page.
   (user decision 2027-01-01; `FleetPlanChart.test.tsx`). Any earlier event can be picked instead of
   the newest.
 - **Progress:** one chip per targeted VEN, carrying its name, filled from the left in the order the
-  VENs replanned, with the count. A VEN counts once the plan it works to was adopted after it saw
-  the event.
-- **What each VEN changed** (always shown): one row per targeted VEN with its change of planned kW
-  per hour (red: more import, green: less), whether it replanned, its net energy change, the energy
+  VENs replanned, the rest in number order (ven-2 before ven-10), with the count. A VEN counts once
+  the plan it works to was adopted after it saw the event. **A new publish keeps the card:** the
+  chart, the totals and the change table of the previous publish stay until the new one's arrive;
+  only the bar starts over, empty. A failed refresh keeps what is shown as well
+  (`PlanComparison.test.tsx`, `ReplanChips.test.tsx`).
+- **What each VEN changed** (always shown): one row per targeted VEN, in number order, with its
+  change of planned kW per hour (red: more import, green: less; `·` a change under 0.05 kW; an empty
+  cell an hour not in both plans), whether it replanned, its net energy change, the energy
   each asset planned more and less of (e.g. `ev +7.0 / −7.0 kWh`) and the extra cost at each plan's
-  own tariffs. Above the rows, the freedom the signal took: the reachable import limits cut away
+  own tariffs (`—`: not known, e.g. no hour compared yet, or nothing moved). An hour is compared over
+  every plan slot inside it, weighted by the part inside: a plan's 10- and 15-minute slots start at
+  the minute it was made, so they cross the hour's edges (`signal_effect_tests.rs`). Above the rows, the freedom the signal took: the reachable import limits cut away
   (kWh), the VEN-hours touched, the extra cost. A click on a row shows only that VEN on the page
   (`?scope=`), so the plan chart above becomes that VEN's plan; there is no second per-VEN chart
   (user decision 2027-01-01). "Before" is the plan each VEN had stored just before the signal, so
@@ -532,8 +545,10 @@ the Fleet page.
   1. *Try a tariff on the fleet*: open the page, Load current…, change some hours, Publish; watch
      the chips fill and the plan change against the dashed plan before.
   2. *Try it on a few VENs*: tick them; Publish replaces only their tariff, the rest keep theirs.
-  3. *Go back*: click an earlier tile in Published, Publish again.
-  4. *Keep an idea*: Save as… a draft, and load it later from Saved ▾.
+  3. *Go back*: double-click an earlier tile in Published, Publish again.
+  4. *Keep an idea*: Save as… a draft, and load it later from Saved ▾; a published one keeps its
+     tile under that name.
+  5. *Compare tries*: read the lowest peak under each tile.
 
 **What to test:**
 - `tests/features/fleet_steering.feature`: a group objective, a capacity limit reaching the VEN

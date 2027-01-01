@@ -30,6 +30,17 @@ Feature: Tariff editor — a tariff that repeats forever
     Then the VEN /tariffs price on the second day equals the pattern's price at that hour
     And the VEN /tariffs price on the second day differs from the one an hour earlier
 
+  # Set, Add and Gain under the value rows act on the selected columns of the chosen row
+  # (cellOperations.test.ts holds the arithmetic); only a browser shows selection and toolbar meet.
+  @ui
+  Scenario: An amount added to the selected columns changes only those cells of the import price
+    Given I create a rate-system program and save its ID
+    And the tariff editor publishes a daily PRICE pattern that repeats forever
+    When I wait for the VEN /tariffs endpoint to show the pattern's price on the second day
+    And I open the Steering editor for "ven-1" and load the tariff in force
+    And I select the editor columns 2 to 4 and add 0.05 to the import price
+    Then only those columns' import price changed, each by the amount added
+
   # The operator's own path, in a browser: the pointer edits the draft (handles drawn over the
   # chart), Publish sends it, and the fleet's plans answer. DraftEditLayer.test.tsx proves the
   # pointer-to-value mapping with hand-made geometry; only a real chart shows that a handle can
