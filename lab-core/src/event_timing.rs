@@ -85,9 +85,14 @@ pub fn numeric_value(value: &openleadr_wire::values_map::Value) -> Option<f64> {
 /// How many intervals `event.duration` may expand to. The spec defines `"P9999Y"`
 /// as infinity "as agreed to by communicating parties" (User Guide 8.x), so an
 /// indefinitely repeating tariff cannot be materialised; expansion stops here.
-/// 2000 intervals covers any horizon this VEN reads -- the 288-slot 5-minute
-/// grid several times over -- and the planner only looks inside its own horizon.
+/// The count starts at the repetition holding the caller's `from` (see
+/// `timed_intervals`), so 2000 intervals cover any horizon read from now -- the
+/// 288-slot 5-minute grid several times over -- however old the event is (GB-79).
 pub const MAX_LOOPED_INTERVALS: usize = 2000;
+
+/// The `from` that unrolls an event from its first interval, skipping nothing: for a reader that
+/// wants the event's whole declared past (and tests of the declaration itself).
+pub const FROM_FIRST_INTERVAL: DateTime<Utc> = DateTime::<Utc>::MIN_UTC;
 
 /// Every interval of `event`, in order, with its absolute `[start, end)`.
 ///
@@ -103,7 +108,12 @@ pub const MAX_LOOPED_INTERVALS: usize = 2000;
 ///   with `duration = "P12H"` "effectively omits the last 12 intervals".
 ///
 /// With no `duration`, the sequence is returned exactly as declared.
-pub fn timed_intervals(event: &OadrEvent) -> Vec<TimedInterval<'_>> {
+///
+/// `from` is the earliest instant the caller reads (now, or the start of the window it draws).
+/// Whole repetitions that end at or before it are skipped, so the expansion cap counts from the
+/// repetition holding `from` rather than from the event's first interval: a daily tariff with
+/// `"P9999Y"` published months ago still applies today (GB-79). `FROM_FIRST_INTERVAL` skips nothing.
+pub fn timed_intervals(event: &OadrEvent, from: DateTime<Utc>) -> Vec<TimedInterval<'_>> {
     let base = base_intervals(event);
     let Some(event_end) = event_window_end(event, &base) else {
         return base;
@@ -128,7 +138,12 @@ pub fn timed_intervals(event: &OadrEvent) -> Vec<TimedInterval<'_>> {
         return out;
     }
     let span = last.end - first.start;
+    let skipped = repetitions_before(first.start, span, from);
     let mut shift = span;
+    if skipped > 0 {
+        out.clear();
+        shift = span * skipped;
+    }
     while out.len() < MAX_LOOPED_INTERVALS && first.start + shift < event_end {
         for it in &base {
             if out.len() >= MAX_LOOPED_INTERVALS {
@@ -149,13 +164,26 @@ pub fn timed_intervals(event: &OadrEvent) -> Vec<TimedInterval<'_>> {
     out
 }
 
-/// Where a receiver stops an event early: the end of the last interval it unrolls when the
-/// repetition reaches `MAX_LOOPED_INTERVALS` before the end `event.duration` declares. Past that
-/// instant the event no longer applies, though its declaration says it should: a daily tariff with
-/// `"P9999Y"` from 2026-09-23 ran out on 2026-12-15. `None` when the unrolled sequence reaches the
-/// declared end, or the event does not repeat.
-pub fn repetition_cut_at(event: &OadrEvent) -> Option<DateTime<Utc>> {
-    let out = timed_intervals(event);
+/// How many whole repetitions of `span`, starting at `first_start`, end at or before `from`.
+fn repetitions_before(
+    first_start: DateTime<Utc>,
+    span: chrono::TimeDelta,
+    from: DateTime<Utc>,
+) -> i32 {
+    if from <= first_start || span <= chrono::TimeDelta::zero() {
+        return 0;
+    }
+    let whole = (from - first_start).num_milliseconds() / span.num_milliseconds();
+    i32::try_from(whole).unwrap_or(i32::MAX)
+}
+
+/// Where a receiver reading from `from` stops an event early: the end of the last interval it
+/// unrolls when the repetition reaches `MAX_LOOPED_INTERVALS` before the end `event.duration`
+/// declares. Counted from the repetition holding `from`, so a persistent tariff read from now runs
+/// out only past 2000 intervals from now (at 1-minute intervals, about 33 hours). `None` when the
+/// unrolled sequence reaches the declared end, or the event does not repeat.
+pub fn repetition_cut_at(event: &OadrEvent, from: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    let out = timed_intervals(event, from);
     if out.len() < MAX_LOOPED_INTERVALS {
         return None;
     }
@@ -310,7 +338,7 @@ mod tests {
     }
 
     fn spans(e: &OadrEvent) -> Vec<(DateTime<Utc>, DateTime<Utc>)> {
-        timed_intervals(e)
+        timed_intervals(e, FROM_FIRST_INTERVAL)
             .iter()
             .map(|t| (t.start, t.end))
             .collect()
@@ -513,7 +541,7 @@ mod tests {
             "id": "untimed", "programID": "p",
             "intervals": [limit_interval(0, 10000.0)]
         }));
-        let t = timed_intervals(&e);
+        let t = timed_intervals(&e, FROM_FIRST_INTERVAL);
         assert_eq!((t[0].start, t[0].end), (OPEN_START, OPEN_END));
         assert!(t[0].covers(Utc::now()));
         assert!(!t[0].is_bounded());
@@ -531,7 +559,7 @@ mod tests {
             "id": "no-anchor", "programID": "p",
             "intervals": [limit_interval(0, 2.0)]
         }));
-        let t = timed_intervals(&e);
+        let t = timed_intervals(&e, FROM_FIRST_INTERVAL);
         assert_eq!((t[0].start, t[0].end), (OPEN_START, OPEN_END));
     }
 
@@ -542,7 +570,7 @@ mod tests {
             "intervalPeriod": {"start": "0001-01-01T00:00:00Z", "duration": "P9999Y"},
             "intervals": [{"id": 0, "payloads": []}]
         }));
-        assert!(timed_intervals(&e)[0].covers(Utc::now()));
+        assert!(timed_intervals(&e, FROM_FIRST_INTERVAL)[0].covers(Utc::now()));
     }
 
     #[test]
@@ -552,7 +580,7 @@ mod tests {
             "intervalPeriod": {"start": "2023-02-10T10:00:00Z", "duration": "PT1H"},
             "intervals": [{"id": 0, "payloads": []}]
         }));
-        let t = timed_intervals(&e)[0];
+        let t = timed_intervals(&e, FROM_FIRST_INTERVAL)[0];
         assert!(t.covers(at(10, 0)) && t.covers(at(10, 59)) && !t.covers(at(11, 0)));
         assert!(t.is_bounded());
     }
@@ -609,7 +637,7 @@ mod tests {
         }));
         // 2000 hourly intervals from 2026-09-23 00:00 end on 2026-12-15 08:00.
         assert_eq!(
-            repetition_cut_at(&forever),
+            repetition_cut_at(&forever, FROM_FIRST_INTERVAL),
             Some(
                 DateTime::parse_from_rfc3339("2026-12-15T08:00:00Z")
                     .unwrap()
@@ -623,7 +651,73 @@ mod tests {
             "intervalPeriod": {"start": "2026-09-23T00:00:00Z", "duration": "PT1H"},
             "intervals": intervals
         }));
-        assert_eq!(repetition_cut_at(&week), None);
+        assert_eq!(repetition_cut_at(&week, FROM_FIRST_INTERVAL), None);
+    }
+
+    fn utc(s: &str) -> DateTime<Utc> {
+        DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc)
+    }
+
+    fn daily_forever_from_2026_09_23() -> OadrEvent {
+        let intervals: Vec<_> = (0..24).map(|i| limit_interval(i, i as f64)).collect();
+        event(json!({
+            "id": "tariff-forever", "programID": "p",
+            "duration": "P9999Y",
+            "intervalPeriod": {"start": "2026-09-23T00:00:00Z", "duration": "PT1H"},
+            "intervals": intervals
+        }))
+    }
+
+    #[test]
+    fn timed_intervals_from_now_keeps_an_old_persistent_tariff_applying() {
+        // GB-79: unrolled from its first interval this tariff ran out on 2026-12-15; read from
+        // 2027-01-01 10:20 it starts at that day's repetition and still holds hour 10 then.
+        let e = daily_forever_from_2026_09_23();
+        let now = utc("2027-01-01T10:20:00Z");
+        let t = timed_intervals(&e, now);
+        assert_eq!(t.len(), MAX_LOOPED_INTERVALS);
+        assert_eq!(t[0].start, utc("2027-01-01T00:00:00Z"));
+        let holding = t
+            .iter()
+            .find(|i| i.covers(now))
+            .expect("an interval holds now");
+        assert_eq!(holding.start, utc("2027-01-01T10:00:00Z"));
+        assert_eq!(holding.interval.id, 10);
+    }
+
+    #[test]
+    fn repetition_cut_at_counts_from_the_repetition_holding_from() {
+        let e = daily_forever_from_2026_09_23();
+        // 2000 hours from 2027-01-01 00:00 end on 2027-03-25 08:00.
+        assert_eq!(
+            repetition_cut_at(&e, utc("2027-01-01T10:20:00Z")),
+            Some(utc("2027-03-25T08:00:00Z"))
+        );
+    }
+
+    #[test]
+    fn timed_intervals_from_before_the_first_interval_skips_nothing() {
+        let e = daily_forever_from_2026_09_23();
+        let early = timed_intervals(&e, utc("2026-01-01T00:00:00Z"));
+        let all = timed_intervals(&e, FROM_FIRST_INTERVAL);
+        assert_eq!(early.len(), all.len());
+        assert_eq!(early[0].start, all[0].start);
+    }
+
+    #[test]
+    fn timed_intervals_from_after_a_finite_event_ended_is_empty() {
+        let intervals: Vec<_> = (0..24).map(|i| limit_interval(i, 5.0)).collect();
+        let week = event(json!({
+            "id": "tariff-week", "programID": "p",
+            "duration": "P7D",
+            "intervalPeriod": {"start": "2026-09-23T00:00:00Z", "duration": "PT1H"},
+            "intervals": intervals
+        }));
+        assert!(timed_intervals(&week, utc("2026-10-01T00:00:00Z")).is_empty());
+        // Inside the week, the day holding `from` and the rest of the week remain.
+        let mid = timed_intervals(&week, utc("2026-09-26T05:00:00Z"));
+        assert_eq!(mid[0].start, utc("2026-09-26T00:00:00Z"));
+        assert_eq!(mid.last().unwrap().end, utc("2026-09-30T00:00:00Z"));
     }
 
     #[test]

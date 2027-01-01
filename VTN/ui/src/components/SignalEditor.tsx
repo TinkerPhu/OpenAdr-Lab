@@ -89,7 +89,7 @@ export function patternOf(g: InForce | undefined, types: string[], kind: SignalK
  *
  * Publish replaces: the BFF publishes the pattern from the interval holding now and removes the
  * active events of the same kind that reach only the chosen VENs (`/api/steering/publish`). The
- * dialog names them first, and the date receivers stop repeating (2000 intervals).
+ * dialog names them first, and how far ahead receivers read it today (2000 intervals from now).
  *
  * The draft is the page's (so a published tile can load into it); this card owns its editing.
  */
@@ -399,7 +399,7 @@ function PublishPatternDialog({
           </Typography>
           <Typography variant="body2" color="text.secondary" data-testid="publish-repeats-until">
             {repeatsUntil
-              ? `Receivers unroll at most 2000 intervals, so they stop repeating it on ${localStamp(repeatsUntil)}.`
+              ? `Receivers repeat it as declared, each reading at most 2000 intervals ahead of its now (today up to ${localStamp(repeatsUntil)}).`
               : "Receivers repeat it without an end."}
           </Typography>
           {publish.isError && (

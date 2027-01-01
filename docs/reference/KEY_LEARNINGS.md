@@ -4077,3 +4077,12 @@ A faint reference (a fleet limit, a cap) shares the axis of the series the chart
 widens a numeric domain to every value drawn on it unless the axis has `allowDataOverflow`. A limit
 six times the plan flattened the plan to a few pixels. Fit the domain to the main series and clip the
 references (`TimeSeriesAxisSpec.clip`).
+
+## A cap on an unbounded expansion counts from where the reader looks, not from the declaration (GB-79, 2027-01-01)
+
+A persistent tariff is declared once (`P9999Y`) and read forever. Capping its expansion at 2000
+intervals from the first one made the cap a fixed date: 83 days after publication every VEN dropped
+the tariff, silently, while the VTN still held it as valid. A cap that keeps an infinite series
+finite must be anchored to the reader's window (skip whole repetitions before `from`, then count), so
+it bounds the work per read and never the lifetime of the thing read. A test for such a cap needs a
+declaration older than the cap; tests that start the series at "now" cannot see the bug.

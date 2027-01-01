@@ -1,7 +1,8 @@
 """Steps for a repeating event that receivers stop early (lab_core::event_timing::repetition_cut_at).
 
-Receivers unroll a repetition for at most 2000 intervals from its first one, so a "P9999Y" tariff
-started long ago stops applying while its declaration runs on. The fleet signals name it.
+Receivers unroll a repetition for at most 2000 intervals, counted from the repetition holding the
+instant they read from (their now; GB-79), so a "P9999Y" tariff started long ago still applies, and
+a window reaching past those 2000 intervals is told where the receivers stop.
 """
 
 from datetime import datetime, timedelta, timezone
@@ -29,16 +30,27 @@ def step_publish_run_out_tariff(context, hours):
     context.add_cleanup(_delete_event, context, context.run_out_event["id"])
 
 
-@then("the fleet signals say that tariff stopped repeating {intervals:d} intervals after it began")
-def step_fleet_signals_name_run_out(context, intervals):
+def _repetitions_ended(context, hours):
+    """The fleet signals' repetitionsEnded entries for the published tariff, over the next `hours`."""
     now = datetime.now(timezone.utc)
     body = bff_get(
         "/api/fleet/signals",
-        params={"from": now.isoformat(), "to": (now + timedelta(hours=1)).isoformat()},
+        params={"from": now.isoformat(), "to": (now + timedelta(hours=hours)).isoformat()},
     ).json()
-    ended = [r for r in body.get("repetitionsEnded", []) if r["eventID"] == context.run_out_event["id"]]
-    assert len(ended) == 1, body.get("repetitionsEnded")
-    expected = context.run_out_start + timedelta(hours=intervals)
+    return [r for r in body.get("repetitionsEnded", []) if r["eventID"] == context.run_out_event["id"]]
+
+
+@then("the fleet signals over the next {hours:d} hours say receivers reach that tariff for {intervals:d} intervals from the current one")
+def step_fleet_signals_name_reach(context, hours, intervals):
+    ended = _repetitions_ended(context, hours)
+    assert len(ended) == 1, ended
+    expected = _this_hour() + timedelta(hours=intervals)
     got = datetime.fromisoformat(ended[0]["endedAt"].replace("Z", "+00:00"))
     assert got == expected, (got, expected)
     assert ended[0]["payloadTypes"] == ["PRICE"], ended[0]
+
+
+@then("the fleet signals over the next hour do not name that tariff")
+def step_fleet_signals_do_not_name(context):
+    ended = _repetitions_ended(context, 1)
+    assert ended == [], ended

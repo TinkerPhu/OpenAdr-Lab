@@ -22,16 +22,18 @@ pub(crate) struct ParsedSignals {
 }
 
 impl ParsedSignals {
-    /// Every windowed signal in `events`, numbers read through `reader` (GB-50).
+    /// Every windowed signal in `events`, numbers read through `reader` (GB-50), each event
+    /// unrolled from the repetition holding `from` (GB-79).
     pub(crate) fn parse(
         events: &[controller::vtn_port::OadrEvent],
         reader: &lab_core::wire_contract::PayloadReader,
+        from: chrono::DateTime<chrono::Utc>,
     ) -> Self {
         use controller::openadr_interface as oadr;
         Self {
-            alerts: oadr::parse_alert_windows(events),
-            simple: oadr::parse_simple_windows(events, reader),
-            dispatch: oadr::parse_dispatch_windows(events, reader),
+            alerts: oadr::parse_alert_windows(events, from),
+            simple: oadr::parse_simple_windows(events, reader, from),
+            dispatch: oadr::parse_dispatch_windows(events, reader, from),
             unapplied: oadr::parse_unapplied_payloads(events),
         }
     }

@@ -88,13 +88,13 @@ describe("SignalEditor", () => {
     expect(price(95)).toBe("0.3");
   });
 
-  it("SignalEditor_publishes_a_pattern_that_replaces_what_is_in_force_and_says_when_receivers_stop", () => {
+  it("SignalEditor_publishes_a_pattern_that_replaces_what_is_in_force_and_says_how_far_receivers_read", () => {
     sent.length = 0;
     render(<Page fleet={signals([["ven-1", 0.3, "a"]])} />);
     fireEvent.click(screen.getByTestId("t-publish-btn"));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByTestId("publish-replaced")).toHaveTextContent("Removes: old tariff (2 VENs)");
-    expect(within(dialog).getByTestId("publish-repeats-until")).toHaveTextContent("stop repeating");
+    expect(within(dialog).getByTestId("publish-repeats-until")).toHaveTextContent("2000 intervals ahead of its now");
     fireEvent.click(within(dialog).getByTestId("t-publish-confirm"));
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ kind: "tariff", payloadTypes: ["PRICE", "EXPORT_PRICE"], vens: [], audience: "Whole fleet" });

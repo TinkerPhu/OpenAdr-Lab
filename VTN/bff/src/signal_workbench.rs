@@ -127,8 +127,9 @@ pub struct Preview {
     /// the asked-for window, so the bands end before the window does.
     pub truncated: bool,
     pub max_looped_intervals: usize,
-    /// Where receivers stop repeating the event (`repetition_cut_at`): past it the event applies to
-    /// no VEN although its `duration` says it should. None when they never stop early.
+    /// Where receivers reading from the window's start stop repeating the event
+    /// (`repetition_cut_at`, 2000 intervals ahead): past it the event does not yet reach a VEN
+    /// although its `duration` says it should. None when they never stop early.
     pub repeats_until: Option<DateTime<Utc>>,
 }
 
@@ -140,7 +141,8 @@ pub fn preview(
 ) -> Preview {
     // The cap is always reached by a forever series (2000 hourly intervals is 83 days), so
     // reaching it is not the warning; the warning is that the window runs past where it stopped.
-    let expanded = timed_intervals(event);
+    // Counted from the window's start, as a VEN counts from its now (GB-79).
+    let expanded = timed_intervals(event, from);
     let truncated =
         expanded.len() >= MAX_LOOPED_INTERVALS && expanded.last().is_some_and(|t| t.end < to);
     Preview {
@@ -154,7 +156,7 @@ pub fn preview(
         ),
         truncated,
         max_looped_intervals: MAX_LOOPED_INTERVALS,
-        repeats_until: lab_core::event_timing::repetition_cut_at(event),
+        repeats_until: lab_core::event_timing::repetition_cut_at(event, from),
     }
 }
 
@@ -295,6 +297,41 @@ mod tests {
         assert_eq!(p.repeats_until, Some(t("2026-11-07T20:00:00Z")));
         assert!(p.bands.len() <= MAX_LOOPED_INTERVALS);
         assert!(p.bands.len() < 2880);
+    }
+
+    #[test]
+    fn preview_counts_the_expansion_cap_from_the_window_start_not_the_series_start() {
+        // GB-79: the same quarter-hourly forever series, previewed two months after its start
+        // over the next two days, reaches the whole window; receivers reading from that day
+        // stop 2000 quarter hours (500 h) after its midnight.
+        let intervals: Vec<Value> = (0..96)
+            .map(|q| {
+                json!({
+                    "intervalPeriod": {
+                        "start": format!("2026-10-18T{:02}:{:02}:00Z", q / 4, (q % 4) * 15),
+                        "duration": "PT15M",
+                    },
+                    "payloads": [{ "type": "PRICE", "values": [0.2] }],
+                })
+            })
+            .collect();
+        let event = draft_event(&json!({
+            "eventName": "quarter-hourly",
+            "duration": "P9999Y",
+            "intervalPeriod": { "start": "2026-10-18T00:00:00Z" },
+            "intervals": intervals,
+        }))
+        .unwrap();
+        let p = preview(
+            &event,
+            &reader(),
+            t("2026-12-20T06:00:00Z"),
+            t("2026-12-22T06:00:00Z"),
+        );
+        assert!(!p.truncated);
+        assert_eq!(p.repeats_until, Some(t("2027-01-09T20:00:00Z")));
+        assert!(!p.bands.is_empty());
+        assert_eq!(p.bands.last().unwrap().to, t("2026-12-22T06:00:00Z"));
     }
 
     #[test]

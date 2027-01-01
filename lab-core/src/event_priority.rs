@@ -66,11 +66,12 @@ struct Candidate<'a> {
 /// keeps input order (later input wins).
 ///
 /// Looping is not done here: `timed_intervals` is the one place that applies `event.duration`
-/// (User Guide 647).
+/// (User Guide 647), unrolling each event from the repetition holding `from` (GB-79).
 pub fn resolve(
     events: &[OadrEvent],
     reader: &PayloadReader,
     payload_types: Option<&[&str]>,
+    from: DateTime<Utc>,
 ) -> Resolved {
     let mut ordered: Vec<&OadrEvent> = events.iter().collect();
     // Plain ascending on `Priority`, which already *is* this ordering: its `Ord` puts
@@ -86,7 +87,7 @@ pub fn resolve(
     let mut candidates: Vec<Candidate> = Vec::new();
     let mut refused: Vec<RefusedInterval> = Vec::new();
     for (rank, event) in ordered.into_iter().enumerate() {
-        for timed in timed_intervals(event) {
+        for timed in timed_intervals(event, from) {
             if timed.start >= timed.end {
                 continue;
             }
@@ -170,6 +171,7 @@ fn resolve_segments(candidates: &[Candidate<'_>]) -> Vec<Segment> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::event_timing::FROM_FIRST_INTERVAL;
     use crate::test_fixtures::events_from_json;
     use serde_json::json;
 
@@ -201,6 +203,7 @@ mod tests {
             &events_from_json(json!(events)),
             &PayloadReader::default(),
             None,
+            FROM_FIRST_INTERVAL,
         )
     }
 
@@ -336,9 +339,19 @@ mod tests {
                 0.30
             ),
         ]));
-        let none = resolve(&events, &PayloadReader::default(), Some(&["EXPORT_PRICE"]));
+        let none = resolve(
+            &events,
+            &PayloadReader::default(),
+            Some(&["EXPORT_PRICE"]),
+            FROM_FIRST_INTERVAL,
+        );
         assert!(none.segments.is_empty());
-        let r = resolve(&events, &PayloadReader::default(), Some(&["PRICE"]));
+        let r = resolve(
+            &events,
+            &PayloadReader::default(),
+            Some(&["PRICE"]),
+            FROM_FIRST_INTERVAL,
+        );
         assert_eq!(
             r.segments.len(),
             2,

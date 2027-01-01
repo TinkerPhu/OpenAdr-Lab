@@ -19,18 +19,30 @@
 use crate::controller::vtn_port::OadrEvent;
 use crate::entities::capacity::{CapacitySnapshot, CAPACITY_PAYLOAD_TYPES};
 use crate::entities::tariff_snapshot::TariffSnapshot;
+use chrono::{DateTime, Utc};
 use lab_core::event_priority::{resolve, Segment};
 use lab_core::wire_contract::PayloadReader;
 
-fn winners_of(events: &[OadrEvent], reader: &PayloadReader, types: &[&str]) -> Vec<Segment> {
-    resolve(events, reader, Some(types)).segments
+/// Each event is unrolled from the repetition holding `from`: the 2000-interval cap then counts
+/// from there, not from the event's first interval (GB-79).
+fn winners_of(
+    events: &[OadrEvent],
+    reader: &PayloadReader,
+    types: &[&str],
+    from: DateTime<Utc>,
+) -> Vec<Segment> {
+    resolve(events, reader, Some(types), from).segments
 }
 
 /// Parse all rate snapshots from a slice of OpenADR events.
 /// Handles PRICE, EXPORT_PRICE, GHG payload types per event interval.
 /// Multiple payload types for the same interval are merged into one TariffSnapshot.
-pub fn parse_rate_snapshots(events: &[OadrEvent], reader: &PayloadReader) -> Vec<TariffSnapshot> {
-    winners_of(events, reader, &["PRICE", "EXPORT_PRICE", "GHG"])
+pub fn parse_rate_snapshots(
+    events: &[OadrEvent],
+    reader: &PayloadReader,
+    from: DateTime<Utc>,
+) -> Vec<TariffSnapshot> {
+    winners_of(events, reader, &["PRICE", "EXPORT_PRICE", "GHG"], from)
         .into_iter()
         .filter_map(|segment| {
             let value = |t: &str| segment.winners.get(t).map(|w| w.value);
@@ -64,8 +76,9 @@ pub fn parse_rate_snapshots(events: &[OadrEvent], reader: &PayloadReader) -> Vec
 pub fn parse_capacity_schedule(
     events: &[OadrEvent],
     reader: &PayloadReader,
+    from: DateTime<Utc>,
 ) -> Vec<CapacitySnapshot> {
-    winners_of(events, reader, &CAPACITY_PAYLOAD_TYPES)
+    winners_of(events, reader, &CAPACITY_PAYLOAD_TYPES, from)
         .into_iter()
         .map(|segment| {
             let value = |t: &str| segment.winners.get(t).map(|w| w.value);

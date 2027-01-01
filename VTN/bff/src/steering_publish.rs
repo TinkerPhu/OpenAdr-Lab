@@ -29,9 +29,10 @@ pub struct ReplacedEvent {
     pub vens: Vec<String>,
 }
 
-/// Is `ev` still in force at or after `now`: does a receiver unroll any interval that ends later?
+/// Is `ev` still in force at or after `now`: does a receiver, unrolling it from `now` (GB-79),
+/// find any interval that ends later?
 pub fn is_active(ev: &OadrEvent, now: DateTime<Utc>) -> bool {
-    timed_intervals(ev).iter().any(|t| t.end > now)
+    timed_intervals(ev, now).iter().any(|t| t.end > now)
 }
 
 /// The events a publish of `types` to `chosen` removes (see the module comment). `chosen` empty is
@@ -115,6 +116,30 @@ mod tests {
         r.iter().map(|e| e.event_id.as_str()).collect()
     }
 
+    /// GB-79: a daily tariff published months ago is still in force, however many intervals lie
+    /// behind it; before, it counted as ended 2000 hours after its start.
+    #[test]
+    fn is_active_holds_for_a_persistent_tariff_published_months_ago() {
+        let old = event(
+            "daily",
+            "PRICE",
+            "2026-09-23T00:00:00Z",
+            24,
+            Some("P9999Y"),
+            &[],
+        );
+        assert!(is_active(&old, t(NOW)));
+        let week = event(
+            "week",
+            "PRICE",
+            "2026-09-23T00:00:00Z",
+            24,
+            Some("P7D"),
+            &[],
+        );
+        assert!(!is_active(&week, t(NOW)));
+    }
+
     #[test]
     fn replaced_events_are_the_active_ones_of_the_same_kind() {
         let events = vec![
@@ -156,26 +181,38 @@ mod tests {
         assert_eq!(r[0].vens, known());
     }
 
+    /// GB-79: a persistent tariff from months ago is in force again (receivers count their 2000
+    /// intervals from now), so a publish removes it; a repetition that ended by its own duration
+    /// stays as history.
     #[test]
-    fn replaced_events_skip_a_repetition_receivers_have_stopped() {
-        // 2000 hourly intervals from 2026-09-01 end on 2026-11-23: no longer active on 2026-12-31.
-        let events = vec![event(
-            "old",
-            "PRICE",
-            "2026-09-01T00:00:00Z",
-            24,
-            Some("P9999Y"),
-            &[],
-        )];
-        assert!(replaced_events(
+    fn replaced_events_remove_a_persistent_tariff_from_months_ago_and_skip_an_ended_one() {
+        let events = vec![
+            event(
+                "old",
+                "PRICE",
+                "2026-09-01T00:00:00Z",
+                24,
+                Some("P9999Y"),
+                &[],
+            ),
+            event(
+                "week",
+                "PRICE",
+                "2026-09-01T00:00:00Z",
+                24,
+                Some("P7D"),
+                &[],
+            ),
+        ];
+        let r = replaced_events(
             &events,
             &tariff(),
             &[],
             &known(),
             &VenTargets::new(),
-            t(NOW)
-        )
-        .is_empty());
+            t(NOW),
+        );
+        assert_eq!(ids(&r), ["old"]);
     }
 
     #[test]

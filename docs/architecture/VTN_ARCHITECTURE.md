@@ -162,7 +162,7 @@ the loaded tariff came from. Two BFF routes serve the drawing, both thin over `l
 | Route | Answers | Source of truth |
 |---|---|---|
 | `GET /api/signals/registry` | each payload type's `units` and `currency` | `lab_core::wire_contract::EVENT_QUANTITIES`, the table the VEN resolves against |
-| `POST /api/signals/preview` | a draft event expanded over `[from, to)` as receivers expand it, plus `truncated` when the 2000-interval expansion cap falls inside the window and `repeatsUntil`, the instant receivers stop repeating it | `lab_core::event_timing::timed_intervals` |
+| `POST /api/signals/preview` | a draft event expanded over `[from, to)` as receivers expand it, plus `truncated` when the 2000-interval expansion cap falls inside the window and `repeatsUntil`, how far receivers reading from `from` unroll it (the cap counts from the repetition holding `from`, as a VEN counts from its now) | `lab_core::event_timing::timed_intervals` |
 
 Logic is in `VTN/bff/src/signal_workbench.rs`. A recurrence is only `event.duration` (`P9999Y` =
 forever); the editor always publishes forever. Repetition is by fixed elapsed time, so it does not

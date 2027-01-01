@@ -136,10 +136,12 @@ pub(crate) fn detect_event_changes(
     prev_capacity: &CapacityPicture,
     now: DateTime<Utc>,
 ) -> EventChanges {
-    let rates = controller::openadr_interface::parse_rate_snapshots(events, reader);
-    let capacity_schedule = controller::openadr_interface::parse_capacity_schedule(events, reader);
+    // Unrolled from now, so a repeating tariff declared months ago still applies (GB-79).
+    let rates = controller::openadr_interface::parse_rate_snapshots(events, reader, now);
+    let capacity_schedule =
+        controller::openadr_interface::parse_capacity_schedule(events, reader, now);
     let capacity = CapacityPicture::at(&capacity_schedule, now);
-    let signals = poll_signals::ParsedSignals::parse(events, reader);
+    let signals = poll_signals::ParsedSignals::parse(events, reader, now);
 
     let known = KnownEvents::from_events(events);
 
@@ -770,6 +772,7 @@ mod event_poll_tests {
             let schedule = controller::openadr_interface::parse_capacity_schedule(
                 &first,
                 &PayloadReader::default(),
+                lab_core::event_timing::FROM_FIRST_INTERVAL,
             );
             CapacityPicture::at(&schedule, ts())
         };

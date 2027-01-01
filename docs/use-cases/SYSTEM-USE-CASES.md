@@ -352,7 +352,7 @@ An operator changes the price schedule the fleet is told about and wants to see 
 - **Selection like a spreadsheet:** the last edited cells stay selected; click, Shift-click (a range), Ctrl-click (add or remove); Enter writes the typed value into every selected cell, the arrow keys move, Esc clears. A paste fills along the intervals, one line per signal. The selection is the page's: it is shaded on the editor's chart and on the fleet plan, on both days.
 - **Load current…** loads the tariff in force for the chosen VENs. When they have different tariffs, it asks which one, listing each with its VENs; where the VTN announces nothing, it offers what the VENs plan with.
 - **Saved drafts** are kept by the BFF by name: **Save as…** and the **Saved ▾** list (load, delete).
-- **Publish** starts the pattern at the interval holding now and removes, for the chosen VENs, every still-active event of the same kind (tariff or limits); expired events stay as history. An event that also reaches VENs not chosen stays, and the new one wins over it by priority. The dialog names what it removes and the date receivers stop repeating (they unroll at most 2000 intervals: 83 days at 60 min, 20 days at 15 min).
+- **Publish** starts the pattern at the interval holding now and removes, for the chosen VENs, every still-active event of the same kind (tariff or limits); expired events stay as history. An event that also reaches VENs not chosen stays, and the new one wins over it by priority. The dialog names what it removes and how far ahead receivers read it today: each VEN unrolls a repeating event at most 2000 intervals ahead of its now (83 days at 60 min, 20 days at 15 min), so a persistent pattern applies for as long as it is declared.
 - **No banners:** what keeps Publish disabled (an empty cell, a value out of range) is marked on the cell and named beside the button.
 - Every published price declares its unit and currency (`payloadDescriptors`).
 - A repeating series repeats by elapsed time, so across a clock change it no longer follows local midnight.
@@ -498,11 +498,14 @@ the Fleet page.
   fleet plan, or an hour of the analysis selects that time of day everywhere, shaded on both charts
   and on both days. The editor's rows scroll sideways to bring a selection made elsewhere into view
   (`PatternRows.test.tsx`).
-- **A tariff that stopped repeating** is named under its chart: receivers unroll a repeating event
-  for at most 2000 intervals from its first one, so an old `P9999Y` tariff stops applying and the
-  VENs fall back to the tariff they assume (dotted). The fleet signals list such events
-  (`repetitionsEnded`; GB-79). Tests: `fleet_steering.feature` ("A repeating tariff that receivers
-  stop early …"), `FleetSignalChart.test.tsx`.
+- **A repeating tariff applies for as long as it is declared:** a VEN unrolls a repeating event
+  from the repetition holding its now, for at most 2000 intervals, so a `P9999Y` tariff published
+  months ago still gives today's and tomorrow's prices (GB-79). Only a chart
+  window reaching further than 2000 intervals ahead shows where the receivers stop; the fleet
+  signals list such events (`repetitionsEnded`) and the chart names them, past which the VENs plan
+  with the tariff they assume (dotted). Tests: `tariff_editor.feature` ("A daily tariff published
+  months ago still applies tomorrow"), `fleet_steering.feature` ("A repeating tariff is named where
+  receivers stop unrolling it …"), `lab-core/src/event_timing.rs`, `FleetSignalChart.test.tsx`.
 - **The fleet plan card:** "Fleet plan: before “…” (time) against now", the page's one plan chart,
   drawn tall. The plan as of one second
   before the newest publish (dashed) against the plan now (solid), with the totals: peak import,

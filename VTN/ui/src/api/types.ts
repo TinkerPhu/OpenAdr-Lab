@@ -161,8 +161,8 @@ export type FleetSignals = {
   /** Events the BFF could not read. Surfaced because fewer bands than expected
    *  should not be indistinguishable from a quiet grid. */
   rejectedEvents: number;
-  /** Repeating events receivers stop early (at most 2000 intervals from the first): past
-   *  `endedAt` they apply to no VEN although their duration runs on. */
+  /** Repeating events that receivers unroll only up to `endedAt` inside the window: they read at
+   *  most 2000 intervals ahead of the window start (their now), though the duration runs on. */
   repetitionsEnded?: { eventID: string; eventName: string | null; endedAt: string; payloadTypes: string[] }[];
 };
 
@@ -342,7 +342,8 @@ export type SignalPreview = {
   /** The receivers' expansion cap falls inside the asked-for window. */
   truncated: boolean;
   maxLoopedIntervals: number;
-  /** Where receivers stop repeating the event (2000 intervals from its first); null: never early. */
+  /** How far receivers reading from the window start unroll the event (2000 intervals ahead);
+   *  null: they reach its declared end. */
   repeatsUntil: string | null;
 };
 

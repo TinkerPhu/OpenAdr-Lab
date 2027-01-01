@@ -163,8 +163,8 @@ export function FleetSignalChart({
       key={r.eventID}
       data-testid={`fleet-${kind.id}-repetition-ended`}
     >
-      “{r.eventName ?? r.eventID}” stopped repeating on {localStamp(r.endedAt)}: receivers unroll a
-      repeating event for at most 2000 intervals from its first one. Since then the VENs plan with the{" "}
+      “{r.eventName ?? r.eventID}” reaches the VENs only until {localStamp(r.endedAt)}: receivers unroll a
+      repeating event at most 2000 intervals ahead of now. Past that the VENs plan with the{" "}
       {kind.id} they assume{kind.assumedKeys ? " (dotted)" : ""}.
     </Typography>
   ));

@@ -233,7 +233,7 @@ describe("FleetSignalChart", () => {
     expect(screen.getByTestId("fleet-tariff-loading")).toHaveTextContent("Reading the tariffs announced to the fleet");
   });
 
-  it("says when a repeating tariff stopped repeating, and only on the chart of its kind", () => {
+  it("says until when receivers reach a repeating tariff, and only on the chart of its kind", () => {
     const s = {
       ...fleet(1),
       repetitionsEnded: [
@@ -241,7 +241,7 @@ describe("FleetSignalChart", () => {
       ],
     };
     render(<FleetSignalChart signals={s} windowMinutes={0} aheadMinutes={2880} tickMinutes={360} nowMs={NOW} />);
-    expect(screen.getByTestId("fleet-tariff-repetition-ended")).toHaveTextContent("“tou-pricing-day-ahead” stopped repeating");
+    expect(screen.getByTestId("fleet-tariff-repetition-ended")).toHaveTextContent("“tou-pricing-day-ahead” reaches the VENs only until");
     render(
       <FleetSignalChart signals={s} kind={LIMIT_KIND} windowMinutes={0} aheadMinutes={2880} tickMinutes={360} nowMs={NOW} />,
     );

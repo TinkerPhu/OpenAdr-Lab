@@ -22,6 +22,12 @@ Feature: Tariff editor — a tariff that repeats forever
     And the tariff editor publishes a daily PRICE pattern that repeats forever
     When I wait for the VEN /tariffs endpoint to show the pattern's price on the second day
     Then the VEN /tariffs price on the second day equals the pattern's price at that hour
+
+  Scenario: A daily tariff published months ago still applies tomorrow
+    Given I create a rate-system program and save its ID
+    And a daily PRICE pattern that repeats forever was published 84 days ago
+    When I wait for the VEN /tariffs endpoint to show the pattern's price on the second day
+    Then the VEN /tariffs price on the second day equals the pattern's price at that hour
     And the VEN /tariffs price on the second day differs from the one an hour earlier
 
   # The operator's own path, in a browser: the pointer edits the draft (handles drawn over the

@@ -90,10 +90,9 @@ def step_preview_not_truncated(context):
     assert context.tariff_preview["truncated"] is False
 
 
-@given("the tariff editor publishes a daily PRICE pattern that repeats forever")
-def step_publish_pattern(context):
-    start = _next_hour()
-    context.pattern_start = start
+def _publish_pattern(context, start):
+    """Publish the daily pattern from `start`; the checks read it on the day after the next hour."""
+    context.pattern_day_start = _next_hour()
     body = _draft_body(start)
     body["programID"] = context.saved_program_id
     r = bff_post("/api/events", json=body)
@@ -101,9 +100,21 @@ def step_publish_pattern(context):
     context.rate_event_id = r.json()["id"]  # the scenario cleanup removes events by this id
 
 
+@given("the tariff editor publishes a daily PRICE pattern that repeats forever")
+def step_publish_pattern(context):
+    _publish_pattern(context, _next_hour())
+
+
+@given("a daily PRICE pattern that repeats forever was published {days:d} days ago")
+def step_publish_old_pattern(context, days):
+    # Whole days back, so the pattern's hours line up with the next hour's as in the fresh case;
+    # 84 days are 2016 hourly intervals, past the 2000 a receiver unrolls (GB-79).
+    _publish_pattern(context, _next_hour() - timedelta(days=days))
+
+
 @when("I wait for the VEN /tariffs endpoint to show the pattern's price on the second day")
 def step_wait_second_day(context):
-    at = context.pattern_start + timedelta(days=1, hours=CHECK_HOUR, minutes=10)
+    at = context.pattern_day_start + timedelta(days=1, hours=CHECK_HOUR, minutes=10)
 
     def fetch():
         resp = ven_get("/tariffs")

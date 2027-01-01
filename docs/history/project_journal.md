@@ -18291,3 +18291,28 @@ page; the kW axis fits the plan and cuts off a limit far above it.
 **Checked:** against the production data through the dev server: the kW axis runs 0-100 kW with the
 plan filling it, no per-VEN chart, a click at 19 h ahead on the plan scrolls the rows to column 19, a
 row click sets `?scope=ven-3`. VTN UI 424 tests, tsc (VTN and VEN UI), eslint 0 errors.
+
+## A repeating event counts its 2000 intervals from now (fix/gb-79-repeat-from-now)
+
+**Why (GB-79, user decision 2026-12-31: fix next):** receivers unrolled a repeating event from its first
+interval and stopped at `MAX_LOOPED_INTERVALS` (2000). `tou-pricing-day-ahead` (24 hourly prices,
+`P9999Y`, from 2026-09-23) therefore stopped on 2026-12-15 08:00 UTC, and every VEN has planned with
+the last hour's price since. The Steering editor publishes 15-minute patterns, which would run out
+after about 20 days.
+
+**What:**
+- `lab_core::event_timing::timed_intervals(event, from)` skips the whole repetitions that end before
+  `from`, so the cap counts from the repetition holding `from`. `FROM_FIRST_INTERVAL` skips nothing (for
+  tests of the declaration and the report grid width). `repetition_cut_at` and
+  `event_priority::resolve` take the same `from`.
+- VEN: `parse_rate_snapshots`, `parse_capacity_schedule`, the windowed-signal parsers and
+  `ParsedSignals::parse` take `from`; the poll's `detect_event_changes` passes its `now`.
+- BFF: the fleet signals and the signal preview unroll from the window's start, the Steering
+  publish's `is_active` from now. `repetitionsEnded` now names only what a window reaching more than
+  2000 intervals ahead loses; the UI texts say "2000 intervals ahead of now" instead of "stopped".
+- BDD: the old scenario asserted the bug (a tariff begun 2001 hours ago "stopped repeating"); it now
+  checks the cut is counted from the current hour, and a new scenario checks that a daily tariff
+  published 84 days ago gives tomorrow's price on the VEN.
+
+**Checked:** the three new `event_timing` tests fail with the skipping switched off and pass with it;
+lab-core 126 tests; the affected VEN and BFF modules; VTN UI tests of the two changed texts.

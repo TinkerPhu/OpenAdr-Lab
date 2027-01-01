@@ -81,7 +81,8 @@ pub fn event_payload_types(ev: &OadrEvent) -> Vec<String> {
 }
 
 /// An event whose repetition a receiver stops early (`lab_core::event_timing::repetition_cut_at`):
-/// past `ended_at` it applies to no VEN although its `duration` says it should.
+/// a receiver unrolls at most 2000 intervals ahead of the repetition it reads from, so past
+/// `ended_at` the event does not yet reach a VEN although its `duration` says it should.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RepetitionEnded {
@@ -92,13 +93,18 @@ pub struct RepetitionEnded {
     pub payload_types: Vec<String>,
 }
 
-/// The events whose repetition ends before `to`, so the fleet signals can say why a signal
-/// stops: the VENs then fall back to what they assume (their profile's tariff).
-pub fn repetitions_ended(events: &[OadrEvent], to: DateTime<Utc>) -> Vec<RepetitionEnded> {
+/// The events whose repetition, unrolled from `from` as a VEN unrolls it from its own now (GB-79),
+/// ends before `to`, so the fleet signals can say why a signal stops: past it the VENs fall back
+/// to what they assume (their profile's tariff).
+pub fn repetitions_ended(
+    events: &[OadrEvent],
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+) -> Vec<RepetitionEnded> {
     events
         .iter()
         .filter_map(|ev| {
-            let ended_at = lab_core::event_timing::repetition_cut_at(ev)?;
+            let ended_at = lab_core::event_timing::repetition_cut_at(ev, from)?;
             if ended_at >= to {
                 return None;
             }
@@ -133,7 +139,7 @@ pub fn bands_for_ven(
         .filter(|ev| crate::ven_targets::reaches(&event_targets(ev), ven_targets))
         .cloned()
         .collect();
-    let resolved = resolve(&targeted, reader, None);
+    let resolved = resolve(&targeted, reader, None, from);
 
     let clipped = |start: DateTime<Utc>, end: DateTime<Utc>| {
         (start < to && end > from).then(|| (start.max(from), end.min(to)))

@@ -25,16 +25,19 @@ pub use crate::controller::rate_schedule::{parse_capacity_schedule, parse_rate_s
 fn timed_payloads<'a>(
     events: &'a [OadrEvent],
     payload_types: &'a [&'a str],
+    from: DateTime<Utc>,
 ) -> impl Iterator<Item = (&'a OadrEvent, TimedInterval<'a>, &'a OadrPayload)> + 'a {
     events.iter().flat_map(move |event| {
-        timed_intervals(event).into_iter().flat_map(move |timed| {
-            timed
-                .interval
-                .payloads
-                .iter()
-                .filter(move |p| payload_types.contains(&p.value_type.wire_name().as_str()))
-                .map(move |p| (event, timed, p))
-        })
+        timed_intervals(event, from)
+            .into_iter()
+            .flat_map(move |timed| {
+                timed
+                    .interval
+                    .payloads
+                    .iter()
+                    .filter(move |p| payload_types.contains(&p.value_type.wire_name().as_str()))
+                    .map(move |p| (event, timed, p))
+            })
     })
 }
 
@@ -51,8 +54,8 @@ fn event_payloads(event: &OadrEvent) -> impl Iterator<Item = &OadrPayload> {
 
 /// Grid-alert windows (ALERT_GRID_EMERGENCY / ALERT_BLACK_START, WP3.1/BL-04).
 /// The payload value is the spec's human-readable message.
-pub fn parse_alert_windows(events: &[OadrEvent]) -> Vec<AlertWindow> {
-    timed_payloads(events, &["ALERT_GRID_EMERGENCY", "ALERT_BLACK_START"])
+pub fn parse_alert_windows(events: &[OadrEvent], from: DateTime<Utc>) -> Vec<AlertWindow> {
+    timed_payloads(events, &["ALERT_GRID_EMERGENCY", "ALERT_BLACK_START"], from)
         .map(|(event, timed, payload)| AlertWindow {
             alert_type: payload.value_type.wire_name(),
             start: timed.start,
@@ -66,8 +69,12 @@ pub fn parse_alert_windows(events: &[OadrEvent]) -> Vec<AlertWindow> {
 /// SIMPLE load-shed windows, levels 1–3 (WP3.2). Level 0 ("normal") windows
 /// are dropped — they constrain nothing. Non-numeric or out-of-range values
 /// are skipped.
-pub fn parse_simple_windows(events: &[OadrEvent], reader: &PayloadReader) -> Vec<SimpleWindow> {
-    timed_payloads(events, &["SIMPLE"])
+pub fn parse_simple_windows(
+    events: &[OadrEvent],
+    reader: &PayloadReader,
+    from: DateTime<Utc>,
+) -> Vec<SimpleWindow> {
+    timed_payloads(events, &["SIMPLE"], from)
         .filter_map(|(event, timed, payload)| {
             // The reader takes `Integer` as well as `Number`: SIMPLE's declared value kind is
             // `Integer`, so matching only `Number` would drop every load-shed level silently.
@@ -90,8 +97,12 @@ pub fn parse_simple_windows(events: &[OadrEvent], reader: &PayloadReader) -> Vec
 
 /// DISPATCH_SETPOINT windows; the payload value is the commanded net site
 /// setpoint in kW.
-pub fn parse_dispatch_windows(events: &[OadrEvent], reader: &PayloadReader) -> Vec<DispatchWindow> {
-    timed_payloads(events, &["DISPATCH_SETPOINT"])
+pub fn parse_dispatch_windows(
+    events: &[OadrEvent],
+    reader: &PayloadReader,
+    from: DateTime<Utc>,
+) -> Vec<DispatchWindow> {
+    timed_payloads(events, &["DISPATCH_SETPOINT"], from)
         .filter_map(|(event, timed, payload)| {
             Some(DispatchWindow {
                 setpoint_kw: reader.value(event, payload)?,
@@ -180,7 +191,8 @@ pub const OPEN_INTERVAL_WIDTH_S: u64 = 60;
 fn report_timing(event: &OadrEvent, d: &WireReportDescriptor) -> (u64, u64) {
     use openleadr_wire::report::ReportIntervals;
 
-    let intervals = timed_intervals(event);
+    // Only the grid width is read, the same in every repetition.
+    let intervals = timed_intervals(event, lab_core::event_timing::FROM_FIRST_INTERVAL);
 
     let width_s = if d.report_intervals == ReportIntervals::OpenIntervals {
         OPEN_INTERVAL_WIDTH_S
@@ -327,7 +339,8 @@ mod tests {
         reader: &PayloadReader,
         now: DateTime<Utc>,
     ) -> OadrCapacityState {
-        let schedule = parse_capacity_schedule(events, reader);
+        let schedule =
+            parse_capacity_schedule(events, reader, lab_core::event_timing::FROM_FIRST_INTERVAL);
         OadrCapacityState::at(&schedule, &SimInjectState::default(), now, None)
     }
     use crate::controller::vtn_port::OadrEvent;
@@ -353,7 +366,10 @@ mod tests {
                 }]
             }]
         }]);
-        let alerts = parse_alert_windows(&lab_core::test_fixtures::events_from_json(events));
+        let alerts = parse_alert_windows(
+            &lab_core::test_fixtures::events_from_json(events),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
+        );
         assert_eq!(alerts.len(), 1);
         assert_eq!(alerts[0].alert_type, "ALERT_GRID_EMERGENCY");
         assert_eq!(alerts[0].event_id, "alert-1");
@@ -374,7 +390,10 @@ mod tests {
                 "payloads": [{ "type": "ALERT_BLACK_START", "values": ["restoring"] }]
             }]
         }]);
-        let alerts = parse_alert_windows(&lab_core::test_fixtures::events_from_json(events));
+        let alerts = parse_alert_windows(
+            &lab_core::test_fixtures::events_from_json(events),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
+        );
         assert_eq!(alerts.len(), 1);
         assert_eq!(alerts[0].alert_type, "ALERT_BLACK_START");
         assert_eq!(alerts[0].start.to_rfc3339(), "2026-03-14T02:00:00+00:00");
@@ -392,7 +411,10 @@ mod tests {
                 "payloads": [{ "type": "PRICE", "values": [0.25] }]
             }]
         }]);
-        let alerts = parse_alert_windows(&lab_core::test_fixtures::events_from_json(events));
+        let alerts = parse_alert_windows(
+            &lab_core::test_fixtures::events_from_json(events),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
+        );
         assert!(alerts.is_empty());
     }
 
@@ -409,6 +431,7 @@ mod tests {
         let w = parse_dispatch_windows(
             &lab_core::test_fixtures::events_from_json(events),
             &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
         );
         assert_eq!(w.len(), 1);
         assert_eq!(w[0].setpoint_kw, 1.5);
@@ -513,6 +536,7 @@ mod tests {
         let windows = parse_simple_windows(
             &lab_core::test_fixtures::events_from_json(events),
             &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
         );
         assert_eq!(windows.len(), 1);
         assert_eq!(windows[0].level, 2);
@@ -535,6 +559,7 @@ mod tests {
         let windows = parse_simple_windows(
             &lab_core::test_fixtures::events_from_json(events),
             &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
         );
         assert!(windows.is_empty());
     }
@@ -553,6 +578,7 @@ mod tests {
         let windows = parse_simple_windows(
             &lab_core::test_fixtures::events_from_json(events),
             &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
         );
         assert!(windows.is_empty());
     }
@@ -571,7 +597,10 @@ mod tests {
                 "payloads": [{ "type": "ALERT_GRID_EMERGENCY", "values": ["no window"] }]
             }]
         }]);
-        let alerts = parse_alert_windows(&lab_core::test_fixtures::events_from_json(events));
+        let alerts = parse_alert_windows(
+            &lab_core::test_fixtures::events_from_json(events),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
+        );
         assert_eq!(alerts.len(), 1);
         assert_eq!(alerts[0].start, lab_core::event_timing::OPEN_START);
         assert_eq!(alerts[0].end, lab_core::event_timing::OPEN_END);
@@ -599,13 +628,17 @@ mod tests {
             t("2026-03-14T01:00:00Z"),
         );
 
-        let alerts = parse_alert_windows(&events("ALERT_GRID_EMERGENCY", json!("a"), json!("b")));
+        let alerts = parse_alert_windows(
+            &events("ALERT_GRID_EMERGENCY", json!("a"), json!("b")),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
+        );
         assert_eq!((alerts[0].start, alerts[0].end), (t0, t30));
         assert_eq!((alerts[1].start, alerts[1].end), (t30, t60));
 
         let simple = parse_simple_windows(
             &events("SIMPLE", json!(1), json!(3)),
             &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
         );
         assert_eq!(
             (simple[1].level, simple[1].start, simple[1].end),
@@ -615,6 +648,7 @@ mod tests {
         let dispatch = parse_dispatch_windows(
             &events("DISPATCH_SETPOINT", json!(1.0), json!(2.0)),
             &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
         );
         assert_eq!((dispatch[1].setpoint_kw, dispatch[1].start), (2.0, t30));
     }
@@ -663,6 +697,7 @@ mod tests {
         let snapshots = parse_rate_snapshots(
             &lab_core::test_fixtures::events_from_json(events),
             &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
         );
         assert_eq!(snapshots.len(), 3);
         assert_eq!(snapshots[0].import_tariff_eur_kwh, Some(0.25));
@@ -693,6 +728,7 @@ mod tests {
         let snapshots = parse_rate_snapshots(
             &lab_core::test_fixtures::events_from_json(events),
             &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
         );
         assert_eq!(snapshots.len(), 1);
         assert_eq!(snapshots[0].co2_g_kwh, Some(200.0));
@@ -746,6 +782,7 @@ mod tests {
         let snapshots = parse_rate_snapshots(
             &lab_core::test_fixtures::events_from_json(events),
             &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
         );
         assert_eq!(snapshots.len(), 3);
         assert_eq!(snapshots[0].co2_g_kwh, Some(280.0));
@@ -776,6 +813,7 @@ mod tests {
         let snapshots = parse_rate_snapshots(
             &lab_core::test_fixtures::events_from_json(events),
             &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
         );
         assert_eq!(snapshots.len(), 1);
         assert_eq!(snapshots[0].export_tariff_eur_kwh, Some(0.10));
@@ -815,6 +853,7 @@ mod tests {
         let snapshots = parse_capacity_schedule(
             &lab_core::test_fixtures::events_from_json(events),
             &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
         );
         // The schedule keeps both intervals with their own distinct limits.
         assert_eq!(snapshots.len(), 2);
@@ -847,6 +886,7 @@ mod tests {
         let snapshots = parse_capacity_schedule(
             &lab_core::test_fixtures::events_from_json(events),
             &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
         );
         assert!(snapshots.is_empty());
     }
@@ -885,6 +925,7 @@ mod tests {
         let snapshots = parse_capacity_schedule(
             &lab_core::test_fixtures::events_from_json(events),
             &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
         );
         assert_eq!(
             snapshots.len(),
@@ -927,6 +968,7 @@ mod tests {
         let snapshots = parse_capacity_schedule(
             &lab_core::test_fixtures::events_from_json(events),
             &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
         );
         let t = |s: &str| s.parse::<DateTime<Utc>>().unwrap();
         let got: Vec<_> = snapshots
@@ -1163,6 +1205,7 @@ mod tests {
         let snapshots = parse_rate_snapshots(
             &lab_core::test_fixtures::events_from_json(events),
             &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
         );
         assert_eq!(
             snapshots.len(),
@@ -1197,6 +1240,7 @@ mod tests {
         let snapshots = parse_rate_snapshots(
             &lab_core::test_fixtures::events_from_json(events),
             &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
         );
 
         // More than 2 intervals: looping occurred
@@ -1210,6 +1254,33 @@ mod tests {
         let current = crate::entities::tariff_snapshot::tariff_at(&snapshots, now);
         assert!(current.is_some(), "no interval covers now");
         assert_eq!(current.unwrap().import_tariff_eur_kwh, Some(0.10));
+    }
+
+    /// GB-79: a daily tariff published on 2026-09-23 with `P9999Y` ran out for every VEN on
+    /// 2026-12-15, because the 2000-interval cap counted from its first hour. Read from now, it
+    /// still gives the hour's own price months later, and for the next 2000 hours.
+    #[test]
+    fn parse_rate_snapshots_from_now_keeps_an_old_daily_tariff_applying() {
+        let now: DateTime<Utc> = "2027-01-01T10:20:00Z".parse().unwrap();
+        let intervals: Vec<_> = (0..24)
+            .map(|i| json!({"id": i, "payloads": [{"type": "PRICE", "values": [f64::from(i)]}]}))
+            .collect();
+        let events = json!([{
+            "id": "tou-forever", "programID": "prog-1",
+            "duration": "P9999Y",
+            "intervalPeriod": {"start": "2026-09-23T00:00:00Z", "duration": "PT1H"},
+            "intervals": intervals
+        }]);
+        let snapshots = parse_rate_snapshots(
+            &lab_core::test_fixtures::events_from_json(events),
+            &PayloadReader::default(),
+            now,
+        );
+        let current = crate::entities::tariff_snapshot::tariff_at(&snapshots, now);
+        assert_eq!(current.and_then(|t| t.import_tariff_eur_kwh), Some(10.0));
+        let in_two_days = now + Duration::days(2);
+        let later = crate::entities::tariff_snapshot::tariff_at(&snapshots, in_two_days);
+        assert_eq!(later.and_then(|t| t.import_tariff_eur_kwh), Some(10.0));
     }
 
     #[test]
@@ -1236,6 +1307,7 @@ mod tests {
         let snapshots = parse_rate_snapshots(
             &lab_core::test_fixtures::events_from_json(events),
             &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
         );
         assert!(
             snapshots.iter().any(|s| s.interval_start > now),
@@ -1272,6 +1344,7 @@ mod tests {
         let snapshots = parse_rate_snapshots(
             &lab_core::test_fixtures::events_from_json(events),
             &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
         );
 
         assert!(
@@ -1317,7 +1390,11 @@ mod tests {
             vec![high.clone(), low.clone()],
             vec![low.clone(), high.clone()],
         ] {
-            let snapshots = parse_rate_snapshots(&events, &PayloadReader::default());
+            let snapshots = parse_rate_snapshots(
+                &events,
+                &PayloadReader::default(),
+                lab_core::event_timing::FROM_FIRST_INTERVAL,
+            );
             assert_eq!(snapshots.len(), 1);
             assert_eq!(
                 snapshots[0].import_tariff_eur_kwh,
@@ -1333,7 +1410,11 @@ mod tests {
         let older = price_event("evt-old", Some(2), Some("2026-01-15T08:00:00Z"), 0.20);
 
         // older last in the array — would win under naive last-write-wins
-        let snapshots = parse_rate_snapshots(&[newer, older], &PayloadReader::default());
+        let snapshots = parse_rate_snapshots(
+            &[newer, older],
+            &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
+        );
         assert_eq!(snapshots.len(), 1);
         assert_eq!(
             snapshots[0].import_tariff_eur_kwh,
@@ -1348,7 +1429,11 @@ mod tests {
         let none = price_event("evt-none", None, Some("2026-02-01T00:00:00Z"), 0.99);
 
         // None-priority event last in the array — would win under naive last-write-wins
-        let snapshots = parse_rate_snapshots(&[explicit, none], &PayloadReader::default());
+        let snapshots = parse_rate_snapshots(
+            &[explicit, none],
+            &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
+        );
         assert_eq!(snapshots.len(), 1);
         assert_eq!(
             snapshots[0].import_tariff_eur_kwh,
@@ -1434,7 +1519,11 @@ mod tests {
             day_ahead_and_intra_hour(),
             day_ahead_and_intra_hour().into_iter().rev().collect(),
         ] {
-            let snaps = parse_rate_snapshots(&events, &PayloadReader::default());
+            let snaps = parse_rate_snapshots(
+                &events,
+                &PayloadReader::default(),
+                lab_core::event_timing::FROM_FIRST_INTERVAL,
+            );
             assert_eq!(
                 segments(&snaps),
                 vec![
@@ -1468,7 +1557,11 @@ mod tests {
                 &[("PRICE", 0.10)],
             ),
         ];
-        let snaps = parse_rate_snapshots(&events, &PayloadReader::default());
+        let snaps = parse_rate_snapshots(
+            &events,
+            &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
+        );
         assert_eq!(import_at(&snaps, "2026-08-31T05:28:59Z"), Some(0.09));
         for minute in 29..59 {
             assert_eq!(
@@ -1502,7 +1595,11 @@ mod tests {
             vec![older.clone(), newer.clone()],
             vec![newer.clone(), older.clone()],
         ] {
-            let snaps = parse_rate_snapshots(&events, &PayloadReader::default());
+            let snaps = parse_rate_snapshots(
+                &events,
+                &PayloadReader::default(),
+                lab_core::event_timing::FROM_FIRST_INTERVAL,
+            );
             assert_eq!(
                 segments(&snaps),
                 vec![
@@ -1544,7 +1641,11 @@ mod tests {
             "PT1H",
             &[("PRICE", 0.30)],
         );
-        let snaps = parse_rate_snapshots(&[p9, none], &PayloadReader::default());
+        let snaps = parse_rate_snapshots(
+            &[p9, none],
+            &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
+        );
         assert_eq!(import_at(&snaps, "2026-02-01T10:15:00Z"), Some(0.99));
         assert_eq!(import_at(&snaps, "2026-02-01T10:45:00Z"), Some(0.30));
         assert_eq!(import_at(&snaps, "2026-02-01T11:15:00Z"), Some(0.30));
@@ -1568,7 +1669,11 @@ mod tests {
             "PT1H",
             &[("PRICE", 0.09), ("GHG", 300.0)],
         );
-        let snaps = parse_rate_snapshots(&[price_only, price_ghg], &PayloadReader::default());
+        let snaps = parse_rate_snapshots(
+            &[price_only, price_ghg],
+            &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
+        );
         let at = |s: &str| {
             let t = ts(s);
             let snap = crate::entities::tariff_snapshot::tariff_at(&snaps, t).expect("covered");
@@ -1617,7 +1722,11 @@ mod tests {
             &[("PRICE", 77.0)],
         ));
 
-        let snaps = parse_rate_snapshots(&events, &PayloadReader::default());
+        let snaps = parse_rate_snapshots(
+            &events,
+            &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
+        );
         for w in snaps.windows(2) {
             assert!(
                 w[0].interval_end <= w[1].interval_start,
@@ -1658,16 +1767,20 @@ mod tests {
                 &[("IMPORT_CAPACITY_RESERVATION", 3.0)],
             ),
         ];
-        let got: Vec<_> = parse_capacity_schedule(&events, &PayloadReader::default())
-            .into_iter()
-            .map(|c| {
-                (
-                    c.interval_start,
-                    c.import_subscription_kw,
-                    c.import_reservation_kw,
-                )
-            })
-            .collect();
+        let got: Vec<_> = parse_capacity_schedule(
+            &events,
+            &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
+        )
+        .into_iter()
+        .map(|c| {
+            (
+                c.interval_start,
+                c.import_subscription_kw,
+                c.import_reservation_kw,
+            )
+        })
+        .collect();
         assert_eq!(
             got,
             vec![
@@ -1692,7 +1805,11 @@ mod tests {
                 ("EXPORT_CAPACITY_RESERVATION", 2.0),
             ],
         )];
-        let got = parse_capacity_schedule(&events, &PayloadReader::default());
+        let got = parse_capacity_schedule(
+            &events,
+            &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
+        );
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].export_subscription_kw, Some(4.0));
         assert_eq!(got[0].export_reservation_kw, Some(2.0));
@@ -1722,7 +1839,11 @@ mod tests {
                 &[("IMPORT_CAPACITY_SUBSCRIPTION", 2.0)],
             ),
         ];
-        let got = parse_capacity_schedule(&events, &PayloadReader::default());
+        let got = parse_capacity_schedule(
+            &events,
+            &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
+        );
         let mid = got
             .iter()
             .find(|c| c.interval_start == ts("2026-09-09T10:00:00Z"))
@@ -1759,10 +1880,14 @@ mod tests {
                 &[("IMPORT_CAPACITY_LIMIT", 2.0)],
             ),
         ];
-        let got: Vec<_> = parse_capacity_schedule(&events, &PayloadReader::default())
-            .into_iter()
-            .map(|c| (c.interval_start, c.interval_end, c.import_limit_kw))
-            .collect();
+        let got: Vec<_> = parse_capacity_schedule(
+            &events,
+            &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
+        )
+        .into_iter()
+        .map(|c| (c.interval_start, c.interval_end, c.import_limit_kw))
+        .collect();
         assert_eq!(
             got,
             vec![
@@ -1788,7 +1913,11 @@ mod tests {
     #[test]
     fn parse_rate_snapshots_planner_series_agrees_with_tick_lookup() {
         use crate::entities::tariff_snapshot::TariffTimeSeries;
-        let snaps = parse_rate_snapshots(&day_ahead_and_intra_hour(), &PayloadReader::default());
+        let snaps = parse_rate_snapshots(
+            &day_ahead_and_intra_hour(),
+            &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
+        );
         let series = TariffTimeSeries::from_snapshots(&snaps);
         for at in [
             "2026-08-31T05:10:00Z",
@@ -2090,7 +2219,11 @@ mod tests {
         let cap = capacity_state_at(&events, &reader, ts("2026-09-09T12:00:00Z"));
         assert_eq!(cap.import_limit_kw, None, "230 VOLTS is not a kW limit");
         assert_eq!(cap.export_limit_kw, Some(3.0));
-        let schedule = parse_capacity_schedule(&events, &reader);
+        let schedule = parse_capacity_schedule(
+            &events,
+            &reader,
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
+        );
         assert!(schedule.iter().all(|s| s.import_limit_kw.is_none()));
     }
 
@@ -2104,7 +2237,11 @@ mod tests {
                 { "payloadType": "GHG", "units": "GHG" },
             ]),
         )];
-        let snaps = parse_rate_snapshots(&events, &PayloadReader::default());
+        let snaps = parse_rate_snapshots(
+            &events,
+            &PayloadReader::default(),
+            lab_core::event_timing::FROM_FIRST_INTERVAL,
+        );
         assert_eq!(snaps.len(), 1);
         assert_eq!(
             snaps[0].import_tariff_eur_kwh, None,
@@ -2127,13 +2264,26 @@ mod tests {
             serde_json::from_value(json!([{ "payloadType": "DISPATCH_SETPOINT", "units": "KW" }]))
                 .unwrap();
         let reader = PayloadReader::with_programs([("prog-1".to_string(), kw)]);
-        assert_eq!(parse_dispatch_windows(&events, &reader)[0].setpoint_kw, 2.5);
+        assert_eq!(
+            parse_dispatch_windows(
+                &events,
+                &reader,
+                lab_core::event_timing::FROM_FIRST_INTERVAL
+            )[0]
+            .setpoint_kw,
+            2.5
+        );
 
         let amps: Vec<openleadr_wire::event::EventPayloadDescriptor> = serde_json::from_value(
             json!([{ "payloadType": "DISPATCH_SETPOINT", "units": "AMPS" }]),
         )
         .unwrap();
         let reader = PayloadReader::with_programs([("prog-1".to_string(), amps)]);
-        assert!(parse_dispatch_windows(&events, &reader).is_empty());
+        assert!(parse_dispatch_windows(
+            &events,
+            &reader,
+            lab_core::event_timing::FROM_FIRST_INTERVAL
+        )
+        .is_empty());
     }
 }
