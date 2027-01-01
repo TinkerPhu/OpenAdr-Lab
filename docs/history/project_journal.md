@@ -18383,3 +18383,8 @@ exits 4 on `superseded`; result.md names the ticket to follow.
 
 Key learning: one-by-one hand-offs of work stacked on each other cost one full run each; stacking them
 and handing off the newest now costs one run, because the older tickets are dropped.
+
+Follow-up (same day): the tiles branch went red in CI on its own new scenario: a tariff published to
+ven-2 never got a lowest peak within 180 s (twice, once run alone), while the effect scenario's ven-1
+settles in 120 s. The scenario now targets ven-1 and accepts a negative peak (a fleet exporting all day);
+the ven-2 behaviour is filed as GB-82 (needs evidence).

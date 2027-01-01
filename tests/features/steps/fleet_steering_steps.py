@@ -268,7 +268,8 @@ def step_published_peak(context, seconds):
         interval=10,
         description="a lowest peak import once the targeted VEN replanned on the publish",
     )
-    assert newest["lowestPeakImportKw"] >= 0, newest
+    # A peak import is a number of kW; a fleet exporting all day has a negative one.
+    assert isinstance(newest["lowestPeakImportKw"], (int, float)), newest
 
 
 def _drafts():

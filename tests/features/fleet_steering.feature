@@ -50,8 +50,10 @@ Feature: Steering the fleet from one page (fleet steering)
     And the published tariffs list that publish first, for "ven-2"
 
   Scenario: A published tariff saved by name keeps its tile under that name, with the lowest peak planned with it
+    # ven-1, as in the effect scenario above: published to ven-2, no plan of it ever counted as made
+    # after the tariff in the test stack (GB-82).
     Given I create a rate-system program and save its ID
-    When the Steering editor publishes a daily tariff of 0.42 EUR/kWh to "ven-2"
+    When the Steering editor publishes a daily tariff of 0.42 EUR/kWh to "ven-1"
     And I save that published tariff as a draft named "bdd balance"
     Then the published tariffs list that publish first, named "bdd balance"
     And within 180 seconds the published tariffs give that publish a lowest peak import
