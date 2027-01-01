@@ -215,21 +215,26 @@ def step_one_price_changed(context):
 @when("I publish the draft from the editor")
 def step_publish_draft(context):
     page = context.ui.page
+    listed = bff_get("/api/events")
+    assert listed.ok, listed.text
+    context.event_ids_before_publish = {e["id"] for e in listed.json()}
     page.click(tid(f"{PREFIX}-publish-btn"))
     page.click(tid(f"{PREFIX}-publish-confirm"))
     page.wait_for_selector(tid(f"{PREFIX}-published-note"), timeout=30000)
 
 
-@then("the VTN holds a second event for the program carrying the dragged price from the current hour")
+@then("the VTN holds the published event in the page's program carrying the dragged price from the current hour")
 def step_vtn_holds_published(context):
     listed = bff_get("/api/events")
     assert listed.ok, listed.text
-    mine = [
-        e for e in listed.json()
-        if e["programID"] == context.saved_program_id and e["id"] != context.rate_event_id
-    ]
-    assert len(mine) == 1, [e["id"] for e in mine]
-    event = mine[0]
+    new = [e for e in listed.json() if e["id"] not in context.event_ids_before_publish]
+    assert len(new) == 1, [(e["id"], e["programID"]) for e in new]
+    event = new[0]
+    # The editor publishes into the page's program, the first the BFF lists, not into the program
+    # of the tariff it loaded: the stack holds many programs, so the scenario must not assume its own.
+    programs = bff_get("/api/programs")
+    assert programs.ok, programs.text
+    assert event["programID"] == programs.json()[0]["id"], (event["programID"], programs.json()[0]["id"])
     context.published_event = event
     context.created_event = {"id": event["id"]}  # removed by the scenario cleanup
     assert event["intervalPeriod"]["start"].startswith(_iso(context.editor_start)[:13]), event["intervalPeriod"]

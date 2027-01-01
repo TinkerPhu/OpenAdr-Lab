@@ -37,6 +37,6 @@ Feature: Tariff editor — a tariff that repeats forever
     And I drag a price handle on the chart to the top of the plot
     Then exactly one row price changed, to the value the drag readout showed
     When I publish the draft from the editor
-    Then the VTN holds a second event for the program carrying the dragged price from the current hour
+    Then the VTN holds the published event in the page's program carrying the dragged price from the current hour
     When I wait for the VEN /tariffs endpoint to show the dragged price
     Then the fleet plan holds a plan adopted after the editor's publish that the plan of a second before it did not

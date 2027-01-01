@@ -28,6 +28,9 @@ export interface TimeSeriesAxisSpec {
    * outward to round tick values itself via `niceAxis` — there is deliberately no `ticks`
    * prop, so no chart can render un-rounded Y labels by forgetting to pass one. */
   domain: [number, number];
+  /** Cut off what lies outside `domain` instead of stretching the axis to it (a faint background
+   *  line far above the series the chart is about). */
+  clip?: boolean;
   /** Unit-specific label formatting (e.g. `formatPowerTick`). Omit to get the step-derived
    * default from `tickFormatterForStep`, which matches the tick spacing's own precision. */
   tickFormatter?: (v: number) => string;
@@ -345,6 +348,7 @@ export function TimeSeriesChart({
                 tickFormatter={axis.tickFormatter ?? tickFormatterForStep(nice.step)}
                 domain={nice.domain}
                 ticks={nice.ticks}
+                allowDataOverflow={axis.clip}
               />
             )
           )}

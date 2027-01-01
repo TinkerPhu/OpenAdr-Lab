@@ -156,7 +156,8 @@ data in `utils/signalKinds.ts`: the tariff (PRICE, EXPORT_PRICE) or the site lim
 (IMPORT_/EXPORT_CAPACITY_LIMIT, kW, drawn on their own axis and ending with their band), with the value
 steps the editor offers (`stepChoices`). The kind gives the chart (`FleetSignalChart` over
 `SignalLinesChart`), the VEN grouping (`tariffGroups`) and the rows their types, labels, axis and hold
-rule. Two BFF routes serve the drawing, both thin over `lab-core` so the UI holds no copy of a rule:
+rule. A publish goes into the page's program, the first one `GET /api/programs` lists, whatever program
+the loaded tariff came from. Two BFF routes serve the drawing, both thin over `lab-core` so the UI holds no copy of a rule:
 
 | Route | Answers | Source of truth |
 |---|---|---|

@@ -102,6 +102,7 @@ export function PlanComparison({
   tickMinutes,
   selection,
   onSelect,
+  height,
 }: {
   /** When the change happened (ISO 8601). */
   changedAt: string;
@@ -120,6 +121,8 @@ export function PlanComparison({
   /** The page's selection of time slices, shaded on the chart; a click or drag on it selects. */
   selection?: Slices;
   onSelect?: (slices: number[], mode: SelectMode) => void;
+  /** The chart's plot height in px (see `FleetPlanChart`). */
+  height?: number;
 }) {
   const changedMs = Date.parse(changedAt);
   const before = instantBefore(changedAt);
@@ -189,6 +192,7 @@ export function PlanComparison({
         hiddenSignals={hidden}
         highlights={selection && window ? sliceRanges(selection, window.tMin, window.tMax) : []}
         onCursorRange={onSelect ? hourRange(onSelect) : undefined}
+        height={height}
       />
       <Typography variant="caption" color="text.secondary">
         Dashed: the plan as of just before {what} at {localHhmm(changedMs)}, and the signals it was made

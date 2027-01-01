@@ -111,17 +111,30 @@ export function PatternRows({
   const issueAt = (row: number, t: string) =>
     issues.find((i) => i.row === row && (i.type === t || i.type === undefined))?.message;
 
-  useEffect(() => {
-    if (revealRow === null || revealRow === undefined) return;
+  // Only the strip scrolls, sideways: scrollIntoView would also scroll the page, and a row is
+  // revealed when a chart handle is pressed, so the chart would move under the pointer mid-drag.
+  function reveal(row: number, onlyIfHidden: boolean) {
     const strip = box.current?.querySelector<HTMLElement>(`[data-testid="${idPrefix}-rows"]`);
-    const col = box.current?.querySelector<HTMLElement>(`[data-testid="${idPrefix}-col-${revealRow}"]`);
+    const col = box.current?.querySelector<HTMLElement>(`[data-testid="${idPrefix}-col-${row}"]`);
     if (!strip || !col) return;
-    // Only the strip scrolls, sideways: scrollIntoView would also scroll the page, and a row is
-    // revealed when a chart handle is pressed, so the chart would move under the pointer mid-drag.
     const s = strip.getBoundingClientRect();
     const c = col.getBoundingClientRect();
+    if (onlyIfHidden && c.left >= s.left && c.right <= s.right) return;
     strip.scrollLeft += c.left + c.width / 2 - (s.left + s.width / 2);
+  }
+
+  useEffect(() => {
+    if (revealRow !== null && revealRow !== undefined) reveal(revealRow, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reveal reads only refs and idPrefix
   }, [revealRow, idPrefix]);
+
+  // A selection made anywhere on the page (a chart, the effect table) is brought into view; one
+  // made in the rows is already visible, so the strip stays put.
+  const firstSelected = selectedRows.size > 0 ? Math.min(...selectedRows) : null;
+  useEffect(() => {
+    if (firstSelected !== null) reveal(firstSelected, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reveal reads only refs and idPrefix
+  }, [firstSelected, idPrefix]);
 
   function select(row: number, mode: SelectMode) {
     if (mode === "add" && anchor.current !== null) {

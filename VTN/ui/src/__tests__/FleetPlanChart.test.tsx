@@ -8,7 +8,7 @@ import {
   REFERENCE_IMPORT_KEY,
   planRows,
 } from "../utils/fleetPlan";
-import type { FleetPlan } from "../api/types";
+import type { FleetPlan, FleetSignals } from "../api/types";
 
 const chartProps: Record<string, unknown>[] = [];
 vi.mock("@lab/ui/TimeSeriesChart", () => ({
@@ -152,6 +152,38 @@ describe("FleetPlanChart", () => {
     render(<FleetPlanChart plan={plan()} reference={before} nowMs={T0} />);
     expect(chartProps[0].tMin).toBe(T0 - 600_000);
     expect(chartProps[0].tMax).toBe(T0 + 600_000);
+  });
+
+  it("FleetPlanChart_fits_the_kW_axis_to_the_plan_and_clips_a_limit_far_above_it", () => {
+    // A fleet limit of 600 kW over a plan of 4 kW would flatten the plan to a few pixels.
+    const limit: FleetSignals = {
+      from: new Date(T0).toISOString(),
+      to: new Date(T0 + 600_000).toISOString(),
+      vens: [
+        {
+          venName: "ven-1",
+          bands: [
+            {
+              from: new Date(T0).toISOString(),
+              to: new Date(T0 + 600_000).toISOString(),
+              eventID: "lim",
+              eventName: "lim",
+              payloadType: "IMPORT_CAPACITY_LIMIT",
+              value: 600,
+            },
+          ],
+        },
+      ],
+      rejectedEvents: 0,
+    };
+    render(<FleetPlanChart plan={plan()} nowMs={T0} signals={{ now: limit, vens: [] }} />);
+    const props = chartProps[chartProps.length - 1];
+    // The limit is still drawn (faint, cut off at the plot's edge) ...
+    expect((props.series as { key: string }[]).map((x) => x.key)).toContain("Import limit (sum)");
+    // ... but the axis spans the plan: 4 kW import, 1.5 kW export.
+    const [axis] = props.axes as { domain: [number, number]; clip?: boolean }[];
+    expect(axis.domain[1]).toBeLessThan(10);
+    expect(axis.clip).toBe(true);
   });
 
   it("says so, rather than draw an empty chart, when no VEN has a plan", () => {

@@ -18262,3 +18262,32 @@ by unit tests (decided in the 2026-12-31 interview: a follow-up branch).
 ven-1's plan to hold the published 30 kW in the event's hour (a limit event replaces the physical cap,
 `tightest_capacity_limit` in `input_stages.rs`). The steps that post events straight to `/api/events`
 said "as the workbench does"; the workbench is retired, they now say "through the BFF".
+
+## Steering page: one tall plan chart, rows that follow the selection (fix/steering-plan-chart)
+
+**Why (user, 2027-01-01):** the fleet plan card drew the plan a few pixels high: its kW axis took in the
+summed fleet limits (600 kW over a plan of about 100 kW) on a 140 px chart. Below the per-VEN table a
+second chart repeated the plan (the same curves when one VEN is chosen). The editor's rows did not
+scroll to a time selected on a chart.
+
+**Decided by the user:** remove the per-VEN chart, a click on a table row shows only that VEN on the
+page; the kW axis fits the plan and cuts off a limit far above it.
+
+**What:**
+- `FleetPlanChart` fits the kW axis to the plan only; the shared axis spec of `TimeSeriesChart` has
+  `clip` (recharts' `allowDataOverflow`), so the limit lines are cut at the plot's edge instead of
+  stretching the axis. On the Steering page the chart is `CELL_CHART_HEIGHT_TALL` (350 px), passed
+  through `PlanComparison`'s new `height`.
+- `SignalEffectTable` lost its chart and `venEffectPlans`; a row click calls `onPickVen`, which the
+  page turns into `?scope=<ven>`; the row of the one VEN shown is marked.
+- `PatternRows` brings the first selected column into view when the selection changes and that column
+  is outside the strip (the same sideways-only scroll as a pressed handle).
+- The flaky `tariff_editor.feature:32` (red once in the last run, green on retry): the editor publishes
+  into the page's program, `programs[0]`, not into the program of the tariff it loaded; the step
+  looked for the event in the scenario's own program, which is first only sometimes. The step now
+  takes the one event that appeared with the publish and checks it is in the first listed program.
+  The rule is now written in `VTN_ARCHITECTURE.md` ("Signal editor routes").
+
+**Checked:** against the production data through the dev server: the kW axis runs 0-100 kW with the
+plan filling it, no per-VEN chart, a click at 19 h ahead on the plan scrolls the rows to column 19, a
+row click sets `?scope=ven-3`. VTN UI 424 tests, tsc (VTN and VEN UI), eslint 0 errors.

@@ -147,7 +147,14 @@ export function SteeringPage() {
       </Paper>
 
       <Paper sx={{ p: 2 }} data-testid="steering-effect-card">
-        <SignalEffectPicker nowMs={nowMs} window={COCKPIT_WINDOW} vens={selected} selection={selection} onSelect={onSelect} />
+        <SignalEffectPicker
+          nowMs={nowMs}
+          window={COCKPIT_WINDOW}
+          vens={selected}
+          selection={selection}
+          onSelect={onSelect}
+          onPickVen={(ven) => setScope({ kind: "vens", vens: [ven] })}
+        />
       </Paper>
     </Stack>
   );

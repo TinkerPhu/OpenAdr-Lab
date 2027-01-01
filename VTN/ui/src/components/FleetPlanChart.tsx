@@ -94,6 +94,7 @@ export function FleetPlanChart({
   hiddenSignals,
   highlights = [],
   onCursorRange,
+  height = CELL_CHART_HEIGHT,
 }: {
   plan: FleetPlan;
   reference?: FleetPlan;
@@ -115,6 +116,8 @@ export function FleetPlanChart({
   highlights?: { from: number; to: number }[];
   /** A click or drag on the plot, to select time. */
   onCursorRange?: (fromMs: number, toMs: number, keys: CursorKeys) => void;
+  /** Plot height in px; the Steering page draws its one plan chart tall. */
+  height?: number;
 }) {
   const [quantity, setQuantity] = useState<PlanQuantity>("power");
   const { rows, tMin, tMax, values, lines, prices } = useMemo(() => {
@@ -133,7 +136,9 @@ export function FleetPlanChart({
       drawn.rows.flatMap((r) =>
         lines.filter((l) => l.axis === axis).map((l) => r.values?.[l.key]).filter((v): v is number => typeof v === "number"),
       );
-    return { rows: drawn.rows, ...span, values: [...values, ...valuesOf("kw")], lines, prices: valuesOf("price") };
+    // The kW axis fits the plan, not the limits: a fleet limit far above the plan would flatten it
+    // to a few pixels. A limit outside the plan's range is cut off at the plot's edge.
+    return { rows: drawn.rows, ...span, values, lines, prices: valuesOf("price") };
   }, [plan, reference, nowMs, quantity, window, signals, hiddenSignals]);
   const declared = QUANTITIES[quantity];
 
@@ -203,6 +208,7 @@ export function FleetPlanChart({
             unit: declared.unit,
             width: FLEET_AXIS_WIDTH,
             domain: minSpanDomain(values, 1),
+            clip: true,
           },
           ...(prices.length > 0
             ? [
@@ -221,7 +227,7 @@ export function FleetPlanChart({
         referenceAxisId={AXIS_ID}
         xAxisTicks={fleetChartTicks(tMin, tMax, tickMinutes)}
         xAxisInterval={FLEET_TICK_INTERVAL}
-        height={CELL_CHART_HEIGHT}
+        height={height}
         xAxisTickFormatter={localTimeTick}
         interactiveLegend
         backgroundAreas={selectionShading(AXIS_ID, highlights)}

@@ -1,10 +1,8 @@
-import { useState } from "react";
 import { Alert, Stack, Typography } from "@mui/material";
 import { useSignalEffect } from "../api/hooks";
-import type { FleetPlan, SignalFreedom, VenSignalEffect } from "../api/types";
-import { FleetPlanChart } from "./FleetPlanChart";
+import type { SignalFreedom, VenSignalEffect } from "../api/types";
 import { HourStrip } from "./HourStrip";
-import { hourSlices, selectModeOf, sliceRanges, type SelectMode, type Slices } from "../utils/dayPattern";
+import { hourSlices, selectModeOf, type SelectMode, type Slices } from "../utils/dayPattern";
 import type { CursorKeys } from "@lab/ui/TimeSeriesChart";
 
 const HOUR_MS = 3_600_000;
@@ -18,26 +16,6 @@ function assetMoves(e: VenSignalEffect): string {
   return e.assets
     .map((a) => `${a.asset} +${a.addedKwh.toFixed(1)} / ${MINUS}${a.removedKwh.toFixed(1)} kWh`)
     .join(", ");
-}
-
-/**
- * One VEN's compared hours as the two plans `FleetPlanChart` draws: after (the plan) against before
- * (the reference). An hour's net power splits into import (positive) and export (negative).
- */
-export function venEffectPlans(e: VenSignalEffect): { after: FleetPlan; before: FleetPlan } {
-  const plan = (kw: (h: VenSignalEffect["hours"][number]) => number): FleetPlan => ({
-    at: e.hours[0]?.start ?? "",
-    stepSeconds: 3600,
-    points: e.hours.map((h) => ({
-      ts: h.start,
-      netImportKw: Math.max(kw(h), 0),
-      netExportKw: Math.max(-kw(h), 0),
-      contributingVens: 1,
-    })),
-    plans: [],
-    vensWithoutPlan: [],
-  });
-  return { after: plan((h) => h.afterKw), before: plan((h) => h.beforeKw) };
 }
 
 /** A click or drag on a plan chart as the page's selection: the hours from the first to the last. */
@@ -71,29 +49,31 @@ function FreedomLine({ f }: { f: SignalFreedom }) {
  * made with. "Before" is the plan the VEN had stored just before the signal (operator decision
  * 2026-12-28), so a replan the VEN would have made anyway is counted too. The numbers are the
  * BFF's (`signal_effect`); this only lays them out. Its hours share the page's selection: a click
- * on an hour selects it everywhere, and the selected hours are marked here.
+ * on an hour selects it everywhere, and the selected hours are marked here. A click on a VEN shows
+ * only that VEN on the page (`onPickVen`): the page's one plan chart is the per-VEN chart.
  */
 export function SignalEffectTable({
   eventId,
   since,
-  nowMs,
   window,
-  tickMinutes,
   selection,
   onSelect,
+  chosenVens = [],
+  onPickVen,
 }: {
   eventId: string;
   since: string;
-  nowMs: number;
-  /** The page's time window: only its hours are shown, and the chart draws it. */
+  /** The page's time window: only its hours are shown. */
   window?: { tMin: number; tMax: number };
-  tickMinutes?: number;
   /** The page's selection of time slices; absent: the hours are not selectable. */
   selection?: Slices;
   onSelect?: (slices: number[], mode: SelectMode) => void;
+  /** The VENs the page shows; a row is marked when the page shows only its VEN. */
+  chosenVens?: string[];
+  /** A click on a VEN's row: show only that VEN on the page. */
+  onPickVen?: (ven: string) => void;
 }) {
   const effect = useSignalEffect(eventId, since);
-  const [picked, setPicked] = useState<string | null>(null);
   if (effect.isError) {
     return (
       <Alert severity="info" data-testid="signal-effect-unavailable">
@@ -103,9 +83,6 @@ export function SignalEffectTable({
   }
   if (!effect.data) return null;
   const { vens, freedom } = effect.data;
-  // The VEN whose hours are drawn: the one clicked, else the first with compared hours.
-  const shown = vens.find((e) => e.ven === picked) ?? vens.find((e) => e.hours.length > 0);
-  const plans = shown ? venEffectPlans(shown) : undefined;
   const inWindow = (start: string) =>
     !window || (Date.parse(start) + HOUR_MS > window.tMin && Date.parse(start) < window.tMax);
   const hourStarts = [...new Set(vens.flatMap((e) => e.hours.map((h) => h.start)))].filter(inWindow).sort();
@@ -134,8 +111,8 @@ export function SignalEffectTable({
           return {
             label: e.ven,
             testId: `signal-effect-${e.ven}`,
-            selected: e.ven === shown?.ven,
-            onClick: () => setPicked(e.ven),
+            selected: chosenVens.length === 1 && chosenVens[0] === e.ven,
+            onClick: onPickVen ? () => onPickVen(e.ven) : undefined,
             cell: (i: number) => {
               const d = change(i);
               return d === null ? "" : Math.abs(d) < 0.05 ? "·" : signed(d);
@@ -158,26 +135,11 @@ export function SignalEffectTable({
       />
       <Typography variant="caption" color="text.secondary">
         Per hour, the change of each VEN&apos;s planned net power in kW (after − before; red: more import,
-        green: less). Click a VEN for its chart.{window ? " The totals count every compared hour since the signal, also those before the page's window." : ""}
+        green: less).{onPickVen ? " Click a VEN to show only it on the page." : ""}{window ? " The totals count every compared hour since the signal, also those before the page's window." : ""}
       </Typography>
-      {shown && plans ? (
-        <Stack spacing={0.5} data-testid="signal-effect-ven-chart">
-          <Typography variant="subtitle2" data-testid="signal-effect-ven-chart-title">
-            {shown.ven}: its plan per hour, after the signal, and faint before it. Click another VEN above.
-          </Typography>
-          <FleetPlanChart
-            plan={plans.after}
-            reference={plans.before}
-            nowMs={nowMs}
-            window={window}
-            tickMinutes={tickMinutes}
-            highlights={selection && window ? sliceRanges(selection, window.tMin, window.tMax) : []}
-            onCursorRange={onSelect ? hourRange(onSelect) : undefined}
-          />
-        </Stack>
-      ) : (
+      {hourStarts.length === 0 && (
         <Typography variant="caption" color="text.secondary" data-testid="signal-effect-no-hours">
-          No VEN has a compared hour yet: the chart appears once a targeted VEN has replanned.
+          No VEN has a compared hour yet: the hours appear once a targeted VEN has replanned.
         </Typography>
       )}
     </Stack>

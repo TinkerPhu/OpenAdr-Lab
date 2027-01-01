@@ -496,19 +496,23 @@ the Fleet page.
   `tests/features/fleet_steering.feature` ("A tariff published to a tag …").
 - **One selection of time for the page:** a cell or a drag in the editor, a click or drag on the
   fleet plan, or an hour of the analysis selects that time of day everywhere, shaded on both charts
-  and on both days.
+  and on both days. The editor's rows scroll sideways to bring a selection made elsewhere into view
+  (`PatternRows.test.tsx`).
 - **A tariff that stopped repeating** is named under its chart: receivers unroll a repeating event
   for at most 2000 intervals from its first one, so an old `P9999Y` tariff stops applying and the
   VENs fall back to the tariff they assume (dotted). The fleet signals list such events
   (`repetitionsEnded`; GB-79). Tests: `fleet_steering.feature` ("A repeating tariff that receivers
   stop early …"), `FleetSignalChart.test.tsx`.
-- **The fleet plan card:** "Fleet plan: before “…” (time) against now". The plan as of one second
+- **The fleet plan card:** "Fleet plan: before “…” (time) against now", the page's one plan chart,
+  drawn tall. The plan as of one second
   before the newest publish (dashed) against the plan now (solid), with the totals: peak import,
   import energy and the same for export, each with what it was. Faint lines behind the plans show
   the import and export tariff and the import and export limit each plan was made with, read from the
   plans' own slots (solid for now, dashed for before). VENs on different tariffs draw one pair each;
-  **Signals ▾** switches each tariff group and each limit on or off, with All and None. Any earlier
-  event can be picked instead of the newest.
+  **Signals ▾** switches each tariff group and each limit on or off, with All and None. The kW axis
+  fits the plan, not the limits: a limit far above the plan is cut off at the plot's top edge
+  (user decision 2027-01-01; `FleetPlanChart.test.tsx`). Any earlier event can be picked instead of
+  the newest.
 - **Progress:** one chip per targeted VEN, carrying its name, filled from the left in the order the
   VENs replanned, with the count. A VEN counts once the plan it works to was adopted after it saw
   the event.
@@ -516,8 +520,9 @@ the Fleet page.
   per hour (red: more import, green: less), whether it replanned, its net energy change, the energy
   each asset planned more and less of (e.g. `ev +7.0 / −7.0 kWh`) and the extra cost at each plan's
   own tariffs. Above the rows, the freedom the signal took: the reachable import limits cut away
-  (kWh), the VEN-hours touched, the extra cost. Below, one VEN's plan per hour after and before; a
-  click on a row picks the VEN. "Before" is the plan each VEN had stored just before the signal, so
+  (kWh), the VEN-hours touched, the extra cost. A click on a row shows only that VEN on the page
+  (`?scope=`), so the plan chart above becomes that VEN's plan; there is no second per-VEN chart
+  (user decision 2027-01-01). "Before" is the plan each VEN had stored just before the signal, so
   a replan it would have made anyway counts too.
 
   How the page is used, as stories:

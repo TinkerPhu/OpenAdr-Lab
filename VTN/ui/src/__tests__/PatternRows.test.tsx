@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { useEffect, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PatternRows, type SelectMode } from "../components/PatternRows";
-import { dayPattern, withSlices, type Slices } from "../utils/dayPattern";
+import { dayPattern, slicesOfRows, withSlices, type Slices } from "../utils/dayPattern";
 import { buildSignalRegistry } from "../utils/signalRegistry";
 import { validateDraft, type SignalDraft } from "../utils/signalDraft";
 
@@ -37,9 +37,9 @@ const cell = (type: string, i: number) => screen.getByTestId(`t-cell-${type}-${i
 describe("PatternRows", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("PatternRows_reveals_a_row_by_scrolling_only_the_strip_not_the_page", () => {
-    // A handle pressed on the chart reveals its row. Scrolling the page would move the chart
-    // under the pointer in the middle of the drag.
+  /** The strip is 400 px wide from x = 0; column c sits at c × 100 px, 56 px wide. Returns a
+   *  cleanup for the stubbed scrolling. */
+  function stubStrip() {
     const scrollIntoView = vi.fn();
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scrollIntoView });
     const left = new Map<HTMLElement, number>();
@@ -54,28 +54,52 @@ describe("PatternRows", () => {
     });
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
       const id = this.dataset.testid ?? "";
-      // The strip is 400 px wide from x = 0; column 10 sits at 1000..1056 px.
-      const [x, w] = id === "t-rows" ? [0, 400] : id === "t-col-10" ? [1000, 56] : [0, 0];
+      const col = /^t-col-(\d+)$/.exec(id);
+      const [x, w] = id === "t-rows" ? [0, 400] : col ? [Number(col[1]) * 100, 56] : [0, 0];
       return { left: x, width: w, right: x + w, top: 0, bottom: 0, height: 0, x, y: 0, toJSON: () => ({}) } as DOMRect;
     });
-    const draft = start();
-    render(
-      <PatternRows
-        draft={draft}
-        entries={REGISTRY}
-        issues={[]}
-        onChange={() => {}}
-        selection={new Set()}
-        onSelect={() => {}}
-        idPrefix="t"
-        revealRow={10}
-      />,
-    );
-    expect(scrollIntoView).not.toHaveBeenCalled();
+    return {
+      scrollIntoView,
+      restore: () => {
+        delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+        delete (HTMLElement.prototype as { scrollLeft?: unknown }).scrollLeft;
+      },
+    };
+  }
+  const rows = (draft: SignalDraft, selection: Slices, revealRow?: number) => (
+    <PatternRows
+      draft={draft}
+      entries={REGISTRY}
+      issues={[]}
+      onChange={() => {}}
+      selection={selection}
+      onSelect={() => {}}
+      idPrefix="t"
+      revealRow={revealRow}
+    />
+  );
+  it("PatternRows_reveals_a_row_by_scrolling_only_the_strip_not_the_page", () => {
+    // A handle pressed on the chart reveals its row. Scrolling the page would move the chart
+    // under the pointer in the middle of the drag.
+    const strip = stubStrip();
+    render(rows(start(), new Set(), 10));
+    expect(strip.scrollIntoView).not.toHaveBeenCalled();
     // The column's centre (1028) is brought to the strip's centre (200).
     expect(screen.getByTestId("t-rows").scrollLeft).toBe(828);
-    delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
-    delete (HTMLElement.prototype as { scrollLeft?: unknown }).scrollLeft;
+    strip.restore();
+  });
+  it("PatternRows_brings_a_selection_made_elsewhere_into_view_and_leaves_a_visible_one", () => {
+    // A slice selected on a chart lands in the rows out of sight unless the strip follows it.
+    const strip = stubStrip();
+    const draft = start();
+    const { rerender } = render(rows(draft, new Set(slicesOfRows(draft, [2]))));
+    // Column 2 (200..256 px) is inside the 400 px strip: nothing moves.
+    expect(screen.getByTestId("t-rows").scrollLeft).toBe(0);
+    rerender(rows(draft, new Set(slicesOfRows(draft, [10, 11]))));
+    // The first selected column's centre (1028) is brought to the strip's centre (200).
+    expect(screen.getByTestId("t-rows").scrollLeft).toBe(828);
+    expect(strip.scrollIntoView).not.toHaveBeenCalled();
+    strip.restore();
   });
   it("PatternRows_shows_the_day_from_now_once_with_a_row_per_signal", () => {
     render(<Harness seen={{}} />);

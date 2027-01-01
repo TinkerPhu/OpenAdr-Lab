@@ -4070,3 +4070,10 @@ the chart's flattened children, and overrides any key the caller gives it. A ser
 or a selection shading added before it changes the index, so React mounts a new layer and its state
 is gone. Keep interaction state (a drag) in the component that owns the chart, and follow the pointer
 on the window rather than on an element the rebuild replaces.
+
+## A background line on a chart's axis must not set that axis's scale
+
+A faint reference (a fleet limit, a cap) shares the axis of the series the chart is about, and recharts
+widens a numeric domain to every value drawn on it unless the axis has `allowDataOverflow`. A limit
+six times the plan flattened the plan to a few pixels. Fit the domain to the main series and clip the
+references (`TimeSeriesAxisSpec.clip`).

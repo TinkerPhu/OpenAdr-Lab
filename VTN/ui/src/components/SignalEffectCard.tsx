@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Stack, TextField, Typography } from "@mui/material";
 import { useEvents } from "../api/hooks";
 import type { VtnEvent } from "../api/types";
+import { CELL_CHART_HEIGHT_TALL } from "@lab/ui/chartLayout";
 import { localStamp } from "@lab/ui/localTime";
 import { PlanComparison } from "./PlanComparison";
 import { SignalEffectTable } from "./SignalEffectTable";
@@ -10,6 +11,8 @@ import type { SelectMode, Slices } from "../utils/dayPattern";
 
 /** The page's selection, shared by every chart and hour table of the card. */
 type Selection = { selection?: Slices; onSelect?: (slices: number[], mode: SelectMode) => void };
+/** A click on a VEN in the per-VEN table: show only that VEN on the page. */
+type PickVen = { onPickVen?: (ven: string) => void };
 
 /**
  * What one published signal did: the fleet's plan before and after it, with the signals each was
@@ -26,6 +29,7 @@ export function SignalEffectCard({
   vens = [],
   selection,
   onSelect,
+  onPickVen,
 }: {
   event: VtnEvent & { id: string; createdDateTime: string };
   nowMs: number;
@@ -33,7 +37,8 @@ export function SignalEffectCard({
   window?: ChartWindow;
   /** The chosen VEN names, whose signals the plan chart draws (empty: every VEN). */
   vens?: string[];
-} & Selection) {
+} & Selection &
+  PickVen) {
   const span = window ? fleetChartWindow(nowMs, window.backMinutes, window.aheadMinutes) : undefined;
   return (
     <Stack spacing={1} data-testid={testId}>
@@ -50,16 +55,17 @@ export function SignalEffectCard({
         tickMinutes={window?.tickMinutes}
         selection={selection}
         onSelect={onSelect}
+        height={CELL_CHART_HEIGHT_TALL}
       />
       <Typography variant="subtitle1">What each VEN changed (its plan before against its plan now)</Typography>
       <SignalEffectTable
         eventId={event.id}
         since={event.createdDateTime}
-        nowMs={nowMs}
         window={span}
-        tickMinutes={window?.tickMinutes}
         selection={selection}
         onSelect={onSelect}
+        chosenVens={vens}
+        onPickVen={onPickVen}
       />
     </Stack>
   );
@@ -84,7 +90,8 @@ export function SignalEffectPicker({
   vens,
   selection,
   onSelect,
-}: { nowMs: number; window?: ChartWindow; vens?: string[] } & Selection) {
+  onPickVen,
+}: { nowMs: number; window?: ChartWindow; vens?: string[] } & Selection & PickVen) {
   const events = useEvents();
   const all = useMemo(() => eventsNewestFirst(events.data ?? []), [events.data]);
   const [picked, setPicked] = useState("");
@@ -124,6 +131,7 @@ export function SignalEffectPicker({
           vens={vens}
           selection={selection}
           onSelect={onSelect}
+          onPickVen={onPickVen}
         />
       )}
     </Stack>
