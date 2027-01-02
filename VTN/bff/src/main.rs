@@ -89,6 +89,26 @@ async fn metrics_middleware(State(_ctx): State<AppCtx>, req: Request, next: Next
     response
 }
 
+/// The tasks behind the stored history, gated on DATABASE_URL: the VTN recorder (Phase 1, A-2)
+/// and the catch-up of the Steering page's published figures (`published_peak`). Spawning (rather
+/// than connecting inline here) means a DB/DNS problem — even at startup — can never fail or delay
+/// the rest of the BFF: connection is retried with backoff inside the spawned tasks (see
+/// recorder.rs, the 2026-08-10 fix for the incident where a one-shot connect failure permanently
+/// disabled the recorder for 9 days).
+fn spawn_history_tasks(cfg: &Config, ctx: &AppCtx) {
+    let Some(database_url) = cfg.database_url.clone() else {
+        info!("DATABASE_URL not set — VTN recorder disabled");
+        return;
+    };
+    recorder::spawn_recorder(
+        database_url,
+        ctx.business.clone(),
+        cfg.recorder_poll_secs,
+        ctx.recorder_status.clone(),
+    );
+    published_peak::spawn_catch_up(ctx.fleet_store.clone(), ctx.fleet.clone());
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
@@ -167,22 +187,7 @@ async fn main() -> anyhow::Result<()> {
         fleet_root,
     };
 
-    // Phase 1 (A-2): VTN recorder, gated on DATABASE_URL being set. Spawning
-    // (rather than connecting inline here) means a DB/DNS problem — even at
-    // startup — can never fail or delay the rest of the BFF: connection is
-    // retried with backoff inside the spawned task (see recorder.rs, the
-    // 2026-08-10 fix for the incident where a one-shot connect failure
-    // permanently disabled the recorder for 9 days).
-    if let Some(database_url) = cfg.database_url.clone() {
-        recorder::spawn_recorder(
-            database_url,
-            business,
-            cfg.recorder_poll_secs,
-            recorder_status,
-        );
-    } else {
-        info!("DATABASE_URL not set — VTN recorder disabled");
-    }
+    spawn_history_tasks(&cfg, &ctx);
 
     let cors = cors_layer();
 

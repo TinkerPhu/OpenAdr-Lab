@@ -4101,3 +4101,10 @@ stays on screen. The same `placeholderData: (previous) => previous` keeps a view
 A VEN's plan starts at the minute it was made and uses 5-, 10- and 15-minute slots, so most slots
 beyond the first tier cross an hour's edges. A per-hour reading that keeps only slots lying inside
 the hour silently drops those hours; weight each slot by its overlap and require full coverage.
+
+## Catch-up work that grows with the time since the last visit runs in the background, not in the request (2027-01-02)
+
+The Steering page's published tiles caught up "every plan since the last visit" inside the page
+request: 57 s after a quiet night on Node1, while two page loads did the same work side by side. A
+periodic background pass behind one mutex bounds what a request can have to read; give every window
+query on a timestamp an index on that column alone.

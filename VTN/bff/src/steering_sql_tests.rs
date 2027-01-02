@@ -273,6 +273,41 @@ async fn plans_adopted_between_replays_a_window_in_adoption_order(pool: &PgPool)
     );
 }
 
+async fn published_up_to_date_stores_how_far_each_entry_read(pool: &PgPool) {
+    // After the library test: tariff e11 (published at h(11)) is complete up to h(20), e10 ended
+    // when e11 was published. A pass at h(30) reads on to h(30) for the open one and closes e10.
+    let got = crate::published_peak::published_up_to_date(pool, "tariff", &[], h(30))
+        .await
+        .unwrap();
+    assert_eq!(
+        (got[0].event_id.as_str(), got[0].peak_through),
+        ("e11", Some(h(30)))
+    );
+    assert_eq!(
+        got[1].peak_through,
+        Some(h(11)),
+        "e10 closes at e11's publish"
+    );
+    let stored = crate::steering_library::published(pool, "tariff")
+        .await
+        .unwrap();
+    assert_eq!(
+        stored[0].peak_through,
+        Some(h(30)),
+        "stored, so the next visit starts there"
+    );
+    let index: Option<String> = sqlx::query_scalar(
+        "SELECT indexdef FROM pg_indexes WHERE indexname = 'fleet_plan_created_idx'",
+    )
+    .fetch_optional(pool)
+    .await
+    .unwrap();
+    assert!(
+        index.is_some_and(|d| d.ends_with("(created_at)")),
+        "the window read has its index"
+    );
+}
+
 #[tokio::test]
 #[ignore = "needs STEERING_TEST_DATABASE_URL: a throwaway Postgres database named steering_test"]
 async fn steering_sql_round_trips() {
@@ -283,4 +318,5 @@ async fn steering_sql_round_trips() {
     power_series_reads_the_rollup_and_the_raw_minutes_after_it(&pool).await;
     the_library_keeps_drafts_by_name_and_the_last_ten_published(&pool).await;
     plans_adopted_between_replays_a_window_in_adoption_order(&pool).await;
+    published_up_to_date_stores_how_far_each_entry_read(&pool).await;
 }

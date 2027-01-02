@@ -10,7 +10,9 @@
 //!
 //! Plans are immutable, so a closed pattern's figure never changes: it is stored on the published
 //! entry with the instant it is complete up to (`steering_library::record_peak`), and the next
-//! visit reads only the plans adopted after that instant.
+//! visit reads only the plans adopted after that instant. The open pattern's figure is caught up
+//! in the background every few minutes (`spawn_catch_up`), one catch-up at a time, so a page visit
+//! after a quiet night does not replay the night's plans while the page waits.
 
 use std::collections::BTreeMap;
 
@@ -20,7 +22,14 @@ use sqlx::PgPool;
 
 use crate::fleet_plan::{fleet_plan, latest_plans_at, plans_adopted_between, StoredPlan};
 use crate::replan_progress::{replan_progress, seen_since, ReplanReference};
-use crate::steering_library::{record_peak, Published};
+use crate::steering_library::{published, record_peak, Published, KINDS};
+
+/// How often the background catch-up brings every published entry's figure up to date.
+pub const CATCH_UP_EVERY: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+/// One catch-up at a time: a second caller waits, then reads what the first one stored instead
+/// of replaying the same plans again.
+static CATCH_UP: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// The lowest settled peak over the fleet plans of the window: `current` is each VEN's plan at the
 /// window's start, `adopted` every plan adopted in it (in adoption order).
@@ -109,6 +118,41 @@ pub async fn bring_up_to_date(
         entry.peak_through = Some(end);
     }
     Ok(())
+}
+
+/// The published entries of `kind`, newest first, each with its lowest peak brought up to date.
+/// Serialised by `CATCH_UP`, and the list is read under it, so a caller that waited sees the
+/// `peak_through` its predecessor stored.
+pub async fn published_up_to_date(
+    pool: &PgPool,
+    kind: &str,
+    known: &[String],
+    now: DateTime<Utc>,
+) -> Result<Vec<Published>> {
+    let _one = CATCH_UP.lock().await;
+    let mut entries = published(pool, kind).await?;
+    bring_up_to_date(pool, &mut entries, known, now).await?;
+    Ok(entries)
+}
+
+/// Keeps every kind's published figures current every `CATCH_UP_EVERY`, from the first pass at
+/// start-up. Waits while the store is not connected; a failed pass is logged and retried next time.
+pub fn spawn_catch_up(store: crate::fleet_store::SharedPool, fleet: crate::fleet::FleetState) {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(CATCH_UP_EVERY);
+        loop {
+            tick.tick().await;
+            let Some(pool) = store.read().await.clone() else {
+                continue;
+            };
+            let known: Vec<String> = fleet.read().await.keys().cloned().collect();
+            for kind in KINDS {
+                if let Err(e) = published_up_to_date(&pool, kind, &known, Utc::now()).await {
+                    tracing::warn!(kind, error = %e, "published peak catch-up failed");
+                }
+            }
+        }
+    });
 }
 
 #[cfg(test)]

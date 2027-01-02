@@ -296,26 +296,7 @@ pub async fn init_schema(pool: &PgPool) -> Result<()> {
     )
     .execute(pool)
     .await?;
-    // One row per adopted plan; (ven_name, plan_id) keeps a re-published retained message once.
-    // `created_at` is when the VEN adopted it: "the plan current at an instant" is decided on it.
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS lab_recorder.fleet_plan (
-            ven_name TEXT NOT NULL,
-            plan_id TEXT NOT NULL,
-            created_at TIMESTAMPTZ NOT NULL,
-            received_at TIMESTAMPTZ NOT NULL,
-            payload_json JSONB NOT NULL,
-            PRIMARY KEY (ven_name, plan_id)
-        )",
-    )
-    .execute(pool)
-    .await?;
-    sqlx::query(
-        "CREATE INDEX IF NOT EXISTS fleet_plan_ven_created_idx
-         ON lab_recorder.fleet_plan (ven_name, created_at DESC)",
-    )
-    .execute(pool)
-    .await?;
+    crate::fleet_plan::init_schema(pool).await?;
     crate::plan_accuracy::init_schema(pool).await?;
     crate::steering_library::init_schema(pool).await
 }

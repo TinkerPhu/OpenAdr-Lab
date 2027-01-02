@@ -21,6 +21,9 @@ use sqlx::{PgPool, Row};
 /// How many published patterns are kept per kind.
 pub const PUBLISHED_KEPT: i64 = 10;
 
+/// The signal kinds the editor edits; a kind names the editor's tab.
+pub const KINDS: [&str; 2] = ["tariff", "limit"];
+
 pub async fn init_schema(pool: &PgPool) -> Result<()> {
     sqlx::query(
         "CREATE TABLE IF NOT EXISTS lab_recorder.steering_draft (

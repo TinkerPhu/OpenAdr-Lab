@@ -18388,3 +18388,22 @@ Follow-up (same day): the tiles branch went red in CI on its own new scenario: a
 ven-2 never got a lowest peak within 180 s (twice, once run alone), while the effect scenario's ven-1
 settles in 120 s. The scenario now targets ven-1 and accepts a negative peak (a fleet exporting all day);
 the ven-2 behaviour is filed as GB-82 (needs evidence).
+
+## The Steering page's published tiles no longer replay a night of plans on the first visit (fix/published-peak-background)
+
+2027-01-02. User report: "vtn ui seems offline". The containers were up; `GET /api/steering/published`
+took 57 s on the first visit of the morning (0.15 s after). The open tile's lowest peak was caught up
+inside the request: every fleet plan adopted since the last visit (about 645 after a quiet night), each
+rebuilt into the fleet plan and checked with `replan_progress`. The window read filtered `fleet_plan` on
+`created_at`, which only had a (ven_name, created_at) index, so it scanned the 161 MB table; Node1's
+page cache rarely holds it, because the 15-minute recorder retention passes (11-13 s each over the
+4.4 GB telemetry table) evict it. Two page requests ran the same catch-up side by side.
+
+Fix: `fleet_plan_created_idx` on `created_at` (the plan table's schema moved into
+`fleet_plan::init_schema`, its owner); `published_peak::published_up_to_date` reads the list and
+catches up under one mutex, so a second caller reads what the first stored; `spawn_catch_up` runs it for
+every kind every 5 minutes from start-up, so a visit reads at most a few minutes of plans. The
+recorder and catch-up spawns moved out of `main` into `spawn_history_tasks`.
+
+Key learning: work that grows with the time since the last visitor does not belong in the request;
+on the Pi, anything that needs the page cache is slow after the retention passes.

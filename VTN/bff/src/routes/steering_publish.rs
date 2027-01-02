@@ -15,12 +15,9 @@ use serde_json::{json, Value};
 
 use crate::routes::fleet::ven_list;
 use crate::routes::steering::{failed, store, RouteError};
-use crate::steering_library::{self, NewPublished};
+use crate::steering_library::{self, NewPublished, KINDS};
 use crate::steering_publish::{replaced_events, ReplacedEvent};
 use crate::AppCtx;
-
-/// The signal kinds the editor edits; a kind names the editor's tab.
-const KINDS: [&str; 2] = ["tariff", "limit"];
 
 fn kind_of(kind: &str) -> Result<&str, RouteError> {
     KINDS
@@ -262,18 +259,17 @@ pub async fn delete_draft(
 }
 
 /// `GET /api/steering/published?kind=`: the last published patterns, newest first, each with the
-/// lowest peak import the fleet planned with it (`published_peak`, brought up to date here).
+/// lowest peak import the fleet planned with it. The background catch-up
+/// (`published_peak::spawn_catch_up`) keeps that figure current, so this reads at most the few
+/// minutes of plans since its last pass.
 pub async fn get_published(
     State(ctx): State<AppCtx>,
     Query(q): Query<KindQuery>,
 ) -> Result<Json<Value>, RouteError> {
     let kind = kind_of(&q.kind)?;
     let pool = store(&ctx).await?;
-    let mut published = steering_library::published(&pool, kind)
-        .await
-        .map_err(|e| failed("reading the published list", e))?;
     let known: Vec<String> = ctx.fleet.read().await.keys().cloned().collect();
-    crate::published_peak::bring_up_to_date(&pool, &mut published, &known, Utc::now())
+    let published = crate::published_peak::published_up_to_date(&pool, kind, &known, Utc::now())
         .await
         .map_err(|e| failed("reading the plans made with the published patterns", e))?;
     Ok(Json(json!({ "published": published })))
